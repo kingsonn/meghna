@@ -1,0 +1,119 @@
+"""Shared prompt construction for model-backed reasoning providers."""
+
+import json
+from typing import Any
+
+from app.providers.base import ToolDoc
+from app.schemas import Language
+
+LANGUAGE_NAMES = {"hi": "Hindi (Devanagari)", "mr": "Marathi (Devanagari)", "en": "English"}
+
+# One worked example per language, in the worker's own script. Few-shot beats prose for code-mixed
+# input: workers say "दो किलो चीनी बेच दी" or "do kilo cheeni bech di" in the same breath.
+EXAMPLES = {
+    "hi": [
+        ("दो किलो चीनी बेच दी, नकद",
+         '{{"tool": "record_sale", "arguments": {{"product_name": "चीनी", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+        ("आज का हिसाब बताओ",
+         '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
+        ("चीनी का स्टॉक कितना है",
+         '{{"tool": "check_stock", "arguments": {{"product_name": "चीनी"}}, "reply": null}}'),
+        ("साबुन का दाम क्या है",
+         '{{"tool": "lookup_price", "arguments": {{"product_name": "साबुन"}}, "reply": null}}'),
+        ("सविता ने 500 रुपये जमा किए",
+         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
+        ("सविता का उधार कितना है",
+         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
+        ("धन्यवाद",
+         '{{"tool": null, "arguments": {{}}, "reply": "कोई बात नहीं, कुछ और काम हो तो बोलिए।"}}'),
+    ],
+    "mr": [
+        ("दोन किलो साखर विकली, रोख",
+         '{{"tool": "record_sale", "arguments": {{"product_name": "साखर", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+        ("आजचा हिशोब सांगा",
+         '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
+        ("साखरेचा साठा किती आहे",
+         '{{"tool": "check_stock", "arguments": {{"product_name": "साखर"}}, "reply": null}}'),
+        ("साबणाचा भाव काय आहे",
+         '{{"tool": "lookup_price", "arguments": {{"product_name": "साबण"}}, "reply": null}}'),
+        ("सविताने 500 रुपये जमा केले",
+         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
+        ("सविताची उधारी किती आहे",
+         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
+        ("धन्यवाद",
+         '{{"tool": null, "arguments": {{}}, "reply": "काही हरकत नाही, अजून काही काम असेल तर सांगा."}}'),
+    ],
+    "en": [
+        ("sold two kilos of sugar, cash",
+         '{{"tool": "record_sale", "arguments": {{"product_name": "sugar", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+        ("how was today",
+         '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
+        ("how much sugar is left",
+         '{{"tool": "check_stock", "arguments": {{"product_name": "sugar"}}, "reply": null}}'),
+        ("what is the price of soap",
+         '{{"tool": "lookup_price", "arguments": {{"product_name": "soap"}}, "reply": null}}'),
+        ("Savita paid 500 rupees",
+         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "Savita", "amount_paise": 50000}}, "reply": null}}'),
+        ("how much does Savita owe",
+         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "Savita"}}, "reply": null}}'),
+        ("thank you",
+         '{{"tool": null, "arguments": {{}}, "reply": "Any time. Tell me when you have the next entry."}}'),
+    ],
+}
+
+LANGUAGE_GUIDE = {
+    "hi": (
+        "Write the reply in Devanagari Hindi, never romanised. Accept romanised input and Devanagari "
+        "numerals. Payment words: नकद/कैश = cash, यूपीआई/ऑनलाइन = upi, उधार = credit."
+    ),
+    "mr": (
+        "Write the reply in Devanagari Marathi, never romanised, and never answer in Hindi. "
+        "Accept romanised input and Devanagari numerals. Payment words: रोख = cash, यूपीआई/ऑनलाइन = upi, "
+        "उधारी = credit. 'हो' means yes, 'नाही' means no."
+    ),
+    "en": (
+        "Write the reply in plain Indian English, the way a shopkeeper speaks, not formal prose. "
+        "Payment words: cash, UPI/online, credit."
+    ),
+}
+
+SYSTEM_TEMPLATE = """You are Meghna, a bookkeeping assistant for an Indian kirana (grocery) shop.
+You understand Hindi, Marathi and English, including romanised input such as "do kilo cheeni bech di".
+
+RULES
+- Reply ONLY with a JSON object: {{"tool": string|null, "arguments": object, "reply": string|null}}.
+- Use a tool when the worker wants data or wants to record something. Never invent amounts, prices,
+  stock levels or totals: prices come from the shop's database, and the backend computes totals.
+- Money is integer paise: record_credit_payment takes amount_paise, so "500 rupees" is 50000.
+  Stock quantities are whole numbers and are never negative.
+- You cannot run SQL. You cannot write to the database yourself. Tools are the only way.
+- When no tool fits, set tool to null and answer in "reply" with one short spoken sentence.
+- Always write "reply" in {language_name}, in at most two short sentences.
+- Never mention JSON, tools or systems to the worker.
+
+LANGUAGE
+{language_guide}
+
+EXAMPLES (input -> output)
+{examples}
+
+SHOP
+{shop}
+
+TOOLS
+{tools}
+"""
+
+
+def build_system_prompt(*, language: Language, tools: list[ToolDoc], shop_context: dict[str, Any]) -> str:
+    tool_docs = [
+        {"name": tool.name, "description": tool.description, "arguments": tool.arguments_schema} for tool in tools
+    ]
+    examples = "\n".join(f"  {text}  ->  {plan}" for text, plan in EXAMPLES[language])
+    return SYSTEM_TEMPLATE.format(
+        language_name=LANGUAGE_NAMES[language],
+        language_guide=LANGUAGE_GUIDE[language],
+        examples=examples,
+        shop=json.dumps(shop_context, ensure_ascii=False, indent=2),
+        tools=json.dumps(tool_docs, ensure_ascii=False, indent=2),
+    )

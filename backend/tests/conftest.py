@@ -1,0 +1,54 @@
+"""Tests run against a real PostgreSQL database and the real FastAPI app (no mocks of the DB)."""
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("DATABASE_URL", "postgresql+psycopg2://postgres:postgres@localhost:5432/meghna_test")
+os.environ.setdefault("DEMO_SHOP_SLUG", "meghna-kirana")
+os.environ.setdefault("REASONING_PROVIDER", "mock")
+os.environ.setdefault("SPEECH_PROVIDER", "mock")
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.db import SessionLocal, apply_schema  # noqa: E402
+from app.main import app  # noqa: E402
+from app.seed import load_demo_data, reset_demo_data  # noqa: E402
+from app.config import get_settings  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def prepare_database():
+    apply_schema()
+    slug = get_settings().demo_shop_slug
+    with SessionLocal() as db:
+        reset_demo_data(db, slug)
+        load_demo_data(db, slug)
+    yield
+
+
+@pytest.fixture()
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def session_id(client) -> str:
+    response = client.post("/api/sessions", params={"language": "hi"})
+    assert response.status_code == 201, response.text
+    return response.json()["session_id"]
+
+
+@pytest.fixture(autouse=True)
+def clean_sales():
+    """Each test starts from the seeded history, with no sales added by an earlier test."""
+    slug = get_settings().demo_shop_slug
+    with SessionLocal() as db:
+        reset_demo_data(db, slug)
+        load_demo_data(db, slug)
+    yield
+
+
+def turn(client, session_id, text, language="hi"):
+    return client.post(f"/api/sessions/{session_id}/turn", data={"text": text, "language": language})

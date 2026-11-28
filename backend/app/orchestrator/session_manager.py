@@ -1,0 +1,115 @@
+"""Conversation state, stored in `voice_sessions` so a turn survives a restart or second worker.
+
+The store is deliberately thin: it loads one row into a `SessionState`, and the caller saves the
+state back after the turn. Pending intents live in the same row, so a read-back waiting for "yes"
+is still there after a deploy.
+"""
+
+import logging
+import time
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import cast
+
+from pydantic import BaseModel
+from sqlalchemy import delete
+from sqlalchemy.orm import Session
+
+from app.models import VoiceSession
+from app.providers.base import HistoryTurn
+from app.schemas import Language
+from app.services.errors import MeghnaError
+
+logger = logging.getLogger(__name__)
+
+
+class PendingIntent(BaseModel):
+    """A validated tool call that is waiting for the worker to say yes."""
+
+    tool: str
+    arguments: dict
+    proposal: str
+    transcript: str
+
+
+@dataclass
+class SessionState:
+    id: str
+    shop_id: int
+    language: Language
+    history: list[HistoryTurn] = field(default_factory=list)
+    pending: PendingIntent | None = None
+    created_at: float = field(default_factory=time.time)
+    updated_at: float = field(default_factory=time.time)
+
+    def remember(self, role: str, text: str, limit: int) -> None:
+        self.history.append(HistoryTurn(role=role, text=text))
+        del self.history[: max(0, len(self.history) - limit)]
+
+
+class SessionNotFound(MeghnaError):
+    code = "session_not_found"
+
+
+def _epoch(value: datetime | None) -> float:
+    if value is None:
+        return time.time()
+    return value.timestamp()
+
+
+class SessionStore:
+    """Durable session store. Every method takes the request's DB session."""
+
+    def __init__(self, ttl_minutes: int = 60, max_history: int = 12) -> None:
+        self.ttl_seconds = ttl_minutes * 60
+        self.max_history = max_history
+
+    def create(self, db: Session, shop_id: int, language: Language) -> SessionState:
+        state = SessionState(id=uuid.uuid4().hex, shop_id=shop_id, language=language)
+        db.add(VoiceSession(id=state.id, shop_id=shop_id, language=language, pending=None, history=[]))
+        db.commit()
+        self._sweep(db)
+        logger.info("session created id=%s shop_id=%s language=%s", state.id, shop_id, language)
+        return state
+
+    def get(self, db: Session, session_id: str) -> SessionState:
+        row = db.get(VoiceSession, session_id)
+        if row is None:
+            raise SessionNotFound("This voice session has expired. Start a new one.")
+        updated_at = _epoch(row.updated_at)
+        if time.time() - updated_at > self.ttl_seconds:
+            db.delete(row)
+            db.commit()
+            raise SessionNotFound("This voice session has expired. Start a new one.")
+        state = SessionState(
+            id=row.id,
+            shop_id=row.shop_id,
+            language=cast(Language, row.language),
+            history=[HistoryTurn(**entry) for entry in (row.history or [])],
+            pending=PendingIntent(**row.pending) if row.pending else None,
+            created_at=_epoch(row.created_at),
+            updated_at=updated_at,
+        )
+        row.updated_at = datetime.now(timezone.utc)
+        db.commit()
+        state.updated_at = time.time()
+        return state
+
+    def save(self, db: Session, state: SessionState) -> None:
+        """Persist language, pending intent and history after a turn. No-op if the shop was reset."""
+        row = db.get(VoiceSession, state.id)
+        if row is None:
+            return
+        row.language = state.language
+        row.pending = state.pending.model_dump() if state.pending else None
+        row.history = [turn.model_dump() for turn in state.history]
+        row.updated_at = datetime.now(timezone.utc)
+        db.commit()
+
+    def _sweep(self, db: Session) -> None:
+        cutoff = datetime.now(timezone.utc) - timedelta(seconds=self.ttl_seconds)
+        expired = db.execute(delete(VoiceSession).where(VoiceSession.updated_at < cutoff)).rowcount
+        db.commit()
+        if expired:
+            logger.info("swept %s expired sessions", expired)

@@ -1,0 +1,22 @@
+[
+  {"language": "hi", "text": "दो किलो चीनी बेच दी", "tool": "record_sale", "arguments": {"product_name": "चीनी", "quantity": 2, "payment_mode": "cash"}, "script": "devanagari"},
+  {"language": "hi", "text": "पांच नग साबुन बेचे, उधार", "tool": "record_sale", "arguments": {"product_name": "साबुन", "quantity": 5, "payment_mode": "credit"}, "script": "devanagari"},
+  {"language": "hi", "text": "teen packet parle g biscuits bech di, upi", "tool": "record_sale", "arguments": {"product_name": "parle g biscuits", "quantity": 3, "payment_mode": "upi"}, "script": "devanagari"},
+  {"language": "hi", "text": "do kilo chawal bech do", "tool": "record_sale", "arguments": {"product_name": "chawal", "quantity": 2, "payment_mode": "cash"}, "script": "devanagari"},
+  {"language": "hi", "text": "आज का हिसाब बताओ", "tool": "get_shop_info", "arguments": {}, "script": "devanagari"},
+  {"language": "hi", "text": "धन्यवाद", "tool": null, "script": "devanagari"},
+
+  {"language": "mr", "text": "दोन किलो साखर विकली", "tool": "record_sale", "arguments": {"product_name": "साखर", "quantity": 2, "payment_mode": "cash"}, "script": "devanagari"},
+  {"language": "mr", "text": "एक किलो तूर डाळ विकली, उधारी", "tool": "record_sale", "arguments": {"product_name": "तूर डाळ", "quantity": 1, "payment_mode": "credit"}, "script": "devanagari"},
+  {"language": "mr", "text": "पाच नग साबण विकले", "tool": "record_sale", "arguments": {"product_name": "साबण", "quantity": 5, "payment_mode": "cash"}, "script": "devanagari"},
+  {"language": "mr", "text": "tin kilo sakhar vikli", "tool": "record_sale", "arguments": {"product_name": "sakhar", "quantity": 3, "payment_mode": "cash"}, "script": "devanagari"},
+  {"language": "mr", "text": "आजचा हिशोब सांगा", "tool": "get_shop_info", "arguments": {}, "script": "devanagari"},
+  {"language": "mr", "text": "काही समजले नाही", "tool": null, "script": "devanagari"},
+
+  {"language": "en", "text": "sold two kilos of sugar, cash", "tool": "record_sale", "arguments": {"product_name": "sugar", "quantity": 2, "payment_mode": "cash"}, "script": "latin"},
+  {"language": "en", "text": "sold five packets of Parle-G biscuits", "tool": "record_sale", "arguments": {"product_name": "parle g biscuits", "quantity": 5, "payment_mode": "cash"}, "script": "latin"},
+  {"language": "en", "text": "sold 3 packets of Maggi noodles, upi", "tool": "record_sale", "arguments": {"product_name": "maggi noodles", "quantity": 3, "payment_mode": "upi"}, "script": "latin"},
+  {"language": "en", "text": "sold one bottle of coconut oil on credit", "tool": "record_sale", "arguments": {"product_name": "coconut oil", "quantity": 1, "payment_mode": "credit"}, "script": "latin"},
+  {"language": "en", "text": "how was today", "tool": "get_shop_info", "arguments": {}, "script": "latin"},
+  {"language": "en", "text": "thank you", "tool": null, "script": "latin"}
+]
