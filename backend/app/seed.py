@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal, apply_schema
-from app.models import Customer, Product, Sale, Shop, StockMovement
+from app.models import Customer, Product, Purchase, PurchaseItem, Sale, Shop, StockMovement
+from app.services.purchases import line_total_paise
 from app.services.sales import compute_total_paise
 
 logger = logging.getLogger("app.seed")
@@ -102,8 +103,49 @@ def load_demo_data(db: Session, slug: str) -> Shop:
             )
         )
 
+    # One supplier invoice two days ago, so the dashboard has a purchase to show and the tea
+    # stock it raised is explained by a movement row.
+    tea = product_by_name["Tea Leaves"]
+    tea_qty, tea_cost = 10, 11000
+    purchase = Purchase(
+        shop_id=shop.id,
+        supplier_name="Sharma Distributors",
+        invoice_number="SD-2026-118",
+        source="invoice",
+        total_paise=line_total_paise(tea_qty, tea_cost),
+        created_at=now - timedelta(days=2),
+    )
+    db.add(purchase)
+    db.flush()
+    db.add(
+        PurchaseItem(
+            purchase_id=purchase.id,
+            product_id=tea.id,
+            quantity=tea_qty,
+            unit_cost_paise=tea_cost,
+            line_total_paise=line_total_paise(tea_qty, tea_cost),
+        )
+    )
+    tea.stock_qty += tea_qty
+    db.add(
+        StockMovement(
+            shop_id=shop.id,
+            product_id=tea.id,
+            delta=tea_qty,
+            reason="purchase",
+            note=f"invoice {purchase.invoice_number}",
+            created_at=now - timedelta(days=2),
+        )
+    )
+
     db.commit()
-    logger.info("seeded shop '%s' with %s products and %s sales", slug, len(PRODUCTS), len(HISTORY))
+    logger.info(
+        "seeded shop '%s' with %s products, %s sales and %s purchase",
+        slug,
+        len(PRODUCTS),
+        len(HISTORY),
+        purchase.invoice_number,
+    )
     return shop
 
 

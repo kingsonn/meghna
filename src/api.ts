@@ -25,6 +25,7 @@ export type Meta = {
   mode: 'mock' | 'live';
   reasoning_provider: string;
   speech_provider: string;
+  inference_provider: string;
   languages: Language[];
   shop: Shop;
   shop_info: ShopInfo;
@@ -46,6 +47,16 @@ export type Ledger = {
   shop: Shop;
   today: { count: number; total_paise: number };
   recent: Sale[];
+};
+
+export type Dashboard = {
+  range: 'day' | 'week';
+  sales_count: number;
+  sales_total_paise: number;
+  purchases_total_paise: number;
+  credit_total_paise: number;
+  top_products: { product_name: string; quantity: number; total_paise: number }[];
+  low_stock: { product_name: string; stock_qty: number; unit: string }[];
 };
 
 export type Turn = {
@@ -89,6 +100,23 @@ export async function fetchMeta(): Promise<Meta> {
 
 export async function fetchLedger(limit = 8): Promise<Ledger> {
   return readJson<Ledger>(await fetch(`/api/ledger?limit=${limit}`));
+}
+
+export async function fetchDashboard(range: 'day' | 'week' = 'day'): Promise<Dashboard> {
+  return readJson<Dashboard>(await fetch(`/api/dashboard?range=${range}`));
+}
+
+export async function scanInvoice(input: {
+  sessionId: string;
+  image: File;
+  language: Language;
+}): Promise<Turn> {
+  const form = new FormData();
+  form.set('language', input.language);
+  form.set('image', input.image, input.image.name || 'invoice.jpg');
+  return readJson<Turn>(
+    await fetch(`/api/sessions/${input.sessionId}/invoice`, { method: 'POST', body: form }),
+  );
 }
 
 export async function startSession(language: Language): Promise<Session> {

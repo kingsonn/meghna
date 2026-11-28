@@ -103,6 +103,40 @@ class CreditPayment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class Purchase(Base):
+    """A confirmed supplier invoice (or a manual purchase). Totals are computed by the service."""
+
+    __tablename__ = "purchases"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    supplier_name: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    invoice_number: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source: Mapped[str] = mapped_column(String, nullable=False, default="invoice")
+    total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    items: Mapped[list["PurchaseItem"]] = relationship(back_populates="purchase", cascade="all, delete-orphan")
+
+
+class PurchaseItem(Base):
+    """One invoice line, already matched to a product in the shop."""
+
+    __tablename__ = "purchase_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0"),
+        CheckConstraint("unit_cost_paise > 0"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    purchase_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("purchases.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    line_total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    purchase: Mapped[Purchase] = relationship(back_populates="items")
+    product: Mapped[Product] = relationship()
+
+
 class VoiceSession(Base):
     """Durable conversation state: language, pending confirmation and recent turns."""
 

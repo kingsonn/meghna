@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Customer, Product, Sale
-from app.schemas import SaleOut, TodaySummary
+from app.models import Customer, Product, Purchase, Sale
+from app.schemas import DashboardLowStock, DashboardResponse, DashboardTopProduct, SaleOut, TodaySummary
 
 
 def _start_of_today() -> datetime:
@@ -68,3 +68,49 @@ def low_stock_count(db: Session, shop_id: int, threshold: int = 5) -> int:
 
 def customer_credit_total(db: Session, shop_id: int) -> int:
     return int(db.scalar(select(func.coalesce(func.sum(Customer.credit_paise), 0)).where(Customer.shop_id == shop_id)) or 0)
+
+
+def dashboard(db: Session, shop_id: int, *, days: int = 1) -> DashboardResponse:
+    """Read-only shop overview for the dashboard panel. `days=1` is today, `days=7` this week."""
+    days = max(1, min(days, 31))
+    since = _start_of_today() - timedelta(days=days - 1)
+
+    sales_count, sales_total = db.execute(
+        select(func.count(Sale.id), func.coalesce(func.sum(Sale.total_paise), 0)).where(
+            Sale.shop_id == shop_id, Sale.created_at >= since
+        )
+    ).one()
+    purchases_total = db.scalar(
+        select(func.coalesce(func.sum(Purchase.total_paise), 0)).where(
+            Purchase.shop_id == shop_id, Purchase.created_at >= since
+        )
+    )
+    top_rows = db.execute(
+        select(Product.name, func.sum(Sale.quantity), func.sum(Sale.total_paise))
+        .join(Product, Product.id == Sale.product_id)
+        .where(Sale.shop_id == shop_id, Sale.created_at >= since)
+        .group_by(Product.name)
+        .order_by(func.sum(Sale.total_paise).desc(), Product.name)
+        .limit(5)
+    ).all()
+    low_rows = db.scalars(
+        select(Product)
+        .where(Product.shop_id == shop_id, Product.stock_qty <= 5)
+        .order_by(Product.stock_qty, Product.name)
+        .limit(5)
+    ).all()
+    return DashboardResponse(
+        range="week" if days > 1 else "day",
+        sales_count=int(sales_count),
+        sales_total_paise=int(sales_total),
+        purchases_total_paise=int(purchases_total or 0),
+        credit_total_paise=customer_credit_total(db, shop_id),
+        top_products=[
+            DashboardTopProduct(product_name=name, quantity=int(quantity), total_paise=int(total))
+            for name, quantity, total in top_rows
+        ],
+        low_stock=[
+            DashboardLowStock(product_name=product.name, stock_qty=product.stock_qty, unit=product.unit)
+            for product in low_rows
+        ],
+    )

@@ -1,7 +1,7 @@
 """HTTP surface. The browser only ever sees this API — never the database or a provider key."""
 
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy import text
@@ -12,11 +12,19 @@ from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Shop
 from app.orchestrator.orchestrator import Orchestrator, language_of
-from app.orchestrator.session_manager import SessionNotFound, SessionStore
+from app.orchestrator.session_manager import PendingIntent, SessionNotFound, SessionStore
+from app.orchestrator.tools import TOOLS, RecordPurchaseArgs, ToolContext
 from app.providers.registry import Providers
-from app.schemas import LedgerResponse, MetaResponse, SessionResponse, ShopContext, TurnResponse
+from app.schemas import (
+    DashboardResponse,
+    LedgerResponse,
+    MetaResponse,
+    SessionResponse,
+    ShopContext,
+    TurnResponse,
+)
 from app.services import analytics, inventory, shops
-from app.services.errors import ProviderError, ShopNotFound
+from app.services.errors import MeghnaError, ProviderError, ShopNotFound
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +72,7 @@ def meta(db: Annotated[Session, Depends(get_db)]) -> MetaResponse:
         mode=active.mode if active else "mock",
         reasoning_provider=active.reasoning.name if active else "mock",
         speech_provider=active.speech.name if active else "mock",
+        inference_provider=active.inference.name if active else "mock",
         languages=["hi", "mr", "en"],
         shop=ShopContext.model_validate(shop),
         shop_info=shops.info(db, shop),
@@ -135,6 +144,108 @@ async def turn(
     response = _engine_orchestrator().handle_turn(db=db, shop=shop, session=state, transcript=transcript)
     _store().save(db, state)
     return response
+
+
+@router.get("/dashboard", response_model=DashboardResponse)
+def dashboard(
+    db: Annotated[Session, Depends(get_db)],
+    range: Literal["day", "week"] = Query(default="day"),
+) -> DashboardResponse:
+    """Read-only shop overview. Day is the current UTC day; week is today plus the six before."""
+    settings = get_settings()
+    shop = current_shop(db, settings)
+    return analytics.dashboard(db, shop.id, days=7 if range == "week" else 1)
+
+
+@router.post("/sessions/{session_id}/invoice", response_model=TurnResponse)
+async def scan_invoice(
+    session_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    image: Annotated[UploadFile, File()],
+    language: Annotated[str | None, Form()] = None,
+) -> TurnResponse:
+    """Read a supplier invoice photo into a parked purchase, waiting for a spoken yes.
+
+    The image only ever goes to the inference provider. Nothing is written here: the same
+    confirmation path as a sale applies, so an invoice is never posted on the photo alone.
+    """
+    settings = get_settings()
+    shop = current_shop(db, settings)
+    try:
+        state = _store().get(db, session_id)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    if language:
+        state.language = language_of(language, state.language)
+
+    payload = await image.read()
+    if not payload:
+        raise HTTPException(status_code=400, detail=messages.invoice_empty(state.language))
+    if len(payload) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Invoice photos are limited to 8 MB")
+
+    active = providers
+    if active is None:
+        raise HTTPException(status_code=503, detail="Providers are not ready")
+    try:
+        draft = active.inference.read_invoice(
+            image=payload,
+            mime_type=image.content_type or "image/jpeg",
+            language=state.language,
+        )
+    except ProviderError as exc:
+        logger.warning("invoice reader failed: %s", exc.message)
+        _store().save(db, state)
+        return TurnResponse(
+            session_id=state.id,
+            status="error",
+            reply=messages.provider_failed(state.language),
+            transcript="",
+            language=state.language,
+            error_code=exc.code,
+        )
+
+    spec = TOOLS["record_purchase"]
+    try:
+        args = RecordPurchaseArgs.model_validate(
+            {
+                "supplier_name": draft.supplier_name,
+                "invoice_number": draft.invoice_number,
+                "lines": [line.model_dump() for line in draft.lines],
+            }
+        )
+        assert spec.preflight is not None
+        proposal = spec.preflight(
+            ToolContext(db=db, shop=shop, language=state.language, transcript="invoice photo"), args
+        )
+    except MeghnaError as exc:
+        logger.warning("invoice could not be matched to products: %s", exc.message)
+        _store().save(db, state)
+        return TurnResponse(
+            session_id=state.id,
+            status="error",
+            reply=messages.invoice_unmatched(exc.message, state.language),
+            transcript="invoice photo",
+            language=state.language,
+            error_code=exc.code,
+        )
+
+    state.pending = PendingIntent(
+        tool="record_purchase",
+        arguments=args.model_dump(),
+        proposal=proposal,
+        transcript="invoice photo",
+    )
+    _store().save(db, state)
+    return TurnResponse(
+        session_id=state.id,
+        status="needs_confirmation",
+        reply=proposal,
+        transcript="invoice photo",
+        language=state.language,
+        tool="record_purchase",
+        data={"invoice": draft.model_dump()},
+    )
 
 
 @router.get("/ledger", response_model=LedgerResponse)

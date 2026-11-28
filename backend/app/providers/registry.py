@@ -4,25 +4,28 @@ import logging
 from dataclasses import dataclass
 
 from app.config import Settings
-from app.providers.base import ReasoningProvider, SpeechProvider
-from app.providers.gemini import GeminiReasoningProvider, GroqWhisperProvider
-from app.providers.mock import MockReasoningProvider, MockSpeechProvider
+from app.providers.base import InferenceProvider, ReasoningProvider, SpeechProvider
+from app.providers.gemini import GeminiReasoningProvider, GeminiVisionProvider, GroqWhisperProvider
+from app.providers.mock import MockInferenceProvider, MockReasoningProvider, MockSpeechProvider
 from app.providers.openai_compat import OpenAICompatibleReasoningProvider
 
 logger = logging.getLogger(__name__)
 
 REASONING_CHOICES = ("mock", "gemini", "groq", "cerebras")
 SPEECH_CHOICES = ("mock", "groq_whisper")
+INFERENCE_CHOICES = ("mock", "gemini_vision")
 
 
 @dataclass(frozen=True)
 class Providers:
     reasoning: ReasoningProvider
     speech: SpeechProvider
+    inference: InferenceProvider
 
     @property
     def mode(self) -> str:
-        return "mock" if self.reasoning.name == "mock" and self.speech.name == "mock" else "live"
+        names = (self.reasoning.name, self.speech.name, self.inference.name)
+        return "mock" if all(name == "mock" for name in names) else "live"
 
 
 def build_reasoning(settings: Settings) -> ReasoningProvider:
@@ -71,10 +74,36 @@ def build_speech(settings: Settings) -> SpeechProvider:
     raise ValueError(f"Unknown speech provider '{choice}'. Choose one of: {', '.join(SPEECH_CHOICES)}")
 
 
+def build_inference(settings: Settings) -> InferenceProvider:
+    choice = (settings.inference_provider or "").lower()
+    if choice in ("", "auto"):
+        choice = "gemini_vision" if settings.gemini_api_key else "mock"
+    if choice == "mock":
+        return MockInferenceProvider()
+    if choice == "gemini_vision":
+        return GeminiVisionProvider(
+            api_key=settings.gemini_api_key,
+            model=settings.gemini_vision_model,
+            timeout=settings.provider_timeout_seconds,
+            attempts=settings.provider_max_attempts,
+        )
+    raise ValueError(f"Unknown inference provider '{choice}'. Choose one of: {', '.join(INFERENCE_CHOICES)}")
+
+
 def build_providers(settings: Settings) -> Providers:
-    providers = Providers(reasoning=build_reasoning(settings), speech=build_speech(settings))
-    for provider in (providers.reasoning, providers.speech):
+    providers = Providers(
+        reasoning=build_reasoning(settings),
+        speech=build_speech(settings),
+        inference=build_inference(settings),
+    )
+    for provider in (providers.reasoning, providers.speech, providers.inference):
         if not getattr(provider, "api_key", "mock"):
             logger.warning("%s is selected but has no API key: its turns will answer with a spoken error", provider.name)
-    logger.info("providers: reasoning=%s speech=%s mode=%s", providers.reasoning.name, providers.speech.name, providers.mode)
+    logger.info(
+        "providers: reasoning=%s speech=%s inference=%s mode=%s",
+        providers.reasoning.name,
+        providers.speech.name,
+        providers.inference.name,
+        providers.mode,
+    )
     return providers

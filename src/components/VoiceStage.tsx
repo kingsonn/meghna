@@ -2,15 +2,18 @@ import { useRef, useState } from 'react';
 import type { Turn } from '../api';
 import type { Copy, TurnStatus } from '../i18n';
 import { useRecorder } from '../lib/useRecorder';
+import { InvoiceCapture } from './InvoiceCapture';
 
 type Props = {
   copy: Copy;
   status: TurnStatus;
   turn: Turn | null;
   busy: boolean;
+  scanning: boolean;
   speechProvider: string;
   onSubmitText: (text: string) => void;
   onSubmitAudio: (audio: Blob) => void;
+  onScanInvoice: (file: File) => void;
 };
 
 const MIC_ICON = (
@@ -29,7 +32,17 @@ const MIC_ICON = (
  * The one dominant action. Hold to talk with a pointer, hold Enter/Space with a keyboard,
  * or type below — the typed path is the primary one for screen-reader and low-vision workers.
  */
-export function VoiceStage({ copy, status, turn, busy, speechProvider, onSubmitText, onSubmitAudio }: Props) {
+export function VoiceStage({
+  copy,
+  status,
+  turn,
+  busy,
+  scanning,
+  speechProvider,
+  onSubmitText,
+  onSubmitAudio,
+  onScanInvoice,
+}: Props) {
   const recorder = useRecorder();
   const [draft, setDraft] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -181,6 +194,8 @@ export function VoiceStage({ copy, status, turn, busy, speechProvider, onSubmitT
           </button>
         </div>
       </form>
+
+      <InvoiceCapture copy={copy} busy={busy} scanning={scanning} onScan={onScanInvoice} />
 
       <div
         className="status-panel"

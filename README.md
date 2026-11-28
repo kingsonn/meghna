@@ -5,18 +5,24 @@ counter workers. It is built for people who cannot rely on precise screen naviga
 mic action, plain spoken status, a typed path for screen-reader users, and large high-contrast
 targets.
 
-Phase 1 (this repository) does one thing end to end: **say a sale → hear it read back → say yes →
-it is written to PostgreSQL and shown in the ledger.**
+Phases 1–4 are in place: say or type a sale, stock query, price question or credit payment → hear it
+read back → say yes → it is written to PostgreSQL and shown in the ledger. Photograph a supplier
+invoice and its lines are read back the same way, and a dashboard answers "how was today" from SQL.
 
 ## What works today
 
 - One turn-based voice session: `POST /api/sessions` then `POST /api/sessions/{id}/turn`
-- Two typed tools: `get_shop_info` (read-only) and `record_sale` (write, confirmation required)
+- Typed tools: `get_shop_info`, `record_sale`, `check_stock`, `update_stock`, `lookup_price`,
+  `record_credit_payment`, `customer_outstanding` (read) and the writes behind a spoken confirmation
+- Supplier invoices: `POST /api/sessions/{id}/invoice` reads a photo into line items and parks a
+  purchase that is written only after "yes"
+- A dashboard: `GET /api/dashboard?range=day|week` — period totals, top products, low stock, credit
 - A mock reasoning provider that works with **no API keys** (deterministic keyword parser)
-- Live providers behind the same interface: Gemini, Groq, Cerebras (reasoning); Groq Whisper (speech)
+- Live providers behind the same interface: Gemini, Groq, Cerebras (reasoning); Groq Whisper (speech);
+  Gemini vision (invoices)
 - One mobile-first screen in Hindi, Marathi and English, with spoken replies (browser speech synthesis)
-- A live ledger panel: today's total, today's count, recent entries — read from the API, not from state
-- Synthetic demo data for one shop (10 products, 3 customers, 4 past sales)
+- A live ledger panel and dashboard fed by the API, not by client state
+- Synthetic demo data for one shop (10 products, 3 customers, past sales and one past purchase)
 - Backend tests against a real PostgreSQL database
 
 ## Architecture
@@ -118,6 +124,8 @@ override; the defaults in `app/config.py` are the ones verified to work.
 | POST | `/api/sessions?language=hi` | start a session (scoped to `DEMO_SHOP_SLUG`) |
 | POST | `/api/sessions/{id}/turn` | multipart: `text` and/or `audio`, `language` |
 | GET | `/api/ledger?limit=8` | today's summary + recent sales |
+| GET | `/api/dashboard?range=day\|week` | period totals, top products, low stock, credit |
+| POST | `/api/sessions/{id}/invoice` | multipart: `image` (≤8 MB), `language` → read-back |
 | GET | `/api/products` | read-only product list |
 
 `TurnResponse.status` is one of `answer`, `needs_confirmation`, `saved`, `cancelled`, `error`.
@@ -126,10 +134,16 @@ Errors carry a spoken `reply` plus a machine `error_code` (`product_not_found`, 
 
 ## Data model
 
-`shops`, `products`, `customers`, `sales` — see `supabase/migrations/0001_init.sql`. It is the
-single schema source: `python -m app.seed` applies the same file locally, and it runs unchanged on
-Supabase. Row level security is enabled with no permissive policy because the browser never talks
-to Supabase directly; Phase 4 adds `auth.uid() = shops.owner_id` policies together with auth.
+`shops`, `products`, `customers`, `sales`, `purchases` + `purchase_items`, `stock_movements`,
+`credit_payments`, `voice_sessions` — see `supabase/migrations/0001_init.sql`. It is the single schema
+source: `python -m app.seed` applies the same file locally, and it runs unchanged on Supabase.
+
+`products.stock_qty` is a cache kept in step with the append-only `stock_movements` ledger (sale,
+purchase, count correction), and `customers.credit_paise` is the running balance behind
+`credit_payments`. Money is integer paise. Row level security is enabled on every table with no
+permissive policy, because the browser never talks to Supabase directly — the backend connects with a
+privileged key. `auth.uid() = shops.owner_id` policies and Supabase Auth are still required before a
+second shop exists.
 
 ## Tests
 
@@ -139,9 +153,9 @@ createdb meghna_test      # once
 python -m pytest -q
 ```
 
-They exercise the real app against the real database: read-only tool, confirmation-before-write,
+They exercise the real app against the real database: read-only tools, confirmation-before-write,
 cancellation, stock deduction, unknown-product rejection, prices coming from the database,
-multilingual turns, empty input (400) and unknown sessions (404). Three files cover Phase 2:
+multilingual turns, empty input (400) and unknown sessions (404).
 
 - `tests/test_intent_eval.py` runs the transcript eval set in `tests/fixtures/transcripts.json`
   (18 transcripts across Hindi, Marathi and English) through the intent parser and asserts the plan
@@ -149,6 +163,11 @@ multilingual turns, empty input (400) and unknown sessions (404). Three files co
 - `tests/test_language.py` covers spoken-language detection, including Whisper's Hindi/Marathi swap.
 - `tests/test_provider_resilience.py` covers retry, no-retry-on-4xx, missing keys and the spoken
   `provider_error` reply.
+- `tests/test_stock_credit.py` covers the stock, price and credit tools: negative and zero
+  quantities, unknown products, over-credit payments, and the confirm-then-write gate.
+- `tests/test_invoices_dashboard.py` covers invoice parsing into line items, one unknown line
+  refusing the whole purchase, nothing written before "yes", and the day/week dashboard figures.
+  `conftest.py` pins `INFERENCE_PROVIDER=mock` so the suite never calls a vision model.
 
 ## Extension points
 

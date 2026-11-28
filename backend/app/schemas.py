@@ -55,10 +55,33 @@ class LedgerResponse(BaseModel):
     recent: list[SaleOut]
 
 
+class DashboardTopProduct(BaseModel):
+    product_name: str
+    quantity: int
+    total_paise: int
+
+
+class DashboardLowStock(BaseModel):
+    product_name: str
+    stock_qty: int
+    unit: str
+
+
+class DashboardResponse(BaseModel):
+    range: Literal["day", "week"]
+    sales_count: int
+    sales_total_paise: int
+    purchases_total_paise: int
+    credit_total_paise: int
+    top_products: list[DashboardTopProduct]
+    low_stock: list[DashboardLowStock]
+
+
 class MetaResponse(BaseModel):
     mode: Literal["mock", "live"]
     reasoning_provider: str
     speech_provider: str
+    inference_provider: str
     languages: list[Language]
     shop: ShopContext
     shop_info: dict[str, Any]

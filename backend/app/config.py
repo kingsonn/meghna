@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Provider selection. "mock" needs no keys and is fully deterministic.
     reasoning_provider: str = "mock"
     speech_provider: str = "mock"
+    # "" (auto) uses gemini_vision when a Gemini key is set, otherwise the offline mock reader.
+    inference_provider: str = ""
 
     gemini_api_key: str = ""
     gemini_text_model: str = "gemini-3.5-flash-lite"

@@ -165,10 +165,26 @@ after a spoken confirmation. The ledger's credit figure now refreshes after a sa
 
 Goal: the counter sees paper and answers questions.
 
-- [ ] Camera capture slot in the client, images sent to `InferenceProvider` (Gemini vision)
-- [ ] Supplier invoice → structured line items → confirmed purchase entry
-- [ ] Read-only bookkeeping dashboard route (day/week totals, top products, credit summary)
-- [ ] RLS policies and Supabase Auth before any multi-shop use
+- [x] Camera capture slot in the client, images sent to `InferenceProvider` (Gemini vision)
+- [x] Supplier invoice → structured line items → confirmed purchase entry
+- [x] Read-only bookkeeping dashboard route (day/week totals, top products, credit summary)
+- [ ] RLS policies and Supabase Auth before any multi-shop use — RLS is enabled on every table
+      (deny-by-default, the backend uses a privileged connection); `auth.uid()` policies and
+      Supabase Auth are **not** built and are still required before a second shop exists
 
 Acceptance: photograph an invoice, hear the lines read back, confirm, and the stock and ledger
 update; the dashboard shows the day's totals.
+
+Delivered: `POST /api/sessions/{id}/invoice` (multipart `image` + `language`, 8 MB cap) sends the
+photo to `InferenceProvider.read_invoice`; the draft's lines are resolved against the product table,
+the total is read back in the session language and parked like any other write — the purchase, its
+`purchase_items`, the stock movements and the stock rise only on a later "yes". One unmatched line
+refuses the whole invoice rather than guessing. `GET /api/dashboard?range=day|week` returns the
+period total and count, top products, low stock and outstanding credit for the shop; the screen
+shows it under the ledger with day/week buttons. Two decisions: `record_purchase` is hidden from the
+planner (nested line schemas do not flatten into Gemini's response schema, and the invoice route
+parks the intent itself), and the mock reader parses a JSON invoice payload instead of pretending to
+see photos — with no Gemini key it says so out loud.
+
+Decisions: "week" means today plus the six preceding days, not a calendar week. RLS is
+enable-only because the browser never reaches Postgres; there is no policy to leak.

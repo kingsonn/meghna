@@ -7,6 +7,9 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg2://postgres:postgres@l
 os.environ.setdefault("DEMO_SHOP_SLUG", "meghna-kirana")
 os.environ.setdefault("REASONING_PROVIDER", "mock")
 os.environ.setdefault("SPEECH_PROVIDER", "mock")
+# Pin vision to mock: with a GEMINI_API_KEY exported, inference would otherwise auto-select
+# gemini_vision and the suite would call the network for every invoice test.
+os.environ.setdefault("INFERENCE_PROVIDER", "mock")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

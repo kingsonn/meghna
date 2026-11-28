@@ -34,6 +34,19 @@ export type Copy = {
   statsProducts: string;
   statsLowStock: string;
   statsCredit: string;
+  invoiceLabel: string;
+  invoiceHint: string;
+  invoiceReading: string;
+  invoiceFailed: string;
+  dashboardTitle: string;
+  dashboardDay: string;
+  dashboardWeek: string;
+  dashboardSales: string;
+  dashboardPurchases: string;
+  dashboardCredit: string;
+  dashboardTop: string;
+  dashboardLow: string;
+  dashboardEmpty: string;
   payment: { cash: string; upi: string; credit: string };
   loading: string;
   retry: string;
@@ -83,11 +96,24 @@ export const copy: Record<Language, Copy> = {
     statsProducts: 'सामान सूची में',
     statsLowStock: 'स्टॉक कम',
     statsCredit: 'उधार बाकी',
+    invoiceLabel: 'बिल की फ़ोटो भेजिए',
+    invoiceHint: 'सप्लायर का बिल खींचिए। मेघना पढ़कर सुनाएगी — "हाँ" कहने पर ही स्टॉक बढ़ेगा।',
+    invoiceReading: 'बिल पढ़ रहे हैं…',
+    invoiceFailed: 'बिल नहीं पढ़ा जा सका। साफ़ फ़ोटो दोबारा भेजिए।',
+    dashboardTitle: 'दुकान का हाल',
+    dashboardDay: 'आज',
+    dashboardWeek: 'हफ़्ता',
+    dashboardSales: 'बिक्री',
+    dashboardPurchases: 'खरीद',
+    dashboardCredit: 'उधार बाकी',
+    dashboardTop: 'सबसे ज़्यादा बिका',
+    dashboardLow: 'स्टॉक कम',
+    dashboardEmpty: 'इस अवधि में कुछ दर्ज नहीं हुआ।',
     payment: { cash: 'नकद', upi: 'यूपीआई', credit: 'उधार' },
     loading: 'लोड हो रहा है…',
     retry: 'दोबारा कोशिश कीजिए',
     startFailed: 'सर्वर से बात नहीं हो पा रही। जाँचिए कि बैकएंड चल रहा है।',
-    footerNote: 'चरण 1: आवाज़ से बिक्री, पढ़कर सुनाना, पुष्टि और बहीखाता।',
+    footerNote: 'चरण 4: आवाज़, स्टॉक, उधार, बिल की फ़ोटो और दुकान का हाल।',
   },
   mr: {
     skipToContent: 'मुख्य सामग्रीवर जा',
@@ -130,11 +156,24 @@ export const copy: Record<Language, Copy> = {
     statsProducts: 'यादीत वस्तू',
     statsLowStock: 'साठा कमी',
     statsCredit: 'उधारी बाकी',
+    invoiceLabel: 'बिलाचा फोटो पाठवा',
+    invoiceHint: 'पुरवठादाराचे बिल काढा. मेघना वाचून दाखवेल — "हो" म्हटल्यावरच साठा वाढेल.',
+    invoiceReading: 'बिल वाचत आहोत…',
+    invoiceFailed: 'बिल वाचता आले नाही. स्पष्ट फोटो पुन्हा पाठवा.',
+    dashboardTitle: 'दुकानाची स्थिती',
+    dashboardDay: 'आज',
+    dashboardWeek: 'आठवडा',
+    dashboardSales: 'विक्री',
+    dashboardPurchases: 'खरेदी',
+    dashboardCredit: 'उधारी बाकी',
+    dashboardTop: 'सर्वाधिक विकले',
+    dashboardLow: 'साठा कमी',
+    dashboardEmpty: 'या कालावधीत काही नोंदले नाही.',
     payment: { cash: 'रोख', upi: 'यूपीआय', credit: 'उधारी' },
     loading: 'लोड होत आहे…',
     retry: 'पुन्हा प्रयत्न करा',
     startFailed: 'सर्व्हरशी संपर्क होत नाही. बॅकएंड सुरू आहे का तपासा.',
-    footerNote: 'टप्पा १: आवाजाने विक्री, वाचून दाखवणे, पुष्टी आणि हिशोब.',
+    footerNote: 'टप्पा ४: आवाज, साठा, उधारी, बिलाचा फोटो आणि दुकानाची स्थिती.',
   },
   en: {
     skipToContent: 'Skip to main content',
@@ -177,11 +216,24 @@ export const copy: Record<Language, Copy> = {
     statsProducts: 'Products listed',
     statsLowStock: 'Low on stock',
     statsCredit: 'Credit outstanding',
+    invoiceLabel: 'Send an invoice photo',
+    invoiceHint: 'Photograph a supplier bill. Meghna reads it back — stock only changes after you say yes.',
+    invoiceReading: 'Reading the invoice…',
+    invoiceFailed: 'That invoice could not be read. Please send a clearer photo.',
+    dashboardTitle: 'Shop overview',
+    dashboardDay: 'Today',
+    dashboardWeek: 'Week',
+    dashboardSales: 'Sales',
+    dashboardPurchases: 'Purchases',
+    dashboardCredit: 'Credit',
+    dashboardTop: 'Best sellers',
+    dashboardLow: 'Low stock',
+    dashboardEmpty: 'Nothing recorded in this period.',
     payment: { cash: 'Cash', upi: 'UPI', credit: 'Credit' },
     loading: 'Loading…',
     retry: 'Try again',
     startFailed: 'Cannot reach the server. Check that the backend is running.',
-    footerNote: 'Phase 1: voice sale entry, spoken read-back, confirmation and the ledger.',
+    footerNote: 'Phase 4: voice, stock, credit, invoice photos and the dashboard.',
   },
 };
 

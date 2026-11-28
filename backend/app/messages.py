@@ -171,6 +171,50 @@ def price_reply(*, product: str, price_paise: int, unit: str, language: Language
     return f"{product} is {price} per {unit}."
 
 
+def read_back_purchase(
+    *,
+    supplier: str,
+    lines: list[str],
+    total_paise: int,
+    language: Language,
+) -> str:
+    total = format_rupees(total_paise, language)
+    joined = "; ".join(lines[:6])
+    more = "" if len(lines) <= 6 else f" (+{len(lines) - 6})"
+    if language == "hi":
+        return f"{supplier or 'सप्लायर'} का बिल: {joined}{more}। कुल {total}। स्टॉक में जोड़ दूं? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"{supplier or 'सप्लायर'} चे बिल: {joined}{more}. एकूण {total}. साठ्यात जोडू का? 'हो' म्हणा."
+    return f"Invoice from {supplier or 'the supplier'}: {joined}{more}. Total {total}. Add it to stock? Say yes to confirm."
+
+
+def purchase_saved(*, supplier: str, lines_count: int, total_paise: int, language: Language) -> str:
+    total = format_rupees(total_paise, language)
+    count = spoken_count(lines_count, language)
+    if language == "hi":
+        return f"बिल लिख दिया: {count} चीज़ें, कुल {total}। स्टॉक बढ़ गया।"
+    if language == "mr":
+        return f"बिल नोंदले: {count} वस्तू, एकूण {total}. साठा वाढला."
+    return f"Invoice recorded: {count} items, total {total}. Stock updated."
+
+
+def invoice_empty(language: Language) -> str:
+    return {
+        "hi": "बिल में कोई सामान नहीं मिला। साफ़ फ़ोटो दोबारा भेजिए।",
+        "mr": "बिलात कोणतीही वस्तू सापडली नाही. स्पष्ट फोटो पुन्हा पाठवा.",
+        "en": "I could not find any items on that invoice. Please send a clearer photo.",
+    }[language]
+
+
+def invoice_unmatched(detail: str, language: Language) -> str:
+    """Speaks an invoice that could not be matched to this shop's products. `detail` stays factual."""
+    if language == "hi":
+        return f"यह बिल लिख नहीं सकी: {detail}। सामान का नाम ठीक करके दोबारा भेजिए।"
+    if language == "mr":
+        return f"हे बिल नोंदवता आले नाही: {detail}. वस्तूचे नाव बरोबर करून पुन्हा पाठवा."
+    return f"I could not record that invoice: {detail}. Fix the item name and send it again."
+
+
 def read_back_credit_payment(*, customer: str, amount_paise: int, remaining_paise: int, language: Language) -> str:
     amount = format_rupees(amount_paise, language)
     remaining = format_rupees(remaining_paise, language)

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import formatting, messages
 from app.models import Shop
 from app.schemas import Language
-from app.services import customers, inventory, sales, shops
+from app.services import customers, inventory, purchases, sales, shops
 from app.services.errors import CreditOverpaid, CustomerRequired
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,18 @@ class CreditPaymentArgs(BaseModel):
     )
 
 
+class PurchaseLineArgs(BaseModel):
+    product_name: str = Field(min_length=1, max_length=80, description="Item name exactly as printed")
+    quantity: int = Field(gt=0, le=99999, description="Whole units received")
+    unit_cost_paise: int = Field(gt=0, le=100_000_000, description="Cost per unit in paise (rupees x 100)")
+
+
+class RecordPurchaseArgs(BaseModel):
+    supplier_name: str = Field(default="", max_length=120)
+    invoice_number: str = Field(default="", max_length=60)
+    lines: list[PurchaseLineArgs] = Field(min_length=1, max_length=100)
+
+
 class CustomerOutstandingArgs(BaseModel):
     customer_name: str | None = Field(
         default=None,
@@ -96,6 +108,9 @@ class ToolSpec:
     run: Callable[[ToolContext, Any], ToolResult]
     requires_confirmation: bool = False
     preflight: Preflight | None = None
+    # The invoice route parks this tool itself; the planner is never offered it (nested line schemas
+    # do not flatten cleanly into the reasoning schema, and a photo is the only real source).
+    hidden_from_planner: bool = False
 
     def document(self) -> dict[str, Any]:
         return {
@@ -324,6 +339,55 @@ def _customer_outstanding(ctx: ToolContext, args: CustomerOutstandingArgs) -> To
     )
 
 
+def _preflight_purchase(ctx: ToolContext, args: RecordPurchaseArgs) -> str:
+    spoken_lines: list[str] = []
+    total = 0
+    for line in args.lines:
+        product = inventory.find_product(ctx.db, ctx.shop.id, line.product_name)
+        name = _spoken_product(product, ctx.language)
+        unit = _spoken_unit(product, ctx.language)
+        total += purchases.line_total_paise(line.quantity, line.unit_cost_paise)
+        spoken_lines.append(
+            f"{name} {formatting.spoken_count(line.quantity, ctx.language)} {unit} @ "
+            f"{formatting.format_rupees(line.unit_cost_paise, ctx.language)}"
+        )
+    return messages.read_back_purchase(
+        supplier=args.supplier_name,
+        lines=spoken_lines,
+        total_paise=total,
+        language=ctx.language,
+    )
+
+
+def _record_purchase(ctx: ToolContext, args: RecordPurchaseArgs) -> ToolResult:
+    purchase = purchases.record_purchase(
+        ctx.db,
+        ctx.shop,
+        supplier_name=args.supplier_name,
+        invoice_number=args.invoice_number,
+        lines=[line.model_dump() for line in args.lines],
+        source="invoice",
+    )
+    return ToolResult(
+        reply=messages.purchase_saved(
+            supplier=purchase.supplier_name,
+            lines_count=len(purchase.items),
+            total_paise=purchase.total_paise,
+            language=ctx.language,
+        ),
+        status="saved",
+        data={
+            "purchase": {
+                "id": purchase.id,
+                "supplier_name": purchase.supplier_name,
+                "invoice_number": purchase.invoice_number,
+                "total_paise": purchase.total_paise,
+                "lines": len(purchase.items),
+            }
+        },
+    )
+
+
 TOOLS: dict[str, ToolSpec] = {
     "get_shop_info": ToolSpec(
         name="get_shop_info",
@@ -396,11 +460,23 @@ TOOLS: dict[str, ToolSpec] = {
         args_model=CustomerOutstandingArgs,
         run=_customer_outstanding,
     ),
+    "record_purchase": ToolSpec(
+        name="record_purchase",
+        description=(
+            "Records a supplier invoice (or a purchase) after the lines have been read back and "
+            "confirmed. Parked by the invoice scan route; not offered to the planner."
+        ),
+        args_model=RecordPurchaseArgs,
+        run=_record_purchase,
+        requires_confirmation=True,
+        preflight=_preflight_purchase,
+        hidden_from_planner=True,
+    ),
 }
 
 
 def tool_docs() -> list[dict[str, Any]]:
-    return [spec.document() for spec in TOOLS.values()]
+    return [spec.document() for spec in TOOLS.values() if not spec.hidden_from_planner]
 
 
 def resolve(name: str) -> ToolSpec | None:
@@ -413,6 +489,8 @@ __all__ = [
     "CreditPaymentArgs",
     "CustomerOutstandingArgs",
     "LookupPriceArgs",
+    "PurchaseLineArgs",
+    "RecordPurchaseArgs",
     "RecordSaleArgs",
     "ToolContext",
     "ToolResult",

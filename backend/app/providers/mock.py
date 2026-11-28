@@ -1,10 +1,14 @@
 """Mock providers: deterministic, offline, no keys. This is the default and the test path."""
 
+import json
 import re
 
+from pydantic import ValidationError
+
 from app import messages
-from app.providers.base import HistoryTurn, Plan, ToolDoc, Transcript
+from app.providers.base import HistoryTurn, InferenceProvider, InvoiceDraft, Plan, ToolDoc, Transcript
 from app.schemas import Language
+from app.services.errors import ProviderError
 
 NUMBER_WORDS: dict[str, int] = {
     "ek": 1, "one": 1, "एक": 1,
@@ -206,3 +210,29 @@ class MockSpeechProvider:
 
     def transcribe(self, *, audio: bytes, filename: str, language: Language) -> Transcript:
         return Transcript(text="", language=None)
+
+
+class MockInferenceProvider(InferenceProvider):
+    """Offline invoice reader: it accepts a JSON invoice file instead of a photo.
+
+    Mock mode has no vision model, so a fake "photo" must carry its own invoice JSON. This keeps the
+    whole scan → read-back → confirm → purchase path testable with no API key, and says so plainly
+    instead of pretending to read a real photo.
+    """
+
+    name = "mock"
+
+    def read_invoice(self, *, image: bytes, mime_type: str, language: Language) -> InvoiceDraft:
+        try:
+            payload = json.loads(image.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ProviderError(
+                "Mock mode cannot read photos. Upload a JSON invoice, or set INFERENCE_PROVIDER=gemini_vision."
+            ) from exc
+        try:
+            draft = InvoiceDraft.model_validate(payload)
+        except ValidationError as exc:
+            raise ProviderError("That invoice JSON is missing supplier, quantity or unit cost.") from exc
+        if not draft.lines:
+            raise ProviderError("That invoice JSON has no line items.")
+        return draft
