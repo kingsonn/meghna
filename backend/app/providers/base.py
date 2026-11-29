@@ -59,6 +59,16 @@ class InvoiceDraft(BaseModel):
     lines: list[InvoiceLine] = Field(default_factory=list)
 
 
+class SceneRead(BaseModel):
+    """One glance through the customer's camera, as a vision model describes it in a sentence."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(default="other", description="invoice, product, cash, document, shelf or other")
+    summary: str = Field(default="", max_length=400)
+    items: list[str] = Field(default_factory=list)
+
+
 @runtime_checkable
 class ReasoningProvider(Protocol):
     name: str
@@ -83,11 +93,21 @@ class SpeechProvider(Protocol):
 
 @runtime_checkable
 class InferenceProvider(Protocol):
-    """Reads a photographed supplier invoice. Never writes; the purchase is confirmed separately."""
+    """Reads what the camera sees. Never writes; a purchase found here is confirmed separately."""
 
     name: str
 
     def read_invoice(self, *, image: bytes, mime_type: str, language: Language) -> InvoiceDraft: ...
+
+    def read_scene(
+        self,
+        *,
+        image: bytes,
+        mime_type: str,
+        question: str,
+        hints: list[str],
+        language: Language,
+    ) -> SceneRead: ...
 
 
 def parse_plan_json(raw: str) -> Plan:

@@ -122,3 +122,69 @@ def test_argument_validation_rejects_zero_quantity():
 
     with pytest.raises(ValueError):
         RecordSaleArgs(product_name="Sugar", quantity=0)
+
+
+def test_finished_job_asks_whether_anything_else_is_needed(client, session_id):
+    body = turn(client, session_id, "aaj ka hisaab batao", language="hi").json()
+    assert body["status"] == "answer"
+    assert body["followup"], "the assistant must ask 'anything else?' after a finished job"
+    assert body["next"] == "followup"
+    assert body["timings"]["total"] >= 0
+
+
+def test_no_after_a_finished_job_puts_the_assistant_to_sleep(client, session_id):
+    turn(client, session_id, "ek sabun bech di", language="hi")
+    saved = turn(client, session_id, "haan", language="hi").json()
+    assert saved["status"] == "saved"
+    assert saved["followup"]
+
+    closed = turn(client, session_id, "nahi", language="hi").json()
+    assert closed["status"] == "closed"
+    assert closed["next"] == "sleep"
+    assert closed["followup"] is None
+    assert closed["reply"]
+
+
+def test_a_spoken_yes_with_a_danda_confirms_the_write(client, session_id):
+    """Sarvam writes 'हाँ।'; the danda must not stop the yes from confirming the parked sale."""
+    before = sale_count()
+    read_back = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
+    assert read_back["status"] == "needs_confirmation"
+
+    confirmed = turn(client, session_id, "हाँ।", language="hi").json()
+    assert confirmed["status"] == "saved", confirmed
+    assert sale_count() == before + 1
+
+
+def test_yes_with_nothing_pending_asks_for_the_next_task(client, session_id):
+    body = turn(client, session_id, "haan", language="hi").json()
+    assert body["status"] == "answer"
+    assert body["next"] == "command"
+    assert body["tool"] is None
+
+
+def test_short_wrap_up_phrases_sleep_in_every_language(client, session_id):
+    for text, language in (("bas karo", "hi"), ("आता नको", "mr"), ("no thanks", "en")):
+        body = turn(client, session_id, text, language=language).json()
+        assert body["status"] == "closed", f"{text!r} should end the conversation, got {body['status']}"
+        assert body["next"] == "sleep"
+
+
+def test_a_long_utterance_starting_with_haan_is_still_a_command(client, session_id):
+    """'haan do kilo cheeni bech di' is a sale, not a yes to the follow-up question."""
+    body = turn(client, session_id, "haan do kilo cheeni bech di", language="hi").json()
+    assert body["status"] == "needs_confirmation"
+    assert body["tool"] == "record_sale"
+
+
+def test_every_turn_reports_what_the_agent_did_for_the_thinking_panel(client, session_id):
+    """The app shows which model, tool and memory answered; the API has to say so on every turn."""
+    body = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
+    trace = body["trace"]
+    assert trace["tool"] == "record_sale"
+    assert trace["status"] == "needs_confirmation"
+    assert trace["speech"] in ("sarvam", "groq_whisper", "mock")
+    assert trace["memory"] in ("redis", "process")
+    assert isinstance(trace["history"], int)
+    assert trace["model"]
+    assert trace["provider"]

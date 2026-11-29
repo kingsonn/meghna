@@ -184,3 +184,83 @@ def test_dashboard_is_read_only(client, session_id):
     client.get("/api/dashboard?range=day")
     client.get("/api/dashboard?range=week")
     assert count(StockMovement) == movements_before
+
+
+def camera_turn(client, session_id: str, *, text: str, labels: str | None = None):
+    data = {"text": text, "language": "hi"}
+    if labels is not None:
+        data["labels"] = labels
+    return client.post(
+        f"/api/sessions/{session_id}/turn",
+        files={"image": ("frame.jpg", b"\xff\xd8\xff\xd9", "image/jpeg")},
+        data=data,
+    )
+
+
+def test_turn_with_camera_frame_still_answers_when_vision_cannot_see(client, session_id):
+    """A frame the reader cannot describe must never break the voice turn."""
+    response = camera_turn(client, session_id, text="do kilo cheeni bechi")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["transcript"] == "do kilo cheeni bechi"
+    assert body["reply"]
+
+
+def test_turn_with_detector_labels_describes_the_scene_to_the_planner(client, session_id):
+    response = camera_turn(client, session_id, text="ye kya hai", labels="bottle, packet")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] in {"answer", "needs_confirmation", "saved", "cancelled"}
+    assert body["reply"]
+
+
+def test_camera_frame_that_reads_as_an_invoice_parks_a_purchase(client, session_id):
+    """The flash vision model says 'invoice', so the turn takes the invoice path and waits for a yes."""
+    purchases_before = count(Purchase)
+    response = camera_turn(client, session_id, text="ye bill hai")
+    assert response.status_code == 200, response.text
+    assert count(Purchase) == purchases_before
+
+
+class _InvoiceEyes:
+    """Stands in for the flash vision model: this frame is always a supplier bill."""
+
+    name = "fake_vision"
+
+    def read_scene(self, **_kwargs):
+        from app.providers.base import SceneRead
+
+        return SceneRead(kind="invoice", summary="A printed supplier bill.", items=["Rice"])
+
+    def read_invoice(self, **_kwargs):
+        from app.providers.base import InvoiceDraft, InvoiceLine
+
+        return InvoiceDraft(
+            supplier_name="Sharma Distributors",
+            invoice_number="SD-77",
+            lines=[InvoiceLine(product_name="Rice", quantity=5, unit_cost_paise=4700)],
+        )
+
+
+def test_camera_invoice_is_read_and_never_written_before_yes(client, session_id, monkeypatch):
+    from dataclasses import replace
+
+    from app.api import routes
+
+    monkeypatch.setattr(routes, "providers", replace(routes.providers, inference=_InvoiceEyes()))
+    stock_before = stock("Rice")
+    purchases_before = count(Purchase)
+    response = camera_turn(client, session_id, text="ye bill hai")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["status"] == "needs_confirmation"
+    assert body["tool"] == "record_purchase"
+    assert body["reply"]
+    assert count(Purchase) == purchases_before, "a camera frame alone must never write a purchase"
+    assert stock("Rice") == stock_before
+
+    confirmed = turn(client, session_id, "haan")
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["status"] == "saved"
+    assert count(Purchase) == purchases_before + 1
+    assert stock("Rice") == stock_before + 5

@@ -1,130 +1,147 @@
-import { formatPaise, formatTime, type Ledger, type Meta } from '../api';
+import { fetchAudit, fetchLedger, fetchOrders, formatPaise, formatTime } from '../api';
 import type { Copy, Language } from '../i18n';
+import { useResource } from '../lib/useResource';
 
-type Props = {
-  copy: Copy;
-  language: Language;
-  ledger: Ledger | null;
-  meta: Meta | null;
-  state: 'loading' | 'ready' | 'error';
-  onRefresh: () => void;
-};
+type Props = { copy: Copy; language: Language; refreshKey: number };
 
-function Skeleton() {
-  return (
-    <div aria-hidden="true">
-      <div className="ledger__stats">
-        <div>
-          <div className="skeleton" style={{ width: '70%' }} />
-          <div className="skeleton" style={{ width: '50%', height: 26, marginTop: 10 }} />
-        </div>
-        <div>
-          <div className="skeleton" style={{ width: '60%' }} />
-          <div className="skeleton" style={{ width: '40%', height: 26, marginTop: 10 }} />
-        </div>
-      </div>
-      <div className="skeleton-row">
-        <div className="skeleton" />
-        <div className="skeleton" />
-      </div>
-      <div className="skeleton-row">
-        <div className="skeleton" />
-        <div className="skeleton" />
-      </div>
-    </div>
-  );
+async function load() {
+  const [ledger, orders, audit] = await Promise.all([fetchLedger(8), fetchOrders(), fetchAudit(6)]);
+  return { ledger, orders, audit };
 }
 
-export function LedgerPanel({ copy, language, ledger, meta, state, onRefresh }: Props) {
-  let body: React.ReactNode;
+export function LedgerPanel({ copy, language, refreshKey }: Props) {
+  const { state, data, reload } = useResource(load, [refreshKey]);
 
-  if (state === 'error') {
-    body = (
-      <div className="error-box">
-        <p>{copy.startFailed}</p>
-        <button type="button" className="icon-button" onClick={onRefresh}>
+  if (state === 'loading' && !data) {
+    return (
+      <div className="skeleton" aria-label={copy.loading}>
+        <span />
+        <span />
+        <span />
+      </div>
+    );
+  }
+
+  if (state === 'error' || !data) {
+    return (
+      <div className="banner" role="alert">
+        <span>{copy.startFailed}</span>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={reload}>
           {copy.retry}
         </button>
       </div>
     );
-  } else if (!ledger) {
-    body = <Skeleton />;
-  } else {
-    body = (
-      <>
-        <div className="ledger__stats">
-          <div>
-            <p className="stat__label">{copy.ledgerTodayTotal}</p>
-            <p className="stat__value stat__value--accent">{formatPaise(ledger.today.total_paise, language)}</p>
-          </div>
-          <div>
-            <p className="stat__label">{copy.ledgerTodayCount}</p>
-            <p className="stat__value">{ledger.today.count}</p>
-          </div>
+  }
+
+  const { ledger, orders, audit } = data;
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <div>
+          <h2 className="panel-title">{copy.ledgerTitle}</h2>
+          <p className="panel-sub">{copy.ledgerSub}</p>
         </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={reload}>
+          {copy.refresh}
+        </button>
+      </div>
 
-        {meta ? (
-          <dl className="ledger__meta">
-            <div>
-              <dt>{copy.statsProducts}</dt>
-              <dd>{meta.shop_info.product_count}</dd>
-            </div>
-            <div>
-              <dt>{copy.statsLowStock}</dt>
-              <dd>{meta.shop_info.low_stock_count}</dd>
-            </div>
-            <div>
-              <dt>{copy.statsCredit}</dt>
-              <dd>{formatPaise(meta.shop_info.customer_credit_paise, language)}</dd>
-            </div>
-          </dl>
-        ) : null}
+      <div className="stat-grid">
+        <div className="stat">
+          <p className="stat-label">{copy.ledgerTodayTotal}</p>
+          <p className="stat-value price">{formatPaise(ledger.today.total_paise, language)}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">{copy.ledgerTodayCount}</p>
+          <p className="stat-value">{ledger.today.count}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">{copy.ordersTitle}</p>
+          <p className="stat-value">{orders.length}</p>
+        </div>
+      </div>
 
-        {ledger.recent.length === 0 ? (
-          <p className="empty-state">{copy.ledgerEmpty}</p>
+      <div className="split">
+        <section className="card">
+          <h3 className="card-title">{copy.ledgerRecent}</h3>
+          {ledger.recent.length === 0 ? (
+            <p className="empty">{copy.ledgerEmpty}</p>
+          ) : (
+            <ul className="rows">
+              {ledger.recent.map((sale) => (
+                <li className="row" key={sale.id}>
+                  <div className="row-main">
+                    <p className="row-title">{sale.product_name}</p>
+                    <p className="row-meta">
+                      {sale.quantity} {sale.unit} × {formatPaise(sale.unit_price_paise, language)} ·{' '}
+                      {copy.payment[sale.payment_mode]} · {formatTime(sale.created_at, language)}
+                    </p>
+                  </div>
+                  <div className="row-side">
+                    {formatPaise(sale.total_paise, language)}
+                    <small>{sale.customer_name ?? ''}</small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="card">
+          <h3 className="card-title">{copy.ordersTitle}</h3>
+          {orders.length === 0 ? (
+            <p className="empty">{copy.ordersEmpty}</p>
+          ) : (
+            <ul className="rows">
+              {orders.map((order) => (
+                <li className="row" key={order.id}>
+                  <div className="row-main">
+                    <p className="row-title">{order.customer_name}</p>
+                    <p className="row-meta">
+                      {order.items.map((item) => `${item.quantity} ${item.unit} ${item.product_name}`).join(', ')}
+                    </p>
+                  </div>
+                  <div className="row-side">
+                    {formatPaise(order.total_paise, language)}
+                    <small>
+                      <span className="badge" data-status={order.status}>
+                        {copy.ordersStatus[order.status]}
+                      </span>
+                    </small>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      <section className="card card-flat">
+        <h3 className="card-title">
+          {copy.auditTitle}
+          <small>{copy.status.saved} · {ledger.shop.name}</small>
+        </h3>
+        {audit.length === 0 ? (
+          <p className="empty">{copy.auditEmpty}</p>
         ) : (
-          <ul className="sales" aria-label={copy.ledgerRecent}>
-            <li className="sales__heading">{copy.ledgerRecent}</li>
-            {ledger.recent.map((sale) => (
-              <li className="sale" key={sale.id}>
-                <span className="sale__name">{sale.product_name}</span>
-                <span className="sale__amount">{formatPaise(sale.total_paise, language)}</span>
-                <span className="sale__qty">
-                  {sale.quantity} {sale.unit} × {formatPaise(sale.unit_price_paise, language)}
-                  {sale.customer_name ? ` · ${sale.customer_name}` : ''}
-                </span>
-                <span className="sale__meta">
-                  <span className={sale.payment_mode === 'credit' ? 'badge badge--credit' : 'badge'}>
-                    {copy.payment[sale.payment_mode]}
-                  </span>{' '}
-                  {formatTime(sale.created_at, language)}
-                </span>
+          <ul className="rows">
+            {audit.map((entry) => (
+              <li className="row" key={entry.id}>
+                <div className="row-main">
+                  <p className="row-title">{entry.summary}</p>
+                  <p className="row-meta">{formatTime(entry.created_at, language)}</p>
+                </div>
+                <div className="row-side">
+                  <span className="badge" data-status="healthy">
+                    {entry.tool}
+                  </span>
+                </div>
               </li>
             ))}
           </ul>
         )}
-      </>
-    );
-  }
-
-  return (
-    <aside className="ledger" aria-labelledby="ledger-title">
-      <div className="ledger__head">
-        <h2 id="ledger-title">{copy.ledgerTitle}</h2>
-        <button type="button" className="icon-button" onClick={onRefresh} aria-label={copy.ledgerRefresh}>
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path
-              d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4h-4"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          {copy.ledgerRefresh}
-        </button>
-      </div>
-      {body}
-    </aside>
+      </section>
+    </div>
   );
 }

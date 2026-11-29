@@ -18,6 +18,40 @@ def read_back_sale(*, product: str, quantity: int, unit: str, total_paise: int, 
     return f"Here is the entry: {qty} {unit} of {product}, {displayed}, {mode_word}. Shall I save it? Say yes to confirm."
 
 
+def read_back_basket(
+    *, lines: list[str], total_paise: int, mode: str, extra_credit_paise: int, language: Language
+) -> str:
+    """One read-back for a whole basket, so a multi-item sale is confirmed once, not line by line."""
+    amount = spoken_rupees(total_paise, language)
+    displayed = format_rupees(total_paise, language)
+    mode_word = {"cash": {"hi": "नकद", "mr": "रोख", "en": "cash"},
+                 "upi": {"hi": "यूपीआई", "mr": "यूपीआई", "en": "UPI"},
+                 "credit": {"hi": "उधार", "mr": "उधारी", "en": "credit"}}[mode][language]
+    listing = ", ".join(lines)
+    khata = ""
+    if extra_credit_paise:
+        khata = {
+            "hi": f" खाते में {format_rupees(extra_credit_paise, language)} और चढ़ा दूं।",
+            "mr": f" खात्यात {format_rupees(extra_credit_paise, language)} अजून चढवू.",
+            "en": f" And {format_rupees(extra_credit_paise, language)} more on his khata.",
+        }[language]
+    if language == "hi":
+        return f"सुन लीजिए: {listing}. कुल {amount}, {mode_word}.{khata} सही है? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"ऐकून घ्या: {listing}. एकूण {amount}, {mode_word}.{khata} बरोबर आहे? 'हो' म्हणा."
+    return f"Here is the entry: {listing}. Total {displayed}, {mode_word}.{khata} Shall I save it? Say yes."
+
+
+def basket_saved(*, count: int, total_paise: int, language: Language) -> str:
+    amount = format_rupees(total_paise, language)
+    count_word = spoken_count(count, language)
+    if language == "hi":
+        return f"लिख दिया गया। {count_word} चीज़ें, कुल {amount}।"
+    if language == "mr":
+        return f"नोंद झाली. {count_word} वस्तू, एकूण {amount}."
+    return f"Saved. {count} items, {amount} in all."
+
+
 def sale_saved(*, product: str, total_paise: int, language: Language) -> str:
     amount = format_rupees(total_paise, language)
     if language == "hi":
@@ -43,6 +77,27 @@ def nothing_pending(language: Language) -> str:
     return {"hi": "कोई प्रविष्टि पुष्टि के लिए बाकी नहीं है।",
             "mr": "पुष्टीसाठी कोणतीही नोंद बाकी नाही.",
             "en": "There is no entry waiting for confirmation."}[language]
+
+
+def anything_else(language: Language) -> str:
+    """The question the assistant asks after it has finished a job, so the worker can shut it up."""
+    return {"hi": "और कुछ चाहिए?",
+            "mr": "अजून काही हवं का?",
+            "en": "Anything else?"}[language]
+
+
+def listening_again(language: Language) -> str:
+    """Answer to 'haan' when no entry is waiting: the assistant stays awake and waits."""
+    return {"hi": "हाँ, बोलिए, क्या करना है?",
+            "mr": "हो, बोला, काय करायचं आहे?",
+            "en": "Yes, tell me what you need."}[language]
+
+
+def going_quiet(language: Language) -> str:
+    """Spoken as the assistant puts itself back to sleep."""
+    return {"hi": "ठीक है। ज़रूरत हो तो 'मेघना' कहिए।",
+            "mr": "ठीक आहे. गरज असेल तर 'मेघना' म्हणा.",
+            "en": "Alright. Say Meghna when you need me."}[language]
 
 
 def shop_info_reply(*, info: dict, language: Language) -> str:
@@ -89,6 +144,15 @@ def invalid_input(message: str, language: Language) -> str:
     if language == "mr":
         return f"माहिती बरोबर नाही: {message}."
     return f"That does not look right: {message}."
+
+
+def unclear_arguments(language: Language) -> str:
+    """The model's tool arguments were unusable. Say it plainly; never read pydantic's text aloud."""
+    return {
+        "hi": "माफ़ कीजिए, समझ नहीं आया। सामान, मात्रा और दाम फिर से बताइए।",
+        "mr": "माफ करा, समजले नाही. वस्तू, प्रमाण आणि भाव पुन्हा सांगा.",
+        "en": "Sorry, I could not read that. Say the item, the quantity and the price again.",
+    }[language]
 
 
 def provider_failed(language: Language) -> str:
@@ -288,3 +352,326 @@ def outstanding_summary(*, total_paise: int, debtors: list[tuple[str, int]], lan
     if language == "mr":
         return f"एकूण उधारी {total} बाकी आहे. सर्वाधिक: {top}."
     return f"Total credit outstanding {total}. Largest: {top}."
+
+
+# ---- orders -------------------------------------------------------------
+
+def read_back_order(*, customer: str, product: str, quantity: int, unit: str, total_paise: int, language: Language) -> str:
+    qty = spoken_count(quantity, language)
+    amount = format_rupees(total_paise, language)
+    if language == "hi":
+        return f"{customer} के लिए {qty} {unit} {product}, {amount} का ऑर्डर लिख दूं? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"{customer} साठी {qty} {unit} {product}, {amount} ची ऑर्डर नोंदवू का? 'हो' म्हणा."
+    return f"Order for {customer}: {qty} {unit} of {product}, {amount}. Shall I save it? Say yes."
+
+
+def order_saved(*, customer: str, product: str, quantity: int, unit: str, total_paise: int, language: Language) -> str:
+    qty = spoken_count(quantity, language)
+    amount = format_rupees(total_paise, language)
+    if language == "hi":
+        return f"ऑर्डर लिख दिया। {customer} के लिए {qty} {unit} {product}, {amount}। माल तैयार हो तो बताइए।"
+    if language == "mr":
+        return f"ऑर्डर नोंद झाली. {customer} साठी {qty} {unit} {product}, {amount}. माल तयार झाला की सांगा."
+    return f"Order saved: {qty} {unit} of {product} for {customer}, {amount}. Tell me when it is ready."
+
+
+def orders_reply(*, orders: list[dict], language: Language) -> str:
+    if not orders:
+        return {
+            "hi": "अभी कोई ऑर्डर बाकी नहीं है।",
+            "mr": "सध्या कोणतीही ऑर्डर बाकी नाही.",
+            "en": "No orders are open right now.",
+        }[language]
+    parts = [f"{order['customer_name']} — {order['item']}" for order in orders[:4]]
+    joined = "; ".join(parts)
+    if language == "hi":
+        return f"{len(orders)} ऑर्डर बाकी हैं: {joined}।"
+    if language == "mr":
+        return f"{len(orders)} ऑर्डर बाकी आहेत: {joined}."
+    return f"{len(orders)} orders open: {joined}."
+
+
+def read_back_delivery(*, customer: str, product: str, quantity: int, unit: str, language: Language) -> str:
+    qty = spoken_count(quantity, language)
+    if language == "hi":
+        return f"{customer} का ऑर्डर — {qty} {unit} {product} — दिया हुआ लिखूं? स्टॉक घटेगा। 'हाँ' कहिए।"
+    if language == "mr":
+        return f"{customer} ची ऑर्डर — {qty} {unit} {product} — दिली असे नोंदवू का? साठा कमी होईल. 'हो' म्हणा."
+    return f"Mark {customer}'s order of {qty} {unit} {product} as delivered? Stock will go down. Say yes."
+
+
+def delivery_saved(*, customer: str, product: str, quantity: int, unit: str, language: Language) -> str:
+    qty = spoken_count(quantity, language)
+    if language == "hi":
+        return f"दे दिया लिख दिया। {customer} को {qty} {unit} {product} गया, स्टॉक से घटा दिया।"
+    if language == "mr":
+        return f"दिली असे नोंद झाली. {customer} ला {qty} {unit} {product} गेले, साठ्यातून वजा केले."
+    return f"Marked delivered: {qty} {unit} of {product} to {customer}, taken out of stock."
+
+
+def order_not_found(message: str, language: Language) -> str:
+    if language == "hi":
+        return f"ऑर्डर नहीं मिला। {message}।"
+    if language == "mr":
+        return f"ऑर्डर सापडली नाही. {message}."
+    return f"I could not find that order. {message}."
+
+
+def order_needs_customer(language: Language) -> str:
+    return {
+        "hi": "ऑर्डर के लिए ग्राहक का नाम और सामान बताइए।",
+        "mr": "ऑर्डरसाठी ग्राहकाचे नाव आणि वस्तू सांगा.",
+        "en": "Tell me the customer and the item for the order.",
+    }[language]
+
+
+# ---- suppliers ----------------------------------------------------------
+
+def supplier_dues_reply(*, dues: list[dict], language: Language) -> str:
+    owed = [row for row in dues if row["due_paise"] > 0]
+    if not owed:
+        return {
+            "hi": "किसी सप्लायर का बिल बाकी नहीं है।",
+            "mr": "कोणत्याही सप्लायरचे बिल बाकी नाही.",
+            "en": "No supplier bill is pending.",
+        }[language]
+    total = sum(row["due_paise"] for row in owed)
+    parts = [f"{row['supplier']} {format_rupees(row['due_paise'], language)}" for row in owed[:3]]
+    joined = "; ".join(parts)
+    if language == "hi":
+        return f"सप्लायर को कुल {format_rupees(total, language)} देना बाकी है: {joined}।"
+    if language == "mr":
+        return f"सप्लायरना एकूण {format_rupees(total, language)} द्यायचे आहे: {joined}."
+    return f"Suppliers are owed {format_rupees(total, language)} in total: {joined}."
+
+
+def read_back_supplier_payment(*, supplier: str, amount_paise: int, remaining_paise: int, language: Language) -> str:
+    amount = format_rupees(amount_paise, language)
+    remaining = format_rupees(remaining_paise, language)
+    if language == "hi":
+        return f"{supplier} को {amount} दिए लिखूं? बाकी {remaining} रहेगा। 'हाँ' कहिए।"
+    if language == "mr":
+        return f"{supplier} ला {amount} दिले असे नोंदवू का? बाकी {remaining} राहील. 'हो' म्हणा."
+    return f"Record {amount} paid to {supplier}, leaving {remaining}? Say yes."
+
+
+def supplier_paid(*, supplier: str, amount_paise: int, remaining_paise: int, language: Language) -> str:
+    amount = format_rupees(amount_paise, language)
+    remaining = format_rupees(remaining_paise, language)
+    if language == "hi":
+        return f"भुगतान लिख दिया। {supplier} को {amount}, अब {remaining} बाकी।"
+    if language == "mr":
+        return f"पेमेंट नोंद झाले. {supplier} ला {amount}, आता {remaining} बाकी."
+    return f"Payment saved: {amount} to {supplier}, {remaining} still due."
+
+
+def supplier_not_found(message: str, language: Language) -> str:
+    if language == "hi":
+        return f"सप्लायर नहीं मिला। {message}।"
+    if language == "mr":
+        return f"सप्लायर सापडला नाही. {message}."
+    return f"I could not find that supplier. {message}."
+
+
+def supplier_overpaid(supplier: str, due_paise: int, language: Language) -> str:
+    due = format_rupees(due_paise, language)
+    if language == "hi":
+        return f"रकम ज़्यादा है। {supplier} का बिल सिर्फ़ {due} बाकी है, कुछ नहीं लिखा।"
+    if language == "mr":
+        return f"रक्कम जास्त आहे. {supplier} चे बिल फक्त {due} बाकी आहे, काही नोंदले नाही."
+    return f"That is more than the bill. {supplier} is only owed {due}, so nothing was recorded."
+
+
+# ---- catalog ------------------------------------------------------------
+
+def read_back_new_product(*, product: str, price_paise: int, stock_qty: int, unit: str, language: Language) -> str:
+    price = format_rupees(price_paise, language)
+    qty = spoken_count(stock_qty, language)
+    if language == "hi":
+        return f"नया सामान: {product}, {price} प्रति {unit}, शुरुआती स्टॉक {qty}। जोड़ दूं? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"नवीन वस्तू: {product}, {price} प्रति {unit}, सुरुवातीचा साठा {qty}. जोडू का? 'हो' म्हणा."
+    return f"New item: {product} at {price} per {unit}, opening stock {qty}. Add it? Say yes."
+
+
+def product_added(*, product: str, price_paise: int, stock_qty: int, unit: str, language: Language) -> str:
+    price = format_rupees(price_paise, language)
+    qty = spoken_count(stock_qty, language)
+    if language == "hi":
+        return f"सूची में जोड़ दिया। {product}, {price} प्रति {unit}, स्टॉक {qty}।"
+    if language == "mr":
+        return f"यादीत जोडले. {product}, {price} प्रति {unit}, साठा {qty}."
+    return f"Added to the list: {product}, {price} per {unit}, stock {qty}."
+
+
+def read_back_price_change(*, product: str, old_price_paise: int, new_price_paise: int, unit: str, language: Language) -> str:
+    old = format_rupees(old_price_paise, language)
+    new = format_rupees(new_price_paise, language)
+    if language == "hi":
+        return f"{product} का दाम {old} से {new} प्रति {unit} कर दूं? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"{product} चा भाव {old} वरून {new} प्रति {unit} करू का? 'हो' म्हणा."
+    return f"Change {product} from {old} to {new} per {unit}? Say yes."
+
+
+def price_changed(*, product: str, old_price_paise: int, new_price_paise: int, unit: str, language: Language) -> str:
+    old = format_rupees(old_price_paise, language)
+    new = format_rupees(new_price_paise, language)
+    if language == "hi":
+        return f"दाम बदल दिया। {product} अब {new} प्रति {unit}, पहले {old} था।"
+    if language == "mr":
+        return f"भाव बदलला. {product} आता {new} प्रति {unit}, आधी {old} होता."
+    return f"Price updated: {product} is now {new} per {unit}, was {old}."
+
+
+def price_unchanged(*, product: str, price_paise: int, unit: str, language: Language) -> str:
+    price = format_rupees(price_paise, language)
+    if language == "hi":
+        return f"{product} का दाम पहले से {price} प्रति {unit} है, कुछ नहीं बदला।"
+    if language == "mr":
+        return f"{product} चा भाव आधीच {price} प्रति {unit} आहे, काही बदलले नाही."
+    return f"{product} is already {price} per {unit}; nothing changed."
+
+
+# ---- insights -----------------------------------------------------------
+
+def expiry_reply(*, items: list[dict], days: int, language: Language) -> str:
+    if not items:
+        return {
+            "hi": f"अगले {days} दिन में कुछ खराब होने वाला नहीं है।",
+            "mr": f"पुढील {days} दिवसांत काही खराब होणार नाही.",
+            "en": f"Nothing expires in the next {days} days.",
+        }[language]
+    parts = []
+    for item in items[:3]:
+        left = item["days_left"]
+        when = {
+            "hi": "आज" if left <= 0 else f"{left} दिन में",
+            "mr": "आज" if left <= 0 else f"{left} दिवसांत",
+            "en": "today" if left <= 0 else f"in {left} days",
+        }[language]
+        parts.append(f"{item['product']} ({when}, {item['stock_qty']} {item['unit']})")
+    joined = ", ".join(parts)
+    if language == "hi":
+        return f"{len(items)} चीज़ें जल्दी खराब होंगी: {joined}। पहले बेच दीजिए।"
+    if language == "mr":
+        return f"{len(items)} वस्तू लवकर खराब होतील: {joined}. आधी विका."
+    return f"{len(items)} items expire soon: {joined}. Sell them first."
+
+
+def reorder_reply(*, items: list[dict], language: Language) -> str:
+    if not items:
+        return {
+            "hi": "अभी किसी सामान का ऑर्डर ज़रूरी नहीं लग रहा।",
+            "mr": "आता कोणत्याही वस्तूची ऑर्डर गरजेची वाटत नाही.",
+            "en": "Nothing needs reordering yet.",
+        }[language]
+    parts = [f"{item['product']} — {item['suggest_qty']} {item['unit']}" for item in items[:4]]
+    joined = "; ".join(parts)
+    if language == "hi":
+        return f"इनका माल मंगवाइए: {joined}। बिक्री की रफ़्तार से हिसाब लगाया है।"
+    if language == "mr":
+        return f"ही माल मागवा: {joined}. विक्रीच्या वेगावरून हिशोब केला आहे."
+    return f"Reorder these: {joined}. Suggested from the last week's sales speed."
+
+
+# ---- first-run setup ---------------------------------------------------
+def setup_intro(*, owner_name: str, language: Language) -> str:
+    name = owner_name.strip() or ""
+    if language == "hi":
+        return (f"नमस्ते{(' ' + name) if name else ''}! मैं मेघना हूँ। दुकान शुरू करने के लिए पहले सामान बताइए — "
+                "क्या है और कितना, साथ में दाम। जैसे: चीनी बीस किलो, चौवालीस रुपये किलो।")
+    if language == "mr":
+        return (f"नमस्कार{(' ' + name) if name else ''}! मी मेघना. दुकान सुरू करण्यासाठी आधी माल सांगा — "
+                "काय आहे आणि किती, सोबत भाव. उदा: साखर वीस किलो, चव्वेचाळीस रुपये किलो.")
+    return (f"Hello{(' ' + name) if name else ''}! I am Meghna. To open the shop I first need the stock — "
+            "what you have, how much, and the price. For example: sugar twenty kilos at forty-four rupees a kilo.")
+
+
+def setup_ask_more(language: Language) -> str:
+    if language == "hi":
+        return "और सामान बताइए, और जब पूरा हो जाए तो कहिए 'बस, शुरू करो'।"
+    if language == "mr":
+        return "अजून माल सांगा, आणि सगळं झालं की म्हणा 'बस, सुरू कर'."
+    return "Tell me the next items, and when the shelf is done say 'that's all, start'."
+
+
+def small_talk(kind: str, language: Language, next_step: str = "") -> str:
+    """Answer a greeting like a person would, then keep the shop moving in the same breath."""
+    if language == "hi":
+        said = "नमस्ते! मैं ठीक हूँ, आप कैसे हैं?" if kind == "howareyou" else "नमस्ते! मैं मेघना हूँ।"
+    elif language == "mr":
+        said = "नमस्कार! मी ठीक आहे, तुम्ही कसे आहात?" if kind == "howareyou" else "नमस्कार! मी मेघना."
+    else:
+        said = "Hi! I am well, thank you. How are you?" if kind == "howareyou" else "Hello! I am Meghna."
+    return f"{said} {next_step}".strip()
+
+
+def setup_needs_stock(language: Language) -> str:
+    if language == "hi":
+        return "पहले कुछ सामान बताइए — नाम, मात्रा और दाम। तभी दुकान शुरू कर सकती हूँ।"
+    if language == "mr":
+        return "आधी काही माल सांगा — नाव, प्रमाण आणि भाव. मगच दुकान सुरू करू शकते."
+    return "First tell me a few items — name, quantity and price. Then I can open the shop."
+
+
+def _setup_line(item: dict, language: Language) -> str:
+    qty = spoken_count(int(item["quantity"]), language)
+    price = format_rupees(int(item["price_paise"]), language)
+    return f"{item['name']} {qty} {item['unit']} {price}"
+
+
+def read_back_setup_stock(*, items: list[dict], language: Language) -> str:
+    joined = ", ".join(_setup_line(item, language) for item in items[:8])
+    more = "" if len(items) <= 8 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
+    if language == "hi":
+        return f"ये जोड़ दूं: {joined}{more}? 'हाँ' कहिए।"
+    if language == "mr":
+        return f"हे जोडू का: {joined}{more}? 'हो' म्हणा."
+    return f"Shall I add: {joined}{more}? Say yes."
+
+
+def setup_stock_saved(*, added: int, total: int, language: Language) -> str:
+    added_word = spoken_count(added, language)
+    total_word = spoken_count(total, language)
+    if language == "hi":
+        return f"जोड़ दिया — {added_word} सामान। अब कुल {total_word} सामान सूची में हैं। " + setup_ask_more(language)
+    if language == "mr":
+        return f"जोडले — {added_word} वस्तू. आता एकूण {total_word} वस्तू यादीत आहेत. " + setup_ask_more(language)
+    return f"Added {added_word} items. The list now has {total_word}. " + setup_ask_more(language)
+
+
+def read_back_setup_finish(*, items_count: int, language: Language) -> str:
+    count = spoken_count(items_count, language)
+    if language == "hi":
+        return f"सूची में {count} सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।"
+    if language == "mr":
+        return f"यादीत {count} वस्तू आहेत. दुकान सुरू करू का? 'हो' म्हणा म्हणजे विक्री सुरू करू."
+    return f"The list has {count} items. Shall I open the shop? Say yes and we start selling."
+
+
+def setup_ready(*, items_count: int, language: Language) -> str:
+    count = spoken_count(items_count, language)
+    if language == "hi":
+        return f"दुकान तैयार है — {count} सामान स्टॉक में। अब बोलिए, किसको क्या बेचना है?"
+    if language == "mr":
+        return f"दुकान तयार आहे — {count} वस्तू साठ्यात. आता सांगा, कोणाला काय विकायचं आहे?"
+    return f"The shop is ready — {count} items in stock. Now tell me, what is being sold?"
+
+
+def setup_progress(*, items_count: int, language: Language) -> str:
+    count = spoken_count(items_count, language)
+    if language == "hi":
+        return f"सूची में अभी {count} सामान हैं।"
+    if language == "mr":
+        return f"यादीत आत्ता {count} वस्तू आहेत."
+    return f"The list has {count} items so far."
+
+
+def setup_needs_price(*, product: str, language: Language) -> str:
+    if language == "hi":
+        return f"{product} का दाम क्या है? किलो या पैकेट का रेट बताइए।"
+    if language == "mr":
+        return f"{product} चा भाव काय आहे? किलो किंवा पॅकेटचा दर सांगा."
+    return f"What is the price of {product}? Tell me the rate per kilo or packet."

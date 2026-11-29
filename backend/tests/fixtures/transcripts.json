@@ -18,5 +18,6 @@
   {"language": "en", "text": "sold 3 packets of Maggi noodles, upi", "tool": "record_sale", "arguments": {"product_name": "maggi noodles", "quantity": 3, "payment_mode": "upi"}, "script": "latin"},
   {"language": "en", "text": "sold one bottle of coconut oil on credit", "tool": "record_sale", "arguments": {"product_name": "coconut oil", "quantity": 1, "payment_mode": "credit"}, "script": "latin"},
   {"language": "en", "text": "how was today", "tool": "get_shop_info", "arguments": {}, "script": "latin"},
+  {"language": "en", "text": "order five kilos of rice for Sharma ji", "tool": "place_order", "arguments": {"customer_name": "Sharma Ji", "product_name": "rice", "quantity": 5}, "script": "latin"},
   {"language": "en", "text": "thank you", "tool": null, "script": "latin"}
 ]

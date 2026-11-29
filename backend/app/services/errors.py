@@ -54,3 +54,36 @@ class ToolNotFound(MeghnaError):
 
 class ProviderError(MeghnaError):
     code = "provider_error"
+
+
+class DuplicateProduct(MeghnaError):
+    code = "duplicate_product"
+
+
+class SupplierNotFound(MeghnaError):
+    code = "supplier_not_found"
+
+
+class SupplierOverpaid(MeghnaError):
+    """A supplier payment larger than the bill. Never applied; the payable is unchanged."""
+
+    code = "supplier_overpaid"
+
+    def __init__(self, message: str, *, supplier: str = "", due_paise: int = 0) -> None:
+        super().__init__(message)
+        self.supplier = supplier
+        self.due_paise = due_paise
+
+
+class OrderNotFound(MeghnaError):
+    code = "order_not_found"
+
+
+class ProductInactive(MeghnaError):
+    code = "product_inactive"
+
+
+class RoutingUnavailable(MeghnaError):
+    """Every candidate model is out of budget or cooling down after failures."""
+
+    code = "routing_unavailable"

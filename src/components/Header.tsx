@@ -1,81 +1,65 @@
-import { htmlLang, type Copy, type Language } from '../i18n';
-import type { Meta } from '../api';
+import type { Copy, Language } from '../i18n';
+
+const LANGUAGES: { id: Language; label: string }[] = [
+  { id: 'hi', label: 'हिंदी' },
+  { id: 'mr', label: 'मराठी' },
+  { id: 'en', label: 'English' },
+];
 
 type Props = {
   copy: Copy;
-  meta: Meta | null;
   language: Language;
-  onLanguageChange: (language: Language) => void;
-  speechEnabled: boolean;
-  speechSupported: boolean;
-  onToggleSpeech: () => void;
+  onLanguage: (language: Language) => void;
+  sound: boolean;
+  onSound: (on: boolean) => void;
+  shopName: string | null;
 };
 
-const OPTIONS: { value: Language; label: string }[] = [
-  { value: 'hi', label: 'हिंदी' },
-  { value: 'mr', label: 'मराठी' },
-  { value: 'en', label: 'English' },
-];
-
-export function Header({ copy, meta, language, onLanguageChange, speechEnabled, speechSupported, onToggleSpeech }: Props) {
+export function Header({ copy, language, onLanguage, sound, onSound, shopName }: Props) {
   return (
-    <header className="site-header">
-      <div className="shell site-header__inner">
-        <div className="brand">
-          <span className="brand__mark" aria-hidden="true">
-            म
-          </span>
-          <div>
-            <div className="brand__name">Meghna</div>
-            <div className="brand__tagline">{copy.brandTagline}</div>
-          </div>
+    <header className="masthead">
+      <div className="brand">
+        <span className="brand-mark" aria-hidden="true">
+          म
+        </span>
+        <div>
+          <p className="brand-name">Meghna</p>
+          <p className="brand-tag">{shopName ?? copy.brandTagline}</p>
         </div>
-
-        <div className="header-controls">
-          <span className="mode-chip" data-mode={meta?.mode ?? 'mock'}>
-            <span className="mode-chip__dot" aria-hidden="true" />
-            {meta ? (meta.mode === 'live' ? copy.modeLive : copy.modeMock) : '—'}
-            {meta && meta.mode === 'live' ? ` · ${meta.reasoning_provider}` : null}
-          </span>
-
-          <div className="lang-switch" role="group" aria-label={copy.languageLabel}>
-            {OPTIONS.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                lang={htmlLang[option.value]}
-                aria-pressed={language === option.value}
-                onClick={() => onLanguageChange(option.value)}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className="ghost-button"
-            aria-pressed={speechEnabled}
-            onClick={onToggleSpeech}
-            disabled={!speechSupported}
-            title={speechSupported ? undefined : copy.micUnsupported}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M11 5 6 9H3v6h3l5 4V5Z"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              {speechEnabled ? (
-                <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              ) : (
-                <path d="m16 9 5 6M21 9l-5 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-              )}
+      </div>
+      <div className="mast-actions">
+        <div className="lang-switch" role="group" aria-label={copy.languageLabel}>
+          {LANGUAGES.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className="lang-btn"
+              aria-pressed={language === entry.id}
+              onClick={() => onLanguage(entry.id)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="sound-btn"
+          aria-pressed={sound}
+          onClick={() => onSound(!sound)}
+        >
+          {sound ? (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" strokeLinejoin="round" />
+              <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" strokeLinecap="round" />
             </svg>
-            {speechEnabled ? copy.speakingOn : copy.speakingOff}
-          </button>
-        </div>
+          ) : (
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" strokeLinejoin="round" />
+              <path d="M17 9.5l4 5M21 9.5l-4 5" strokeLinecap="round" />
+            </svg>
+          )}
+          <span>{sound ? copy.soundOn : copy.soundOff}</span>
+        </button>
       </div>
     </header>
   );

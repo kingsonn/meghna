@@ -1,6 +1,18 @@
 export type Language = 'hi' | 'mr' | 'en';
 
-export type TurnStatus = 'idle' | 'listening' | 'thinking' | 'answer' | 'needs_confirmation' | 'saved' | 'cancelled' | 'error';
+export type TurnStatus =
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'answer'
+  | 'needs_confirmation'
+  | 'saved'
+  | 'cancelled'
+  | 'closed'
+  | 'error';
+
+export type Panel = 'hisaab' | 'aaj' | 'models';
 
 export type Copy = {
   skipToContent: string;
@@ -9,231 +21,429 @@ export type Copy = {
   headline: string;
   body: string;
   idleReply: string;
-  modeMock: string;
-  modeLive: string;
-  modeMockHint: string;
   languageLabel: string;
+  soundOn: string;
+  soundOff: string;
   micIdle: string;
   micRecording: string;
+  micDenied: string;
+  orbHint: string;
+  wakeHint: string;
+  wakeListening: string;
+  wakeAwaiting: string;
+  wakeUnsupported: string;
+  tapFinish: string;
   micHint: string;
   micUnsupported: string;
+  micMock: string;
+  cameraDenied: string;
+  cameraMissing: string;
+  cameraUnsupported: string;
+  micBlocked: string;
+  typePlaceholder: string;
+  typeSend: string;
+  typeHint: string;
+  photoHint: string;
+  seesWhat: string;
+  seesNothing: string;
+  seesUnavailable: string;
+  status: { idle: string; listening: string; thinking: string; speaking: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; closed: string; error: string };
+  typedToggle: string;
   typedLabel: string;
   typedPlaceholder: string;
   send: string;
-  speakingOn: string;
-  speakingOff: string;
-  panelTitle: string;
-  labels: { idle: string; listening: string; thinking: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; error: string };
-  transcriptLabel: string;
-  ledgerTitle: string;
-  ledgerTodayTotal: string;
-  ledgerTodayCount: string;
-  ledgerEmpty: string;
-  ledgerRefresh: string;
-  ledgerRecent: string;
-  statsProducts: string;
-  statsLowStock: string;
-  statsCredit: string;
+  confirmYes: string;
+  confirmNo: string;
+  yourWords: string;
+  tryLabel: string;
+  tries: string[];
   invoiceLabel: string;
   invoiceHint: string;
   invoiceReading: string;
   invoiceFailed: string;
-  dashboardTitle: string;
-  dashboardDay: string;
-  dashboardWeek: string;
-  dashboardSales: string;
-  dashboardPurchases: string;
-  dashboardCredit: string;
-  dashboardTop: string;
-  dashboardLow: string;
-  dashboardEmpty: string;
-  payment: { cash: string; upi: string; credit: string };
+  windowsLabel: string;
+  tabs: { hisaab: string; aaj: string; models: string };
+  ledgerTitle: string;
+  ledgerSub: string;
+  ledgerTodayTotal: string;
+  ledgerTodayCount: string;
+  ledgerRecent: string;
+  ledgerEmpty: string;
+  ordersTitle: string;
+  ordersEmpty: string;
+  ordersStatus: { placed: string; ready: string; delivered: string; cancelled: string };
+  auditTitle: string;
+  auditEmpty: string;
+  refresh: string;
+  dayTitle: string;
+  daySub: string;
+  sales: string;
+  purchases: string;
+  credit: string;
+  stockValue: string;
+  topTitle: string;
+  lowTitle: string;
+  expiryTitle: string;
+  reorderTitle: string;
+  noneYet: string;
+  modelsTitle: string;
+  modelsSub: string;
+  budgetTitle: string;
+  creditsLeft: string;
+  callsToday: string;
+  creditsUsed: string;
+  modelStatus: { healthy: string; key_missing: string; cooling: string; exhausted: string; idle: string };
+  callsLabel: string;
+  tokensLabel: string;
+  latencyLabel: string;
+  rulesTitle: string;
+  rulesSub: string;
+  recentCalls: string;
+  modeMock: string;
+  modeLive: string;
+  unlimited: string;
+  resetsIn: string;
   loading: string;
   retry: string;
+  payment: { cash: string; upi: string; credit: string };
   startFailed: string;
   footerNote: string;
+  hearing: string;
+  heardNothing: string;
+  thoughtTitle: string;
+  thoughtModel: string;
+  thoughtAction: string;
+  thoughtTool: string;
+  thoughtMemory: string;
+  thoughtLatency: string;
+  thoughtSpeech: string;
+};
+
+const STATUS_EN = {
+  idle: 'Ready',
+  listening: 'Listening',
+  thinking: 'Thinking',
+  speaking: 'Speaking',
+  answer: 'Answer',
+  needs_confirmation: 'Waiting for your yes',
+  saved: 'Saved',
+  cancelled: 'Cancelled',
+  closed: 'Quiet',
+  error: 'Problem',
 };
 
 export const copy: Record<Language, Copy> = {
   hi: {
     skipToContent: 'मुख्य सामग्री पर जाएँ',
-    brandTagline: 'किराना बहीखाता, आवाज़ से',
-    eyebrow: 'आवाज़ सत्र · हिंदी / मराठी / अंग्रेज़ी',
-    headline: 'बोलिए बिक्री, मेघना लिखेगी बहीखाता।',
-    body: 'माइक दबाकर रखिए, जो बेचा वह बोलिए। सहेजने से पहले मेघना पढ़कर सुनाएगी — आप "हाँ" कहिए, तब एंट्री लगेगी।',
-    idleReply: 'अभी कुछ नहीं कहा गया। पहली एंट्री ऐसे बोलिए: "दो किलो चीनी बेच दी"।',
-    modeMock: 'मॉक मोड',
-    modeLive: 'लाइव मॉडल',
-    modeMockHint: 'बिना API कुंजी चल रहा है। नीचे लिखकर बोलिए — जवाब वैसे ही मिलेगा।',
-    languageLabel: 'भाषा चुनिए',
-    micIdle: 'बोलने के लिए दबाकर रखिए',
-    micRecording: 'सुन रहे हैं — छोड़िए जब बोल लें',
-    micHint: 'कीबोर्ड से: Enter दबाकर रखिए और छोड़िए।',
-    micUnsupported: 'इस ब्राउज़र में माइक रिकॉर्डिंग नहीं है — नीचे लिखिए।',
-    typedLabel: 'या यहाँ लिखिए',
+    brandTagline: 'किराना का आवाज़ वाला बैक ऑफ़िस',
+    eyebrow: 'आवाज़ से चलने वाला बैक दफ़्तर',
+    headline: 'एक बटन. पूरा बैक ऑफ़िस.',
+    body: 'दबाइए और बोलिए — बिक्री, स्टॉक, उधार, ऑर्डर, हिसाब. मेघना सुनता है, लिखता है और याद दिलाता है. कोई टाइपिंग नहीं, कोई फ़ॉर्म नहीं.',
+    idleReply: 'पहली बात ऐसे कहिए: "दो किलो चीनी बेच दी" या "शर्मा जी के लिए पाँच किलो चावल का ऑर्डर".',
+    languageLabel: 'भाषा',
+    soundOn: 'जवाब बोलकर सुनाओ',
+    soundOff: 'आवाज़ बंद',
+    micIdle: 'दबाइए और बोलिए',
+    micRecording: 'सुन रहे हैं — ख़त्म करने के लिए दबाइए',
+    micDenied: 'माइक की अनुमति नहीं मिली. ब्राउज़र में माइक चालू कीजिए.',
+    orbHint: 'बटन दबाइए — कैमरा खुलेगा और मेघना सुनने लगेगा.',
+    micHint: 'माइक नहीं है? नीचे "लिखकर भेजिए" दबाइए.',
+    micUnsupported: 'इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं होती — कैमरा खुला रहेगा, फिर दबाकर फ़ोटो भेजिए.',
+    photoHint: 'कैमरा खुला है — जो दिखाना है सामने रखिए और फिर बटन दबाइए.',
+    micMock: 'डेमो मोड: बोलने के बजाय नीचे लिखिए, जवाब वैसा ही मिलेगा.',
+    cameraDenied: 'कैमरे की अनुमति नहीं मिली — सिर्फ़ आवाज़ से काम चलेगा.',
+    cameraMissing: 'इस फ़ोन में कैमरा नहीं मिला — सिर्फ़ आवाज़ से काम चलेगा.',
+    cameraUnsupported: 'इस ब्राउज़र में कैमरा नहीं चलता — सिर्फ़ आवाज़ से काम चलेगा.',
+    micBlocked: 'सुनने के लिए माइक चाहिए — ब्राउज़र में माइक की अनुमति दीजिए, फिर बटन दबाइए.',
+    typePlaceholder: 'माइक न हो तो यहाँ लिखिए…',
+    typeSend: 'भेजें',
+    typeHint: 'लिखकर भी बात हो सकती है — माइक या कैमरा ज़रूरी नहीं.',
+    seesWhat: 'फ़ोन को दिख रहा है',
+    seesNothing: 'कैमरा देख रहा है — सामने रखिए',
+    seesUnavailable: 'कैमरा चालू है, पर पहचान यंत्र नहीं चला — फ़ोटो फिर भी भेजेगा.',
+    status: { idle: 'तैयार', listening: 'सुन रहे हैं', thinking: 'समझ रहे हैं', speaking: 'बोल रहा है', answer: 'जवाब', needs_confirmation: 'हाँ का इंतज़ार', saved: 'सहेज दिया', cancelled: 'रद्द', closed: 'चुप', error: 'गड़बड़' },
+    wakeHint: '“मेघना” कहिए — या बटन दबाइए.',
+    wakeListening: 'सुन रहे हैं — अब बोलिए.',
+    wakeAwaiting: 'कुछ और चाहिए? बोलिए, या “नहीं” कहिए.',
+    wakeUnsupported: 'यह ब्राउज़र नाम सुनकर नहीं जागता — बटन दबाइए.',
+    tapFinish: 'ख़त्म करने के लिए दबाइए',
+    typedToggle: 'लिखकर भेजिए',
+    typedLabel: 'अपनी बात यहाँ लिखिए',
     typedPlaceholder: 'जैसे: दो किलो चीनी बेच दी',
     send: 'भेजिए',
-    speakingOn: 'जवाब बोलकर सुनाइए',
-    speakingOff: 'आवाज़ बंद है',
-    panelTitle: 'मेघना क्या कह रही है',
-    labels: {
-      idle: 'तैयार',
-      listening: 'सुन रहे हैं',
-      thinking: 'समझ रहे हैं',
-      answer: 'जवाब',
-      needs_confirmation: 'पुष्टि बाकी',
-      saved: 'सहेज दिया',
-      cancelled: 'रद्द',
-      error: 'गड़बड़',
-    },
-    transcriptLabel: 'आपने कहा',
+    confirmYes: 'हाँ, सहेजिए',
+    confirmNo: 'नहीं',
+    yourWords: 'आपने कहा',
+    tryLabel: 'ऐसे भी कह सकते हैं',
+    tries: ['दो किलो चीनी बेच दी', 'शर्मा जी के लिए पाँच किलो चावल का ऑर्डर', 'सप्लायर को कितना देना है'],
+    invoiceLabel: 'बिल की फ़ोटो भेजिए',
+    invoiceHint: 'सप्लायर का बिल खींचिए. मेघना पढ़कर सुनाएगा — "हाँ" पर ही स्टॉक बढ़ेगा.',
+    invoiceReading: 'बिल पढ़ रहे हैं…',
+    invoiceFailed: 'बिल नहीं पढ़ा गया. साफ़ फ़ोटो दोबारा भेजिए.',
+    windowsLabel: 'दुकान की खिड़कियाँ',
+    tabs: { hisaab: 'हिसाब', aaj: 'आज', models: 'मॉडल' },
     ledgerTitle: 'आज का हिसाब',
+    ledgerSub: 'हर बिक्री, ऑर्डर और आख़िरी बदलाव — जो बोला गया वही लिखा गया.',
     ledgerTodayTotal: 'आज की बिक्री',
     ledgerTodayCount: 'एंट्री',
-    ledgerEmpty: 'आज अभी कोई बिक्री दर्ज नहीं हुई। पहली एंट्री बोलिए।',
-    ledgerRefresh: 'ताज़ा करें',
-    ledgerRecent: 'हाल की एंट्री',
-    statsProducts: 'सामान सूची में',
-    statsLowStock: 'स्टॉक कम',
-    statsCredit: 'उधार बाकी',
-    invoiceLabel: 'बिल की फ़ोटो भेजिए',
-    invoiceHint: 'सप्लायर का बिल खींचिए। मेघना पढ़कर सुनाएगी — "हाँ" कहने पर ही स्टॉक बढ़ेगा।',
-    invoiceReading: 'बिल पढ़ रहे हैं…',
-    invoiceFailed: 'बिल नहीं पढ़ा जा सका। साफ़ फ़ोटो दोबारा भेजिए।',
-    dashboardTitle: 'दुकान का हाल',
-    dashboardDay: 'आज',
-    dashboardWeek: 'हफ़्ता',
-    dashboardSales: 'बिक्री',
-    dashboardPurchases: 'खरीद',
-    dashboardCredit: 'उधार बाकी',
-    dashboardTop: 'सबसे ज़्यादा बिका',
-    dashboardLow: 'स्टॉक कम',
-    dashboardEmpty: 'इस अवधि में कुछ दर्ज नहीं हुआ।',
-    payment: { cash: 'नकद', upi: 'यूपीआई', credit: 'उधार' },
+    ledgerRecent: 'हाल की बिक्री',
+    ledgerEmpty: 'आज अभी कोई बिक्री दर्ज नहीं हुई. पहली एंट्री बोलिए.',
+    ordersTitle: 'बाकी ऑर्डर',
+    ordersEmpty: 'कोई ऑर्डर बाकी नहीं.',
+    ordersStatus: { placed: 'तैयार करना है', ready: 'तैयार', delivered: 'दे दिया', cancelled: 'रद्द' },
+    auditTitle: 'आख़िरी बदलाव',
+    auditEmpty: 'अभी कोई बदलाव नहीं हुआ.',
+    refresh: 'ताज़ा करें',
+    dayTitle: 'दुकान का हाल',
+    daySub: 'बिक्री, खरीद, उधार और जल्दी खराब होने वाला माल.',
+    sales: 'बिक्री',
+    purchases: 'खरीद',
+    credit: 'उधार बाकी',
+    stockValue: 'स्टॉक की कीमत',
+    topTitle: 'सबसे ज़्यादा बिका',
+    lowTitle: 'स्टॉक कम',
+    expiryTitle: 'जल्दी खराब होगा',
+    reorderTitle: 'मंगवाइए',
+    noneYet: 'अभी कुछ नहीं.',
+    modelsTitle: 'मॉडल और खर्च',
+    modelsSub: 'तीन मुफ़्त मॉडल, काम के हिसाब से बाँटे गए. कोई बिल नहीं — सिर्फ़ दैनिक सीमा.',
+    budgetTitle: 'आज का बजट',
+    creditsLeft: 'क्रेडिट बाकी',
+    callsToday: 'आज की कॉल',
+    creditsUsed: 'खर्च',
+    modelStatus: { healthy: 'चालू', key_missing: 'कुंजी नहीं', cooling: 'रुका हुआ', exhausted: 'सीमा पूरी', idle: 'आराम में' },
+    callsLabel: 'कॉल',
+    tokensLabel: 'टोकन',
+    latencyLabel: 'रफ़्तार',
+    rulesTitle: 'कौन सा काम किस मॉडल पर',
+    rulesSub: 'जवाब मिलता है सबसे अच्छे मॉडल से; गड़बड़ हो तो अगला अपने आप ले लेता है.',
+    recentCalls: 'हाल की कॉल',
+    modeMock: 'डेमो मोड',
+    modeLive: 'लाइव मॉडल',
+    unlimited: 'कोई सीमा नहीं',
+    resetsIn: 'सुबह फिर पूरा',
     loading: 'लोड हो रहा है…',
-    retry: 'दोबारा कोशिश कीजिए',
-    startFailed: 'सर्वर से बात नहीं हो पा रही। जाँचिए कि बैकएंड चल रहा है।',
-    footerNote: 'चरण 4: आवाज़, स्टॉक, उधार, बिल की फ़ोटो और दुकान का हाल।',
+    retry: 'दोबारा कोशिश',
+    payment: { cash: 'नकद', upi: 'यूपीआई', credit: 'उधार' },
+    startFailed: 'सर्वर से बात नहीं हो पा रही. जाँचिए कि बैकएंड चल रहा है.',
+    footerNote: 'मेघना — आवाज़ वाला बैक ऑफ़िस, हर किराने के लिए.',
+    hearing: 'सुन रहे हैं',
+    heardNothing: 'कुछ सुनाई नहीं दिया',
+    thoughtTitle: 'मेघना क्या कर रहा है',
+    thoughtModel: 'मॉडल',
+    thoughtAction: 'काम',
+    thoughtTool: 'औज़ार',
+    thoughtMemory: 'याददाश्त',
+    thoughtLatency: 'समय',
+    thoughtSpeech: 'सुनने का मॉडल',
   },
   mr: {
     skipToContent: 'मुख्य सामग्रीवर जा',
-    brandTagline: 'किराणा हिशोब, आवाजाने',
-    eyebrow: 'आवाज सत्र · हिंदी / मराठी / इंग्रजी',
-    headline: 'विक्री सांगा, मेघना वही नोंदवेल.',
-    body: 'माइक दाबून धरा, काय विकले ते सांगा. जतन करण्यापूर्वी मेघना वाचून दाखवेल — तुम्ही "हो" म्हणा, मग नोंद होईल.',
-    idleReply: 'अजून काही सांगितले नाही. पहिली नोंद अशी सांगा: "दोन किलो साखर विकली".',
-    modeMock: 'मॉक मोड',
-    modeLive: 'लाइव्ह मॉडेल',
-    modeMockHint: 'API की शिवाय चालू आहे. खाली लिहून सांगा — उत्तर तसेच मिळेल.',
-    languageLabel: 'भाषा निवडा',
-    micIdle: 'बोलण्यासाठी दाबून धरा',
-    micRecording: 'ऐकत आहोत — बोलून झाल्यावर सोडा',
-    micHint: 'कीबोर्डने: Enter दाबून धरा आणि सोडा.',
-    micUnsupported: 'या ब्राउझरमध्ये माइक रेकॉर्डिंग नाही — खाली लिहा.',
-    typedLabel: 'किंवा इथे लिहा',
+    brandTagline: 'किराणाचे आवाजाने चालणारे बॅक ऑफिस',
+    eyebrow: 'आवाजाने चालणारे बॅक ऑफिस',
+    headline: 'एक बटण. संपूर्ण बॅक ऑफिस.',
+    body: 'दाबा आणि सांगा — विक्री, साठा, उधारी, ऑर्डर, हिशोब. मेघना ऐकते, नोंदवते आणि आठवण करून देते. टायपिंग नाही, फॉर्म नाही.',
+    idleReply: 'पहिले वाक्य असे सांगा: "दोन किलो साखर विकली" किंवा "शर्मा यांच्यासाठी पाच किलो तांदूळाची ऑर्डर".',
+    languageLabel: 'भाषा',
+    soundOn: 'उत्तर बोलून दाखवा',
+    soundOff: 'आवाज बंद',
+    micIdle: 'दाबा आणि बोला',
+    micRecording: 'ऐकत आहोत — थांबवण्यासाठी दाबा',
+    micDenied: 'माइकची परवानगी मिळाली नाही. ब्राउझरमध्ये माइक सुरू करा.',
+    orbHint: 'बटण दाबा — कॅमेरा उघडेल आणि मेघना ऐकू लागेल.',
+    micHint: 'माइक नाही? खाली "लिहून पाठवा" दाबा.',
+    micUnsupported: 'या ब्राउझरमध्ये आवाज रेकॉर्ड होत नाही — कॅमेरा उघडा राहील, मग दाबून फोटो पाठवा.',
+    photoHint: 'कॅमेरा उघडा आहे — जे दाखवायचे आहे समोर धरा आणि मग बटण दाबा.',
+    micMock: 'डेमो मोड: बोलण्याऐवजी खाली लिहा, उत्तर तसेच मिळेल.',
+    cameraDenied: 'कॅमेर्‍याची परवानगी मिळाली नाही — फक्त आवाजाने काम चालेल.',
+    cameraMissing: 'या फोनमध्ये कॅमेरा सापडला नाही — फक्त आवाजाने काम चालेल.',
+    cameraUnsupported: 'या ब्राउझरमध्ये कॅमेरा चालत नाही — फक्त आवाजाने काम चालेल.',
+    micBlocked: 'ऐकण्यासाठी माइक हवा — ब्राउझरमध्ये माइकची परवानगी द्या, मग बटण दाबा.',
+    typePlaceholder: 'माइक नसेल तर इथे लिहा…',
+    typeSend: 'पाठवा',
+    typeHint: 'लिहूनही बोलता येते — माइक किंवा कॅमेरा गरजेचा नाही.',
+    seesWhat: 'फोनला दिसत आहे',
+    seesNothing: 'कॅमेरा पाहत आहे — समोर धरा',
+    seesUnavailable: 'कॅमेरा सुरू आहे, पण ओळखणारे यंत्र चालले नाही — फोटो तरीही पाठवेल.',
+    status: { idle: 'तयार', listening: 'ऐकत आहोत', thinking: 'समजून घेत आहोत', speaking: 'बोलत आहे', answer: 'उत्तर', needs_confirmation: 'हो ची वाट', saved: 'नोंद झाली', cancelled: 'रद्द', closed: 'शांत', error: 'अडचण' },
+    wakeHint: '“मेघना” म्हणा — किंवा बटण दाबा.',
+    wakeListening: 'ऐकत आहोत — आता बोला.',
+    wakeAwaiting: 'अजून काही हवं? बोला, किंवा “नाही” म्हणा.',
+    wakeUnsupported: 'हा ब्राउझर नावाने जागा होत नाही — बटण दाबा.',
+    tapFinish: 'संपवायला दाबा',
+    typedToggle: 'लिहून पाठवा',
+    typedLabel: 'तुमचे बोलणे इथे लिहा',
     typedPlaceholder: 'उदा.: दोन किलो साखर विकली',
     send: 'पाठवा',
-    speakingOn: 'उत्तर बोलून दाखवा',
-    speakingOff: 'आवाज बंद आहे',
-    panelTitle: 'मेघना काय म्हणते',
-    labels: {
-      idle: 'तयार',
-      listening: 'ऐकत आहोत',
-      thinking: 'समजून घेत आहोत',
-      answer: 'उत्तर',
-      needs_confirmation: 'पुष्टी बाकी',
-      saved: 'नोंद झाली',
-      cancelled: 'रद्द',
-      error: 'अडचण',
-    },
-    transcriptLabel: 'तुम्ही म्हणालात',
-    ledgerTitle: 'आजचा हिशोब',
-    ledgerTodayTotal: 'आजची विक्री',
-    ledgerTodayCount: 'नोंदी',
-    ledgerEmpty: 'आज अजून एकही विक्री नोंदली नाही. पहिली नोंद सांगा.',
-    ledgerRefresh: 'ताजे करा',
-    ledgerRecent: 'अलीकडील नोंदी',
-    statsProducts: 'यादीत वस्तू',
-    statsLowStock: 'साठा कमी',
-    statsCredit: 'उधारी बाकी',
+    confirmYes: 'हो, नोंदवा',
+    confirmNo: 'नाही',
+    yourWords: 'तुम्ही म्हणालात',
+    tryLabel: 'असेही म्हणू शकता',
+    tries: ['दोन किलो साखर विकली', 'शर्मा यांच्यासाठी पाच किलो तांदूळाची ऑर्डर', 'सप्लायरला किती द्यायचे'],
     invoiceLabel: 'बिलाचा फोटो पाठवा',
     invoiceHint: 'पुरवठादाराचे बिल काढा. मेघना वाचून दाखवेल — "हो" म्हटल्यावरच साठा वाढेल.',
     invoiceReading: 'बिल वाचत आहोत…',
     invoiceFailed: 'बिल वाचता आले नाही. स्पष्ट फोटो पुन्हा पाठवा.',
-    dashboardTitle: 'दुकानाची स्थिती',
-    dashboardDay: 'आज',
-    dashboardWeek: 'आठवडा',
-    dashboardSales: 'विक्री',
-    dashboardPurchases: 'खरेदी',
-    dashboardCredit: 'उधारी बाकी',
-    dashboardTop: 'सर्वाधिक विकले',
-    dashboardLow: 'साठा कमी',
-    dashboardEmpty: 'या कालावधीत काही नोंदले नाही.',
-    payment: { cash: 'रोख', upi: 'यूपीआय', credit: 'उधारी' },
+    windowsLabel: 'दुकानाच्या खिडक्या',
+    tabs: { hisaab: 'हिशोब', aaj: 'आज', models: 'मॉडेल' },
+    ledgerTitle: 'आजचा हिशोब',
+    ledgerSub: 'प्रत्येक विक्री, ऑर्डर आणि शेवटचा बदल — जे बोलले तेच नोंदले.',
+    ledgerTodayTotal: 'आजची विक्री',
+    ledgerTodayCount: 'नोंदी',
+    ledgerRecent: 'अलीकडील विक्री',
+    ledgerEmpty: 'आज अजून एकही विक्री नोंदली नाही. पहिली नोंद सांगा.',
+    ordersTitle: 'बाकी ऑर्डर',
+    ordersEmpty: 'कोणतीही ऑर्डर बाकी नाही.',
+    ordersStatus: { placed: 'तयार करायची', ready: 'तयार', delivered: 'दिली', cancelled: 'रद्द' },
+    auditTitle: 'शेवटचे बदल',
+    auditEmpty: 'अजून कोणताही बदल नाही.',
+    refresh: 'ताजे करा',
+    dayTitle: 'दुकानाची स्थिती',
+    daySub: 'विक्री, खरेदी, उधारी आणि लवकर खराब होणारा माल.',
+    sales: 'विक्री',
+    purchases: 'खरेदी',
+    credit: 'उधारी बाकी',
+    stockValue: 'साठ्याची किंमत',
+    topTitle: 'सर्वाधिक विकले',
+    lowTitle: 'साठा कमी',
+    expiryTitle: 'लवकर खराब होईल',
+    reorderTitle: 'मागवा',
+    noneYet: 'अजून काही नाही.',
+    modelsTitle: 'मॉडेल आणि खर्च',
+    modelsSub: 'तीन मोफत मॉडेल, कामानुसार वाटलेली. बिल नाही — फक्त दैनिक मर्यादा.',
+    budgetTitle: 'आजचा बजेट',
+    creditsLeft: 'क्रेडिट बाकी',
+    callsToday: 'आजच्या कॉल',
+    creditsUsed: 'खर्च',
+    modelStatus: { healthy: 'चालू', key_missing: 'की नाही', cooling: 'थांबलेले', exhausted: 'मर्यादा पूर्ण', idle: 'विश्रांतीत' },
+    callsLabel: 'कॉल',
+    tokensLabel: 'टोकन',
+    latencyLabel: 'वेग',
+    rulesTitle: 'कोणते काम कोणत्या मॉडेलवर',
+    rulesSub: 'उत्तर सर्वोत्तम मॉडेलकडून येते; अडचण आली तर पुढचे आपोआप घेते.',
+    recentCalls: 'अलीकडील कॉल',
+    modeMock: 'डेमो मोड',
+    modeLive: 'लाइव्ह मॉडेल',
+    unlimited: 'मर्यादा नाही',
+    resetsIn: 'सकाळी पुन्हा पूर्ण',
     loading: 'लोड होत आहे…',
-    retry: 'पुन्हा प्रयत्न करा',
+    retry: 'पुन्हा प्रयत्न',
+    payment: { cash: 'रोख', upi: 'यूपीआय', credit: 'उधारी' },
     startFailed: 'सर्व्हरशी संपर्क होत नाही. बॅकएंड सुरू आहे का तपासा.',
-    footerNote: 'टप्पा ४: आवाज, साठा, उधारी, बिलाचा फोटो आणि दुकानाची स्थिती.',
+    footerNote: 'मेघना — आवाजाने चालणारे बॅक ऑफिस, प्रत्येक किराणासाठी.',
+    hearing: 'ऐकत आहे',
+    heardNothing: 'काही ऐकू आले नाही',
+    thoughtTitle: 'मेघना काय करत आहे',
+    thoughtModel: 'मॉडेल',
+    thoughtAction: 'काम',
+    thoughtTool: 'साधन',
+    thoughtMemory: 'स्मरण',
+    thoughtLatency: 'वेळ',
+    thoughtSpeech: 'ऐकण्याचे मॉडेल',
   },
   en: {
     skipToContent: 'Skip to main content',
-    brandTagline: 'Kirana bookkeeping, by voice',
-    eyebrow: 'Voice session · Hindi / Marathi / English',
-    headline: 'Speak the sale. Meghna writes the ledger.',
-    body: 'Hold the mic and say what was sold. Meghna reads the entry back — say yes and only then is it saved.',
-    idleReply: 'Nothing said yet. Try the first entry: "sold two kilo sugar".',
-    modeMock: 'Mock mode',
-    modeLive: 'Live model',
-    modeMockHint: 'Running with no API keys. Type your entry below — the flow is identical.',
-    languageLabel: 'Choose language',
-    micIdle: 'Hold to speak',
-    micRecording: 'Listening — release when done',
-    micHint: 'On a keyboard: hold Enter, then release.',
-    micUnsupported: 'This browser cannot record audio — type below instead.',
-    typedLabel: 'Or type it here',
-    typedPlaceholder: 'e.g. sold two kilo sugar',
+    brandTagline: 'The voice back office for every kirana',
+    eyebrow: 'The back office that runs on your voice',
+    headline: 'One button. Your whole back office.',
+    body: 'Press and speak — sales, stock, credit, orders, the day’s numbers. Meghna listens, writes it down and reminds you. No typing, no forms.',
+    idleReply: 'Try the first one: “sold two kilos of sugar” or “order five kilos of rice for Sharma ji”.',
+    languageLabel: 'Language',
+    soundOn: 'Read answers aloud',
+    soundOff: 'Voice off',
+    micIdle: 'Tap and speak',
+    micRecording: 'Listening — tap to finish',
+    micDenied: 'Microphone permission was refused. Allow the mic in your browser.',
+    orbHint: 'One button: the camera opens and Meghna starts listening.',
+    micHint: 'No microphone? Tap “Type it instead” below.',
+    micUnsupported: 'This browser cannot record audio — the camera stays on, tap again to send the photo.',
+    photoHint: 'Camera is open — hold what you want shown in front of it, then tap again.',
+    micMock: 'Demo mode: type below instead of speaking; the answer is the same.',
+    cameraDenied: 'Camera permission was refused — voice alone still works.',
+    cameraMissing: 'No camera on this phone — voice alone still works.',
+    cameraUnsupported: 'This browser cannot open a camera — voice alone still works.',
+    micBlocked: 'Listening needs the microphone — allow it in this browser, then tap again.',
+    typePlaceholder: 'No microphone? Type here…',
+    typeSend: 'Send',
+    typeHint: 'Typing works too — no microphone or camera needed.',
+    seesWhat: 'The phone sees',
+    seesNothing: 'Camera is looking — hold it up',
+    seesUnavailable: 'Camera is on, but the detector did not start — the photo is still sent.',
+    status: STATUS_EN,
+    wakeHint: 'Say “Meghna”, or tap the button.',
+    wakeListening: 'Listening — speak now.',
+    wakeAwaiting: 'Anything else? Say it, or say no.',
+    wakeUnsupported: 'This browser cannot hear the wake word — tap the button.',
+    tapFinish: 'Tap to finish',
+    typedToggle: 'Type it instead',
+    typedLabel: 'Write what you want to say',
+    typedPlaceholder: 'e.g. sold two kilos of sugar',
     send: 'Send',
-    speakingOn: 'Speak replies aloud',
-    speakingOff: 'Voice feedback off',
-    panelTitle: 'What Meghna says',
-    labels: {
-      idle: 'Ready',
-      listening: 'Listening',
-      thinking: 'Thinking',
-      answer: 'Answer',
-      needs_confirmation: 'Awaiting your yes',
-      saved: 'Saved',
-      cancelled: 'Cancelled',
-      error: 'Problem',
-    },
-    transcriptLabel: 'You said',
-    ledgerTitle: "Today's ledger",
+    confirmYes: 'Yes, save it',
+    confirmNo: 'No',
+    yourWords: 'You said',
+    tryLabel: 'You can also say',
+    tries: ['sold two kilos of sugar', 'order five kilos of rice for Sharma ji', 'how much do I owe the supplier'],
+    invoiceLabel: 'Send a bill photo',
+    invoiceHint: 'Photograph a supplier bill. Meghna reads it back — stock changes only after you say yes.',
+    invoiceReading: 'Reading the bill…',
+    invoiceFailed: 'That bill could not be read. Send a clearer photo.',
+    windowsLabel: 'The shop windows',
+    tabs: { hisaab: 'Accounts', aaj: 'Today', models: 'Models' },
+    ledgerTitle: "Today's accounts",
+    ledgerSub: 'Every sale, order and last change — written down exactly as spoken.',
     ledgerTodayTotal: "Today's sales",
     ledgerTodayCount: 'entries',
-    ledgerEmpty: 'No sales recorded today yet. Say the first one.',
-    ledgerRefresh: 'Refresh',
-    ledgerRecent: 'Recent entries',
-    statsProducts: 'Products listed',
-    statsLowStock: 'Low on stock',
-    statsCredit: 'Credit outstanding',
-    invoiceLabel: 'Send an invoice photo',
-    invoiceHint: 'Photograph a supplier bill. Meghna reads it back — stock only changes after you say yes.',
-    invoiceReading: 'Reading the invoice…',
-    invoiceFailed: 'That invoice could not be read. Please send a clearer photo.',
-    dashboardTitle: 'Shop overview',
-    dashboardDay: 'Today',
-    dashboardWeek: 'Week',
-    dashboardSales: 'Sales',
-    dashboardPurchases: 'Purchases',
-    dashboardCredit: 'Credit',
-    dashboardTop: 'Best sellers',
-    dashboardLow: 'Low stock',
-    dashboardEmpty: 'Nothing recorded in this period.',
-    payment: { cash: 'Cash', upi: 'UPI', credit: 'Credit' },
+    ledgerRecent: 'Recent sales',
+    ledgerEmpty: 'No sales today yet. Say the first one.',
+    ordersTitle: 'Open orders',
+    ordersEmpty: 'No open orders.',
+    ordersStatus: { placed: 'To prepare', ready: 'Ready', delivered: 'Delivered', cancelled: 'Cancelled' },
+    auditTitle: 'Latest changes',
+    auditEmpty: 'No changes yet.',
+    refresh: 'Refresh',
+    dayTitle: 'How the shop is doing',
+    daySub: 'Sales, purchases, credit and what spoils soon.',
+    sales: 'Sales',
+    purchases: 'Purchases',
+    credit: 'Credit due',
+    stockValue: 'Stock value',
+    topTitle: 'Best sellers',
+    lowTitle: 'Low stock',
+    expiryTitle: 'Expiring soon',
+    reorderTitle: 'Reorder',
+    noneYet: 'Nothing yet.',
+    modelsTitle: 'Models and spend',
+    modelsSub: 'Three free models, split by task. No bill — just a daily cap.',
+    budgetTitle: "Today's budget",
+    creditsLeft: 'credits left',
+    callsToday: 'calls today',
+    creditsUsed: 'spent',
+    modelStatus: { healthy: 'Serving', key_missing: 'No key', cooling: 'Cooling', exhausted: 'Cap reached', idle: 'Idle' },
+    callsLabel: 'Calls',
+    tokensLabel: 'Tokens',
+    latencyLabel: 'Speed',
+    rulesTitle: 'Which job goes to which model',
+    rulesSub: 'Answers come from the strongest model; on failure the next one takes over automatically.',
+    recentCalls: 'Recent calls',
+    modeMock: 'Demo mode',
+    modeLive: 'Live models',
+    unlimited: 'no cap',
+    resetsIn: 'resets at midnight UTC',
     loading: 'Loading…',
     retry: 'Try again',
+    payment: { cash: 'Cash', upi: 'UPI', credit: 'Credit' },
     startFailed: 'Cannot reach the server. Check that the backend is running.',
-    footerNote: 'Phase 4: voice, stock, credit, invoice photos and the dashboard.',
+    footerNote: 'Meghna — a voice back office for every kirana.',
+    hearing: 'Hearing',
+    heardNothing: 'Heard nothing',
+    thoughtTitle: 'What Meghna is doing',
+    thoughtModel: 'Model',
+    thoughtAction: 'Action',
+    thoughtTool: 'Tool',
+    thoughtMemory: 'Memory',
+    thoughtLatency: 'Time',
+    thoughtSpeech: 'Ears',
   },
 };
 

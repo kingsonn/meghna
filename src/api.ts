@@ -49,6 +49,74 @@ export type Ledger = {
   recent: Sale[];
 };
 
+export type OrderItem = {
+  product_name: string;
+  quantity: number;
+  unit: string;
+  line_total_paise: number;
+};
+
+export type Order = {
+  id: number;
+  customer_name: string;
+  status: 'placed' | 'ready' | 'delivered' | 'cancelled';
+  total_paise: number;
+  created_at: string;
+  items: OrderItem[];
+};
+
+export type AuditEntry = {
+  id: number;
+  tool: string;
+  status: string;
+  summary: string;
+  created_at: string;
+};
+
+export type RoutingModel = {
+  provider: string;
+  model: string;
+  label: string;
+  tasks: string[];
+  configured: boolean;
+  weight: number;
+  calls_used: number;
+  call_limit: number;
+  tokens_used: number;
+  token_limit: number;
+  credits_used: number;
+  credit_budget: number;
+  avg_latency_ms: number;
+  failures: number;
+  status: 'healthy' | 'key_missing' | 'cooling' | 'exhausted' | 'idle';
+};
+
+export type RoutingCall = {
+  provider: string;
+  model: string;
+  task: string;
+  tokens_in: number;
+  tokens_out: number;
+  credits: number;
+  latency_ms: number;
+  ok: boolean;
+  error_code: string | null;
+  created_at: string;
+};
+
+export type Routing = {
+  mode: 'mock' | 'live';
+  strategy: string;
+  resets_at: string;
+  models: RoutingModel[];
+  rules: { task: string; label: string; order: string[] }[];
+  recent_calls: RoutingCall[];
+  calls_today: number;
+  credits_today: number;
+  credit_budget: number;
+  saved_ms_vs_baseline: number;
+};
+
 export type Dashboard = {
   range: 'day' | 'week';
   sales_count: number;
@@ -57,17 +125,45 @@ export type Dashboard = {
   credit_total_paise: number;
   top_products: { product_name: string; quantity: number; total_paise: number }[];
   low_stock: { product_name: string; stock_qty: number; unit: string }[];
+  orders_open: Order[];
+  expiring: { product: string; days_left: number; stock_qty: number; unit: string; expires_on: string | null }[];
+  reorder: { product: string; stock_qty: number; unit: string; per_day: number; suggest_qty: number; price_paise: number }[];
+  stock_value_paise: number;
 };
+
+export type NextAction = 'followup' | 'command' | 'sleep';
 
 export type Turn = {
   session_id: string;
-  status: Exclude<TurnStatus, 'idle' | 'listening' | 'thinking'>;
+  status: Exclude<TurnStatus, 'idle' | 'listening' | 'thinking' | 'speaking'>;
   reply: string;
   transcript: string;
   language: Language;
   tool: string | null;
   data: Record<string, unknown> | null;
   error_code: string | null;
+  /** The question to speak after the reply, e.g. "Anything else?". */
+  followup: string | null;
+  /** What the app does once it has spoken: wait for an answer, wait for a command, or sleep. */
+  next: NextAction;
+  /** Milliseconds per stage of the turn: speech, vision, total. */
+  timings: Record<string, number> | null;
+  /** What the agent did this turn: model, task, tool, memory and timings, shown in the trace panel. */
+  trace: TraceInfo | null;
+};
+
+export type TraceInfo = {
+  model: string | null;
+  provider: string | null;
+  task: string | null;
+  latency_ms: number | null;
+  fallbacks: string[];
+  tool: string;
+  status: string;
+  memory: string;
+  history: number;
+  pending: string | null;
+  speech: string;
 };
 
 export type Session = { session_id: string; shop: Shop; language: Language };
@@ -98,12 +194,24 @@ export async function fetchMeta(): Promise<Meta> {
   return readJson<Meta>(await fetch('/api/meta'));
 }
 
-export async function fetchLedger(limit = 8): Promise<Ledger> {
+export async function fetchLedger(limit = 10): Promise<Ledger> {
   return readJson<Ledger>(await fetch(`/api/ledger?limit=${limit}`));
 }
 
 export async function fetchDashboard(range: 'day' | 'week' = 'day'): Promise<Dashboard> {
   return readJson<Dashboard>(await fetch(`/api/dashboard?range=${range}`));
+}
+
+export async function fetchOrders(): Promise<Order[]> {
+  return readJson<Order[]>(await fetch('/api/orders'));
+}
+
+export async function fetchAudit(limit = 6): Promise<AuditEntry[]> {
+  return readJson<AuditEntry[]>(await fetch(`/api/audit?limit=${limit}`));
+}
+
+export async function fetchRouting(): Promise<Routing> {
+  return readJson<Routing>(await fetch('/api/routing'));
 }
 
 export async function scanInvoice(input: {
@@ -123,16 +231,38 @@ export async function startSession(language: Language): Promise<Session> {
   return readJson<Session>(await fetch(`/api/sessions?language=${language}`, { method: 'POST' }));
 }
 
+/**
+ * Resume after a reload. The session id lives in the browser, the setup progress lives on the
+ * server (Postgres + Redis), so reopening the app continues the same conversation instead of
+ * asking a half-stocked shop to start over.
+ */
+export async function resumeSession(sessionId: string): Promise<Session | null> {
+  try {
+    const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+    return await readJson<Session>(response);
+  } catch {
+    // A stored id can point at a session the server has since dropped, or the server can be
+    // unreachable for a moment. A fresh session is always safe, so never block the app on it.
+    return null;
+  }
+}
+
 export async function sendTurn(input: {
   sessionId: string;
   text?: string;
   audio?: Blob;
   language: Language;
+  /** The camera frame that was showing: the flash vision model reads it before reasoning. */
+  frame?: Blob;
+  /** Labels MediaPipe already found on the phone, comma separated, as a hint for the vision model. */
+  labels?: string[];
 }): Promise<Turn> {
   const form = new FormData();
   form.set('language', input.language);
   if (input.text) form.set('text', input.text);
   if (input.audio) form.set('audio', input.audio, 'turn.webm');
+  if (input.frame) form.set('image', input.frame, 'frame.jpg');
+  if (input.labels?.length) form.set('labels', input.labels.slice(0, 8).join(', '));
   return readJson<Turn>(
     await fetch(`/api/sessions/${input.sessionId}/turn`, { method: 'POST', body: form }),
   );
@@ -151,6 +281,19 @@ export function formatPaise(paise: number, language: Language = 'en'): string {
     maximumFractionDigits: paise % 100 === 0 ? 0 : 2,
     minimumFractionDigits: 0,
   }).format(paise / 100);
+}
+
+export function formatCompactPaise(paise: number, language: Language = 'en'): string {
+  const value = paise / 100;
+  if (value >= 1000) {
+    return new Intl.NumberFormat(localeFor(language), {
+      style: 'currency',
+      currency: 'INR',
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    }).format(value);
+  }
+  return formatPaise(paise, language);
 }
 
 export function formatTime(iso: string, language: Language): string {

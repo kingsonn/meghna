@@ -67,9 +67,19 @@ def _score(product: Product, query: str, terms: set[str]) -> int:
     return score
 
 
-def find_product(db: Session, shop_id: int, query: str) -> Product:
+def get_product(db: Session, shop_id: int, product_id: int) -> Product:
+    product = db.get(Product, product_id)
+    if product is None or product.shop_id != shop_id:
+        raise ProductNotFound(f"Product {product_id} is not on this shop's list")
+    return product
+
+
+def find_product(db: Session, shop_id: int, query: str, *, active_only: bool = True) -> Product:
     """Resolve a spoken product phrase to one product. Raises ProductNotFound if nothing matches."""
-    products = list(db.scalars(select(Product).where(Product.shop_id == shop_id)))
+    statement = select(Product).where(Product.shop_id == shop_id)
+    if active_only:
+        statement = statement.where(Product.is_active.is_(True))
+    products = list(db.scalars(statement))
     terms = _query_terms(query)
     scored = [(_score(product, query, terms), product) for product in products]
     best_score = max((score for score, _ in scored), default=0)
@@ -83,8 +93,23 @@ def find_product(db: Session, shop_id: int, query: str) -> Product:
 
 
 def list_products(db: Session, shop_id: int) -> list[ProductOut]:
-    rows = db.scalars(select(Product).where(Product.shop_id == shop_id).order_by(Product.name))
-    return [ProductOut.model_validate(row) for row in rows]
+    rows = db.scalars(
+        select(Product).where(Product.shop_id == shop_id, Product.is_active.is_(True)).order_by(Product.name)
+    )
+    return [
+        ProductOut(
+            id=row.id,
+            name=row.name,
+            name_hi=getattr(row, "name_hi", "") or "",
+            name_mr=getattr(row, "name_mr", "") or "",
+            unit=row.unit,
+            price_paise=row.price_paise,
+            stock_qty=row.stock_qty,
+            is_active=row.is_active,
+            expires_on=row.expires_on.isoformat() if row.expires_on else None,
+        )
+        for row in rows
+    ]
 
 
 def stock_of(product: Product) -> int:

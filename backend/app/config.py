@@ -16,9 +16,10 @@ class Settings(BaseSettings):
     demo_shop_slug: str = "meghna-kirana"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
 
-    # Provider selection. "mock" needs no keys and is fully deterministic.
-    reasoning_provider: str = "mock"
-    speech_provider: str = "mock"
+    # Provider selection. "auto" is the shipped default: the router picks a real free-tier model for
+    # each task, and only falls back to the deterministic mock when no key is present at all.
+    reasoning_provider: str = "auto"
+    speech_provider: str = "auto"
     # "" (auto) uses gemini_vision when a Gemini key is set, otherwise the offline mock reader.
     inference_provider: str = ""
 
@@ -33,11 +34,19 @@ class Settings(BaseSettings):
     cerebras_api_key: str = ""
     cerebras_text_model: str = "llama-3.3-70b"
 
-    provider_timeout_seconds: float = 20.0
+    # Sarvam Saarika reads Hinglish and Marathi as spoken; preferred over Whisper when the key is set.
+    sarvam_api_key: str = ""
+    sarvam_speech_model: str = "saaras:v4"
+
+    provider_timeout_seconds: float = 10.0
     provider_max_attempts: int = 3
     provider_retry_backoff_seconds: float = 0.5
     session_ttl_minutes: int = 60
     max_turn_history: int = 12
+    # Redis is the agent's working memory (setup scratchpad, last exchange). Empty url = in-process.
+    redis_url: str = "redis://localhost:6379/0"
+    memory_ttl_minutes: int = 180
+    setup_batch_max: int = 20
     log_level: str = "INFO"
 
     @property

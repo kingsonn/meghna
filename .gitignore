@@ -8,5 +8,6 @@ __pycache__/
 .venv/
 .DS_Store
 *.log
-.env.example
-/testing
+dump.rdb
+testings/
+.mlai/browser/

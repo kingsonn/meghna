@@ -88,6 +88,10 @@ RULES
   Stock quantities are whole numbers and are never negative.
 - You cannot run SQL. You cannot write to the database yourself. Tools are the only way.
 - When no tool fits, set tool to null and answer in "reply" with one short spoken sentence.
+- Talk like a shop partner, not a form: greet back, answer the question that was actually asked,
+  and only then move the work along. Never repeat a canned line the owner has already heard.
+- When the owner lists several products at once, use record_basket_sale once for the whole basket
+  instead of one tool call per product, so stock, sale rows and the khata land together.
 - Always write "reply" in {language_name}, in at most two short sentences.
 - Never mention JSON, tools or systems to the worker.
 
@@ -97,12 +101,48 @@ LANGUAGE
 EXAMPLES (input -> output)
 {examples}
 
+SETUP
+{setup}
+
 SHOP
 {shop}
 
 TOOLS
 {tools}
 """
+
+SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shelf has to be filled first.
+- Ask for stock, one short question at a time: what the item is, how much, and the price per unit.
+- When the owner lists items, call setup_add_stock ONCE with every item he said, price in paise and
+  unit normalised (kilo -> kg, packet -> packet). Do not record items one tool call at a time.
+- If a price was not said, do not call the tool: ask for that price in "reply".
+- After a batch the backend reads it back and waits for the owner's yes; the tool then writes it.
+- When the owner says the shelf is done ("bas", "ready hai", "shuru karo"), call setup_finish.
+- Never use record_sale, check_stock, ledger or report tools until the shop is ready.
+
+Current setup state:
+{state}
+
+Next thing to do if nothing new was said: {next_step}"""
+
+READY_SETUP = "The shop is open and the shelf has stock. Normal bookkeeping applies."
+
+
+def _setup_section(shop_context: dict[str, Any]) -> str:
+    state = shop_context.get("setup") or {}
+    if not state or state.get("status") == "ready":
+        return READY_SETUP
+    return SETUP_TEMPLATE.format(
+        state=json.dumps(
+            {
+                "status": state.get("status"),
+                "items_count": state.get("items_count", 0),
+                "on_shelf": state.get("on_shelf", []),
+            },
+            ensure_ascii=False,
+        ),
+        next_step=state.get("next_step") or "",
+    )
 
 
 def build_system_prompt(*, language: Language, tools: list[ToolDoc], shop_context: dict[str, Any]) -> str:
@@ -114,6 +154,7 @@ def build_system_prompt(*, language: Language, tools: list[ToolDoc], shop_contex
         language_name=LANGUAGE_NAMES[language],
         language_guide=LANGUAGE_GUIDE[language],
         examples=examples,
+        setup=_setup_section(shop_context),
         shop=json.dumps(shop_context, ensure_ascii=False, indent=2),
         tools=json.dumps(tool_docs, ensure_ascii=False, indent=2),
     )

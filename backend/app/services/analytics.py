@@ -6,7 +6,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Customer, Product, Purchase, Sale
-from app.schemas import DashboardLowStock, DashboardResponse, DashboardTopProduct, SaleOut, TodaySummary
+from app.schemas import (
+    DashboardLowStock,
+    DashboardResponse,
+    DashboardTopProduct,
+    ExpiringOut,
+    OrderItemOut,
+    OrderOut,
+    ReorderOut,
+    SaleOut,
+    TodaySummary,
+)
+from app.services import insights, orders as order_service
 
 
 def _start_of_today() -> datetime:
@@ -113,4 +124,26 @@ def dashboard(db: Session, shop_id: int, *, days: int = 1) -> DashboardResponse:
             DashboardLowStock(product_name=product.name, stock_qty=product.stock_qty, unit=product.unit)
             for product in low_rows
         ],
+        orders_open=[
+            OrderOut(
+                id=order.id,
+                customer_name=order.customer_name,
+                status=order.status,
+                total_paise=order.total_paise,
+                created_at=order.created_at,
+                items=[
+                    OrderItemOut(
+                        product_name=item.product.name,
+                        quantity=item.quantity,
+                        unit=item.product.unit,
+                        line_total_paise=item.line_total_paise,
+                    )
+                    for item in order.items
+                ],
+            )
+            for order in order_service.open_orders(db, shop_id, limit=6)
+        ],
+        expiring=[ExpiringOut(**row) for row in insights.expiry_report(db, shop_id)],
+        reorder=[ReorderOut(**row) for row in insights.reorder_report(db, shop_id)],
+        stock_value_paise=insights.stock_value(db, shop_id),
     )

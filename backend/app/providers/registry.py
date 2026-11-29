@@ -8,11 +8,12 @@ from app.providers.base import InferenceProvider, ReasoningProvider, SpeechProvi
 from app.providers.gemini import GeminiReasoningProvider, GeminiVisionProvider, GroqWhisperProvider
 from app.providers.mock import MockInferenceProvider, MockReasoningProvider, MockSpeechProvider
 from app.providers.openai_compat import OpenAICompatibleReasoningProvider
+from app.providers.sarvam import SarvamSpeechProvider
 
 logger = logging.getLogger(__name__)
 
-REASONING_CHOICES = ("mock", "gemini", "groq", "cerebras")
-SPEECH_CHOICES = ("mock", "groq_whisper")
+REASONING_CHOICES = ("mock", "auto", "gemini", "groq", "cerebras")
+SPEECH_CHOICES = ("mock", "auto", "sarvam", "groq_whisper")
 INFERENCE_CHOICES = ("mock", "gemini_vision")
 
 
@@ -32,6 +33,13 @@ def build_reasoning(settings: Settings) -> ReasoningProvider:
     choice = settings.reasoning_provider.lower()
     if choice == "mock":
         return MockReasoningProvider()
+    if choice in ("auto", "routed"):
+        if not any((settings.gemini_api_key, settings.groq_api_key, settings.cerebras_api_key)):
+            logger.warning("no model keys configured; reasoning falls back to the deterministic mock")
+            return MockReasoningProvider()
+        from app.routing.router import RoutedReasoningProvider
+
+        return RoutedReasoningProvider(settings)
     if choice == "gemini":
         return GeminiReasoningProvider(
             api_key=settings.gemini_api_key,
@@ -64,6 +72,21 @@ def build_speech(settings: Settings) -> SpeechProvider:
     choice = settings.speech_provider.lower()
     if choice == "mock":
         return MockSpeechProvider()
+    if choice == "auto":
+        if settings.sarvam_api_key:
+            choice = "sarvam"
+        elif settings.groq_api_key:
+            choice = "groq_whisper"
+        else:
+            logger.warning("no Sarvam or Groq key configured; speech falls back to the mock transcriber")
+            return MockSpeechProvider()
+    if choice == "sarvam":
+        return SarvamSpeechProvider(
+            api_key=settings.sarvam_api_key,
+            model=settings.sarvam_speech_model,
+            timeout=settings.provider_timeout_seconds * 2,
+            attempts=2,
+        )
     if choice == "groq_whisper":
         return GroqWhisperProvider(
             api_key=settings.groq_api_key,

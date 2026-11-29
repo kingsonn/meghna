@@ -1,0 +1,21 @@
+[
+  {"case": "hi-one-item", "language": "hi", "text": "चीनी 20 किलो 44 रुपये", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "hi-two-items", "language": "hi", "text": "आटा 10 किलो 30 रुपये और दूध 5 पैकेट 34 रुपये", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "hi-no-price", "language": "hi", "text": "दूध 5 पैकेट", "setup": {"status": "pending", "items_count": 0}, "tool": null, "reply_contains": "दाम"},
+  {"case": "hi-done", "language": "hi", "text": "बस दुकान शुरू करो", "setup": {"status": "collecting", "items_count": 3}, "tool": "setup_finish", "reply_contains": null},
+  {"case": "hi-what-next", "language": "hi", "text": "अब क्या करना है", "setup": {"status": "collecting", "items_count": 3}, "tool": "setup_status", "reply_contains": null},
+  {"case": "hi-empty-shelf", "language": "hi", "text": "नमस्ते", "setup": {"status": "pending", "items_count": 0}, "tool": null, "reply_contains": "सामान"},
+  {"case": "hi-mixed-script", "language": "hi", "text": "cheeni 2 kilo 44 rupaye", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+
+  {"case": "mr-one-item", "language": "mr", "text": "साखर २५ किलो ४४ रुपये", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "mr-two-items", "language": "mr", "text": "तांदूळ १० किलो ३० रुपये आणि तेल ५ बाटल्या १२० रुपये", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "mr-no-price", "language": "mr", "text": "तेल ५ बाटल्या", "setup": {"status": "pending", "items_count": 0}, "tool": null, "reply_contains": "भाव"},
+  {"case": "mr-done", "language": "mr", "text": "बस सुरू कर", "setup": {"status": "collecting", "items_count": 2}, "tool": "setup_finish", "reply_contains": null},
+  {"case": "mr-what-next", "language": "mr", "text": "आता काय करायचं", "setup": {"status": "collecting", "items_count": 2}, "tool": "setup_status", "reply_contains": null},
+
+  {"case": "en-one-item", "language": "en", "text": "sugar 20 kg 44 rupees", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "en-two-items", "language": "en", "text": "atta 10 kg 30 rupees, milk 5 packets 34 rupees", "setup": {"status": "pending", "items_count": 0}, "tool": "setup_add_stock", "reply_contains": null},
+  {"case": "en-done", "language": "en", "text": "thats all, start", "setup": {"status": "collecting", "items_count": 4}, "tool": "setup_finish", "reply_contains": null},
+  {"case": "en-what-next", "language": "en", "text": "what should I do now", "setup": {"status": "collecting", "items_count": 4}, "tool": "setup_status", "reply_contains": null},
+  {"case": "en-empty-shelf", "language": "en", "text": "hello", "setup": {"status": "pending", "items_count": 0}, "tool": null, "reply_contains": "items"}
+]

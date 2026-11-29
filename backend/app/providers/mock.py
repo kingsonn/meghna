@@ -6,8 +6,17 @@ import re
 from pydantic import ValidationError
 
 from app import messages
-from app.providers.base import HistoryTurn, InferenceProvider, InvoiceDraft, Plan, ToolDoc, Transcript
+from app.providers.base import (
+    HistoryTurn,
+    InferenceProvider,
+    InvoiceDraft,
+    Plan,
+    SceneRead,
+    ToolDoc,
+    Transcript,
+)
 from app.schemas import Language
+from app.services import setup as setup_service
 from app.services.errors import ProviderError
 
 NUMBER_WORDS: dict[str, int] = {
@@ -81,11 +90,167 @@ STOP_WORDS = set(SALE_WORDS) | set(UNIT_WORDS) | set(NUMBER_WORDS) | {
     "kiye", "kiya", "kijiye", "किया",
 }
 
+ORDER_WORDS = ("order", "ऑर्डर", "ऑर्डर", "ऑर्डर")
+DELIVERY_WORDS = (
+    "de diya", "de diye", "de di", "deliver", "delivered", "pahuncha", "pahunch gaya", "पहुंचा",
+    "पोहोच", "दे दिया", "दिली", "दिले", "पोहोचव", "दे दीजिए",
+)
+ORDER_STATUS_WORDS = (
+    "kaunse", "kitne", "status", "baki", "pending", "बाकी", "कितने", "कौनसे", "स्टेटस", "किती", "कुठल्या",
+)
+SUPPLIER_WORDS = ("supplier", "सप्लायर", "व्यापारी", "होलसेलर", "wholesaler", "distributor")
+EXPIRY_WORDS = (
+    "expiry", "expire", "expiring", "kharab", "kharab hone", "पुराना", "एक्सपायरी", "एक्सपायरी",
+    "खराब", "कालबाह्य", "ताजेपणा", "एक्सपायर",
+)
+REORDER_WORDS = (
+    "reorder", "mangana", "mangau", "mangwana", "mangaana", "kharidna", "मंगाना", "मागव", "खरेदी",
+    "मंगवाना", "मँगवाना",
+)
+PRICE_CHANGE_WORDS = (
+    "badal", "badlo", "badla", "badal do", "change", "karo rate", "rate kar do", "kar do", "बदल",
+    "बदला", "बदलो", "बदल दो", "कर दो", "करा", "करून टाक",
+)
+SUPPLIER_PAY_WORDS = ("diya", "diye", "de diye", "paid", "pay", "दिया", "दिए", "दिले", "दिला", "पेमेंट", "payment")
+ADD_PRODUCT_WORDS = (
+    "naya maal", "naya product", "new product", "naya saman", "add product", "list me jodo",
+    "नया सामान", "नया प्रोडक्ट", "नवीन वस्तू", "यादीत जोड",
+)
+ORDER_STOP = set(ORDER_WORDS) | {
+    "ka", "ke", "ki", "ko", "ji", "hai", "hain", "batao", "सांगा", "का", "के", "की", "को", "है", "हैं",
+    "चा", "ची", "चे", "ला", "आहे", "आहेत", "aaj", "आज",
+}
+SUPPLIER_STOP = set(SUPPLIER_WORDS) | set(PAYMENT_WORDS) | {
+    "ko", "se", "ne", "ka", "ke", "ki", "rupees", "rupaye", "रुपये", "को", "ला", "दिले", "दिया",
+}
+PRICE_CHANGE_STOP = set(PRICE_CHANGE_WORDS) | set(PRICE_WORDS) | ORDER_STOP | {
+    "price", "rate", "ka", "ki", "ko", "kar", "do", "rupaye", "rupees", "per", "प्रति",
+}
+ADD_PRODUCT_STOP = set(ADD_PRODUCT_WORDS) | set(PRICE_WORDS) | {
+    "naya", "nayi", "new", "jodo", "jod", "add", "product", "samaan", "saman", "maal", "me", "mera",
+    "price", "rate", "stock", "rupaye", "rupees", "ka", "ke", "ki", "list", "की", "के", "का", "रुपये",
+    "स्टॉक", "साठा", "जोड़ो", "जोड", "नया", "वस्तू", "प्रोडक्ट", "यादीत",
+}
+
 WORD_RE = re.compile(r"[\w\u0900-\u097F]+", re.UNICODE)
 
 
+def _phrase_without(tokens: list[str], drop: set[str]) -> str:
+    kept = [
+        token
+        for token in tokens
+        if token not in drop and token not in STOP_WORDS and not token.isdigit()
+    ]
+    return " ".join(kept).strip()
+
+
+def _order_parts(text: str) -> tuple[str, str]:
+    for marker in ("ke liye", "के लिए", "साठी", "च्या साठी"):
+        if marker in text:
+            customer, rest = text.split(marker, 1)
+            return customer.strip(), rest
+    # English puts the customer last: "five kilos of rice for Sharma ji".
+    for marker in (" for ", " to "):
+        if marker in text:
+            rest, customer = text.split(marker, 1)
+            return customer.strip(), rest
+    return "", text
+
+
+def _stock_number(tokens: list[str]) -> int:
+    for index, token in enumerate(tokens):
+        if token in ("stock", "स्टॉक", "साठा") and index + 1 < len(tokens):
+            following = tokens[index + 1]
+            if following.isdigit():
+                return int(following)
+            if following in NUMBER_WORDS:
+                return NUMBER_WORDS[following]
+    return 0
+
+
 def _tokens(text: str) -> list[str]:
-    return WORD_RE.findall(text.lower())
+    return [match.group(0).lower() for match in WORD_RE.finditer(text.replace("₹", " rupaye "))]
+
+
+RUPEES_WORDS = {"rupaye", "rupees", "rupay", "rs", "rupiya", "रुपये", "रुपया", "रुपय", "रु"}
+SETUP_SPLIT = re.compile(r"[,;\n।]|\band\b|\baur\b|और", re.IGNORECASE)
+SETUP_STOP = set(STOP_WORDS) | set(UNIT_WORDS) | {
+    "bas", "ready", "shuru", "start", "chalu", "ho", "gaya", "jodo", "jod", "add", "dal",
+    "saman", "maal", "stock", "list", "me", "mera", "hai", "hain", "rakha", "rakhi", "pade", "padi",
+    "बस", "तैयार", "शुरू", "सुरु", "चालू", "जोड़ो", "जोड", "सामान", "माल", "स्टॉक", "साठा",
+    "यादीत", "में", "मेरा", "है", "हैं", "रखा", "रखी", "पड़ा", "पड़ी", "झाले", "पुरे",
+}
+SETUP_ASK_WORDS = (
+    "kya karna", "kya karu", "kya kare", "kahan se", "kya karna hai", "setup", "kaise shuru",
+    "क्या करना", "क्या करूँ", "क्या करू", "कहाँ से", "कसा सुरू", "काय करायचं", "काय करू",
+    "what should", "what next", "what do i do", "how do i start",
+)
+
+
+def _setup_price_and_qty(tokens: list[str]) -> tuple[int, int]:
+    """(price_paise, quantity) from one spoken item: 'cheeni 20 kilo 44 rupaye'."""
+    price = 0
+    price_index = -1
+    for index, token in enumerate(tokens):
+        if token in RUPEES_WORDS and index > 0:
+            for back in range(index - 1, -1, -1):
+                candidate = tokens[back]
+                if candidate.isdigit() and 0 < int(candidate) <= 100_000:
+                    price, price_index = int(candidate) * 100, back
+                    break
+                if candidate in NUMBER_WORDS:
+                    price, price_index = NUMBER_WORDS[candidate] * 100, back
+                    break
+            break
+    quantity = 0
+    for index, token in enumerate(tokens):
+        if index == price_index:
+            continue
+        value = None
+        if token.isdigit() and 0 < int(token) <= 100_000:
+            value = int(token)
+        elif token in NUMBER_WORDS:
+            value = NUMBER_WORDS[token]
+        if value is not None:
+            following = tokens[index + 1] if index + 1 < len(tokens) else ""
+            if following in UNIT_WORDS or following in {"ka", "ki", "के", "का", "की"}:
+                return price, value
+            if quantity == 0:
+                quantity = value
+    return price, quantity
+
+
+def _plan_setup(text: str, tokens: list[str], language: Language, state: dict) -> Plan | None:
+    """The offline stand-in for a model-driven setup conversation (used by tests and mock mode)."""
+    if setup_service.detect_finish(text) and int(state.get("items_count") or 0) > 0:
+        return Plan(tool="setup_finish", arguments={})
+
+    if any(word in text for word in SETUP_ASK_WORDS) and not any(token.isdigit() for token in tokens):
+        return Plan(tool="setup_status", arguments={})
+
+    items: list[dict] = []
+    missing_price: list[str] = []
+    for chunk in SETUP_SPLIT.split(text):
+        chunk_tokens = _tokens(chunk)
+        if not chunk_tokens:
+            continue
+        name = _phrase_without(chunk_tokens, SETUP_STOP)
+        if not name or not any(token.isdigit() or token in NUMBER_WORDS for token in chunk_tokens):
+            continue
+        price, quantity = _setup_price_and_qty(chunk_tokens)
+        unit = next((token for token in chunk_tokens if token in UNIT_WORDS), "")
+        if not price:
+            missing_price.append(_namecase(name))
+            continue
+        items.append({"name": _namecase(name), "quantity": quantity, "unit": unit or "pc", "price_paise": price})
+
+    if items:
+        return Plan(tool="setup_add_stock", arguments={"items": items})
+    if missing_price:
+        return Plan(reply=messages.setup_needs_price(product=missing_price[0], language=language))
+    if int(state.get("items_count") or 0) == 0:
+        return Plan(reply=messages.setup_needs_stock(language))
+    return Plan(reply=messages.setup_ask_more(language))
 
 
 def _quantity(tokens: list[str]) -> int:
@@ -100,8 +265,17 @@ def _quantity(tokens: list[str]) -> int:
 
 
 def _product_phrase(tokens: list[str]) -> str:
-    kept = [token for token in tokens if token not in STOP_WORDS and not token.isdigit()]
+    dropped = set(ORDER_WORDS) | set(ORDER_STATUS_WORDS) | {"ka", "ke", "ki", "karo", "kar", "do", "batao"}
+    kept = [token for token in tokens if token not in STOP_WORDS and token not in dropped and not token.isdigit()]
     return " ".join(kept).strip()
+
+
+def _namecase(name: str) -> str:
+    """Keep a spoken name readable: capitalise each word, leave Devanagari untouched."""
+    words = []
+    for word in name.split():
+        words.append(word[:1].upper() + word[1:] if word[:1].isascii() and word[:1].isalpha() else word)
+    return " ".join(words)
 
 
 def _amount_paise(tokens: list[str]) -> int:
@@ -148,6 +322,67 @@ class MockReasoningProvider:
             return Plan(reply=messages.empty_transcript(language))
 
         tokens = _tokens(text)
+
+        if shop_context.get("setup") and shop_context["setup"].get("status") != "ready":
+            plan = _plan_setup(text, tokens, language, shop_context["setup"])
+            if plan is not None:
+                return plan
+
+        if any(word in text for word in SUPPLIER_WORDS):
+            if any(word in text for word in SUPPLIER_PAY_WORDS) and any(token.isdigit() for token in tokens):
+                supplier = _phrase_without(tokens, SUPPLIER_STOP)
+                return Plan(
+                    tool="pay_supplier",
+                    arguments={"supplier_name": supplier or "supplier", "amount_paise": _amount_paise(tokens)},
+                )
+            return Plan(tool="supplier_dues", arguments={})
+
+        if any(word in text for word in EXPIRY_WORDS):
+            return Plan(tool="expiry_check", arguments={})
+
+        if any(word in text for word in REORDER_WORDS):
+            return Plan(tool="reorder_suggest", arguments={})
+
+        if any(word in text for word in PRICE_CHANGE_WORDS) and _amount_paise(tokens):
+            phrase = _phrase_without(tokens, PRICE_CHANGE_STOP)
+            if phrase:
+                return Plan(
+                    tool="change_price",
+                    arguments={"product_name": phrase, "price_paise": _amount_paise(tokens)},
+                )
+
+        if any(word in text for word in ADD_PRODUCT_WORDS) and _amount_paise(tokens):
+            name = _phrase_without(tokens, ADD_PRODUCT_STOP)
+            if name:
+                return Plan(
+                    tool="add_product",
+                    arguments={
+                        "product_name": name,
+                        "price_paise": _amount_paise(tokens),
+                        "stock_qty": _stock_number(tokens),
+                    },
+                )
+
+        if any(word in text for word in ORDER_WORDS):
+            if any(word in text for word in DELIVERY_WORDS):
+                customer = _phrase_without(tokens, ORDER_STOP | set(DELIVERY_WORDS))
+                if not customer:
+                    return Plan(reply=messages.order_needs_customer(language))
+                return Plan(tool="deliver_order", arguments={"customer_name": _namecase(customer)})
+            if any(word in text for word in ORDER_STATUS_WORDS):
+                return Plan(tool="list_orders", arguments={})
+            customer, rest = _order_parts(text)
+            product = _product_phrase(_tokens(rest))
+            if not customer or not product:
+                return Plan(reply=messages.order_needs_customer(language))
+            return Plan(
+                tool="place_order",
+                arguments={
+                    "customer_name": _namecase(customer),
+                    "product_name": product,
+                    "quantity": _quantity(_tokens(rest)) or 1,
+                },
+            )
 
         if any(word in text for word in SALE_WORDS):
             phrase = _product_phrase(tokens)
@@ -236,3 +471,27 @@ class MockInferenceProvider(InferenceProvider):
         if not draft.lines:
             raise ProviderError("That invoice JSON has no line items.")
         return draft
+
+    def read_scene(
+        self,
+        *,
+        image: bytes,
+        mime_type: str,
+        question: str,
+        hints: list[str],
+        language: Language,
+    ) -> SceneRead:
+        """No vision model offline, so a camera frame is described only from the detector labels.
+
+        MediaPipe runs on the phone, so in mock mode the on-device labels are all the "seeing" there
+        is; saying so out loud beats pretending a model looked at the photo.
+        """
+        if not hints:
+            raise ProviderError(
+                "Mock mode cannot see the camera. Set INFERENCE_PROVIDER=gemini_vision to read photos."
+            )
+        return SceneRead(
+            kind="other",
+            summary=f"The phone detector is pointing at: {', '.join(hints[:4])}.",
+            items=list(hints[:8]),
+        )

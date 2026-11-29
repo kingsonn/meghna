@@ -1,0 +1,147 @@
+/**
+ * Hands-free recording: one microphone stream kept open, and a capture that stops itself when the
+ * speaker has finished. The shopkeeper never touches the screen, so the app has to decide when a
+ * sentence ended — a rolling RMS check does that in about a second of silence.
+ */
+
+export type Clip = { blob: Blob; ms: number };
+
+type Options = {
+  /** Give up if nothing was said at all. */
+  startMs?: number;
+  /** How long a silence ends the sentence. */
+  silenceMs?: number;
+  /** Hard ceiling so a noisy shop cannot record forever. */
+  maxMs?: number;
+};
+
+const DEFAULTS: Required<Options> = { startMs: 6000, silenceMs: 1000, maxMs: 15000 };
+
+export class Microphone {
+  private stream: MediaStream | null = null;
+  private context: AudioContext | null = null;
+  private active: { recorder: MediaRecorder; stop: () => void } | null = null;
+  private denied = false;
+
+  get refused(): boolean {
+    return this.denied;
+  }
+
+  /** Opens the microphone once and keeps it, so a wake word is answered without a device delay. */
+  async open(): Promise<MediaStream | null> {
+    if (this.stream?.active) return this.stream;
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.denied = true;
+      return null;
+    }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      this.denied = false;
+      return this.stream;
+    } catch {
+      this.denied = true;
+      return null;
+    }
+  }
+
+  /** Records until the speaker pauses. Resolves null when nothing audible was said. */
+  async capture(options: Options = {}): Promise<Clip | null> {
+    const { startMs, silenceMs, maxMs } = { ...DEFAULTS, ...options };
+    const stream = await this.open();
+    if (!stream) return null;
+
+    const Ctor = typeof window !== 'undefined' ? window.AudioContext : undefined;
+    if (!this.context || this.context.state === 'closed') this.context = Ctor ? new Ctor() : null;
+    const context = this.context;
+    if (!context) return null;
+    if (context.state === 'suspended') await context.resume();
+
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 1024;
+    const source = context.createMediaStreamSource(stream);
+    source.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+
+    const chunks: Blob[] = [];
+    const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+
+    return new Promise<Clip | null>((resolve) => {
+      const startedAt = performance.now();
+      let floor = 0.008;
+      let spoken = false;
+      let quietSince = 0;
+      let done = false;
+      let ticker = 0;
+      let firstSample = true;
+
+      const finish = (giveUp: boolean) => {
+        if (done) return;
+        done = true;
+        window.clearInterval(ticker);
+        this.active = null;
+        source.disconnect();
+        const settle = () => {
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          resolve(giveUp || !spoken || blob.size < 1200 ? null : { blob, ms: Math.round(performance.now() - startedAt) });
+        };
+        recorder.onstop = settle;
+        if (recorder.state === 'inactive') settle();
+        else recorder.stop();
+      };
+
+      this.active = {
+        recorder,
+        stop: () => finish(false),
+      };
+
+      recorder.start(250);
+      ticker = window.setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        let sum = 0;
+        for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
+        const rms = Math.sqrt(sum / samples.length);
+        const now = performance.now();
+
+        if (firstSample) {
+          floor = Math.max(rms, 0.004);
+          firstSample = false;
+          return;
+        }
+        // Background noise moves slowly; speech is well above it. Keep the floor from spiking.
+        floor = rms < floor ? floor * 0.85 + rms * 0.15 : floor;
+        const loud = rms > Math.max(0.014, floor * 3);
+
+        if (loud) {
+          spoken = true;
+          quietSince = 0;
+        } else if (spoken) {
+          if (!quietSince) quietSince = now;
+          else if (now - quietSince > silenceMs) finish(false);
+        }
+
+        if (!spoken && now - startedAt > startMs) finish(true);
+        if (now - startedAt > maxMs) finish(!spoken);
+      }, 70);
+    });
+  }
+
+  /** Ends the current capture early — used when the button is tapped to finish. */
+  finishNow(): boolean {
+    if (!this.active) return false;
+    this.active.stop();
+    return true;
+  }
+
+  close() {
+    this.finishNow();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+    void this.context?.close().catch(() => undefined);
+    this.context = null;
+  }
+}
