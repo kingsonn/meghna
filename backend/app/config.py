@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     max_turn_history: int = 12
     # Redis is the agent's working memory (setup scratchpad, last exchange). Empty url = in-process.
     redis_url: str = "redis://localhost:6379/0"
+    memory_backend: str = "supabase"
     memory_ttl_minutes: int = 180
     setup_batch_max: int = 20
     log_level: str = "INFO"

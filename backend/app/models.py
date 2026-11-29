@@ -1,5 +1,6 @@
 """SQLAlchemy models mirroring supabase/migrations/0001_init.sql."""
 
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
@@ -8,6 +9,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    FetchedValue,
     ForeignKey,
     Integer,
     String,
@@ -15,7 +17,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -49,6 +51,7 @@ class Product(Base):
     stock_qty: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     expires_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    reorder_level: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     shop: Mapped[Shop] = relationship(back_populates="products")
@@ -67,22 +70,91 @@ class Customer(Base):
 
 
 class Sale(Base):
-    __tablename__ = "sales"
-    __table_args__ = (CheckConstraint("quantity > 0"), CheckConstraint("total_paise > 0"))
+    """Read-only, one row per cart line: the sale_lines view over sales + sale_items.
+
+    Writes go through SaleHeader / SaleItem, so a row here can never contradict the cart.
+    """
+
+    __tablename__ = "sale_lines"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
-    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
-    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=True)
+    sale_id: Mapped[int] = mapped_column(BigInteger)
+    shop_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
-    unit_price_paise: Mapped[int] = mapped_column(Integer, nullable=False)
-    total_paise: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     payment_mode: Mapped[str] = mapped_column(String, nullable=False, default="cash")
     transcript: Mapped[str] = mapped_column(String, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    product: Mapped[Product] = relationship()
-    customer: Mapped[Customer | None] = relationship()
+    product: Mapped[Product] = relationship(
+        primaryjoin="foreign(Sale.product_id) == Product.id", viewonly=True
+    )
+    customer: Mapped["Customer | None"] = relationship(
+        primaryjoin="foreign(Sale.customer_id) == Customer.id", viewonly=True
+    )
+
+
+class SaleHeader(Base):
+    """The customer's cart. One row per basket; the lines live in SaleItem."""
+
+    __tablename__ = "sales"
+    __table_args__ = (CheckConstraint("status in ('open', 'confirmed', 'void')"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    customer_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("customers.id"), nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="open")
+    payment_mode: Mapped[str] = mapped_column(String, nullable=False, default="cash")
+    total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    transcript: Mapped[str] = mapped_column(String, nullable=False, default="")
+    note: Mapped[str] = mapped_column(String, nullable=False, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    items: Mapped[list["SaleItem"]] = relationship(back_populates="sale", cascade="all, delete-orphan")
+
+
+class SaleItem(Base):
+    """One cart line. unit_price_paise is locked when the row is written."""
+
+    __tablename__ = "sale_items"
+    __table_args__ = (
+        UniqueConstraint("sale_id", "product_id"),
+        CheckConstraint("quantity > 0"),
+        CheckConstraint("unit_price_paise > 0"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    sale_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_price_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    line_total_paise: Mapped[int] = mapped_column(BigInteger, server_default=FetchedValue(), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    sale: Mapped[SaleHeader] = relationship(back_populates="items")
+
+
+class Inventory(Base):
+    """Stock on hand. The only writable stock column; products.stock_qty mirrors it by trigger."""
+
+    __tablename__ = "inventory"
+    __table_args__ = (CheckConstraint("qty_on_hand >= 0"),)
+
+    product_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    qty_on_hand: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 
 
 class StockMovement(Base):
@@ -152,7 +224,12 @@ class PurchaseItem(Base):
 
 
 class VoiceSession(Base):
-    """Durable conversation state: language, pending confirmation and recent turns."""
+    """Durable conversation state: language, pending confirmation and recent turns.
+
+    `mode` and `cart` belong to the engine (app/engine), not to the model: the mode decides which
+    tools a turn may call, and the cart is the sale being built, so both survive a process restart
+    in the same row as the conversation.
+    """
 
     __tablename__ = "voice_sessions"
 
@@ -161,8 +238,91 @@ class VoiceSession(Base):
     language: Mapped[str] = mapped_column(String, nullable=False, default="hi")
     pending: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     history: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    mode: Mapped[str] = mapped_column(String, nullable=False, default="IDLE")
+    cart: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    proposal_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentMemory(Base):
+    """The agent's scratchpad, keyed like the Redis store it replaced (0009)."""
+
+    __tablename__ = "agent_memory"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    shop_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=True)
+    value: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Proposal(Base):
+    """One read-back waiting for a "yes": from the live turn, or from a back-office workflow."""
+
+    __tablename__ = "proposals"
+
+    id: Mapped[str] = mapped_column(UUID(as_uuid=False), primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool: Mapped[str] = mapped_column(String, nullable=False)
+    arguments: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    reply: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    fingerprint: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
+    source: Mapped[str] = mapped_column(String, nullable=False, default="live")
+    action: Mapped[str] = mapped_column(String, nullable=False, default="")
+    workflow_thread_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class IdempotencyKey(Base):
+    """The write-once guard (0007): one confirmed action per (shop, key)."""
+
+    __tablename__ = "idempotency_keys"
+
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    response: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WorkflowRun(Base):
+    """Durable checkpoint of one back-office run: step, state, and the event that started it."""
+
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True, default=lambda: str(uuid.uuid4()))
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    workflow: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="running")
+    step: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    state: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Event(Base):
+    """Append-only outbox: every confirmed write leaves one, and the back office consumes them."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    event_type: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Supplier(Base):
@@ -243,6 +403,11 @@ class AuditLog(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default="saved")
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    actor: Mapped[str] = mapped_column(Text, nullable=False, default="owner", server_default="owner")
+    action: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    before_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    after_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -277,4 +442,121 @@ class ModelUsage(Base):
     ok: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     error_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     shop_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierProduct(Base):
+    """The supplier's price for one product: what an order line costs before it is negotiated."""
+
+    __tablename__ = "supplier_products"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    usual_price_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PurchaseOrder(Base):
+    """Us -> supplier. Status is the whole lifecycle, and only the engine advances it."""
+
+    __tablename__ = "purchase_orders"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id", ondelete="RESTRICT"), nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="draft")
+    total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PurchaseOrderItem(Base):
+    __tablename__ = "po_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    purchase_order_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False)
+    ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Delivery(Base):
+    __tablename__ = "deliveries"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    purchase_order_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    delivered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DeliveryItem(Base):
+    __tablename__ = "delivery_items"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    delivery_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("deliveries.id", ondelete="CASCADE"), nullable=False)
+    po_item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("po_items.id", ondelete="RESTRICT"), nullable=False)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False)
+    ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    received_qty: Mapped[int] = mapped_column(Integer, nullable=False)
+    unit_cost_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KhataEntry(Base):
+    """One line of the customer's khata. The balance is the sum of these rows, never a column."""
+
+    __tablename__ = "khata_entries"
+    __table_args__ = (CheckConstraint("entry_type in ('charge', 'payment', 'adjustment')"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("customers.id", ondelete="CASCADE"), nullable=False
+    )
+    entry_type: Mapped[str] = mapped_column(String, nullable=False)
+    amount_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    sale_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("sales.id", ondelete="SET NULL"), nullable=True
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LedgerEntry(Base):
+    """Append-only double entry: every money move is a debit row and a credit row in one group."""
+
+    __tablename__ = "ledger_entries"
+    __table_args__ = (CheckConstraint("debit_paise = 0 or credit_paise = 0"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    entry_group: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    account: Mapped[str] = mapped_column(Text, nullable=False)
+    debit_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    credit_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    memo: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    ref_type: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ref_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -436,16 +436,17 @@ def _lookup_price(ctx: ToolContext, args: LookupPriceArgs) -> ToolResult:
 
 def _preflight_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> str:
     customer = customers.require_customer(ctx.db, ctx.shop.id, args.customer_name)
-    if args.amount_paise > customer.credit_paise:
+    owed = customers.outstanding_paise(ctx.db, customer)
+    if args.amount_paise > owed:
         raise CreditOverpaid(
-            f"{customer.name} owes {customer.credit_paise} paise; a payment of {args.amount_paise} is too much",
+            f"{customer.name} owes {owed} paise; a payment of {args.amount_paise} is too much",
             customer=customer.name,
-            outstanding_paise=customer.credit_paise,
+            outstanding_paise=owed,
         )
     return messages.read_back_credit_payment(
         customer=customer.name,
         amount_paise=args.amount_paise,
-        remaining_paise=customer.credit_paise - args.amount_paise,
+        remaining_paise=owed - args.amount_paise,
         language=ctx.language,
     )
 
@@ -478,14 +479,15 @@ def _record_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> ToolRes
 def _customer_outstanding(ctx: ToolContext, args: CustomerOutstandingArgs) -> ToolResult:
     if args.customer_name:
         customer = customers.require_customer(ctx.db, ctx.shop.id, args.customer_name)
+        owed = customers.outstanding_paise(ctx.db, customer)
         return ToolResult(
             reply=messages.outstanding_reply(
-                customer=customer.name, amount_paise=customer.credit_paise, language=ctx.language
+                customer=customer.name, amount_paise=owed, language=ctx.language
             ),
             data={
                 "outstanding": {
                     "customer_name": customer.name,
-                    "amount_paise": customer.credit_paise,
+                    "amount_paise": owed,
                 }
             },
         )

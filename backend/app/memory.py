@@ -1,23 +1,36 @@
-"""Redis working memory: the agent's scratchpad for a conversation, keyed by shop.
+"""Working memory: the agent's scratchpad for a conversation, keyed like Redis was.
 
-Durable truth stays in Postgres (products, `shop_setup`). Redis holds what the agent is *in the
-middle of*: the stock lines it has read back, what it already asked, and the last exchange, so a
-restart or a second worker does not make it start over. When Redis is unreachable the store falls
-back to an in-process dict and keeps working; it retries the connection after a short backoff.
+Durable truth lives in Postgres (products, `shop_setup`, proposals). Working memory holds what the
+agent is *in the middle of*: the stock lines it has read back, what it already asked, and the last
+exchange, so a restart or a second worker does not make it start over.
+
+Two backends, same interface:
+  * `supabase` (default) - the `agent_memory` table (0009). One database to back up, one place to
+    look when a turn resumes on another worker, and the RLS that protects every other table also
+    covers the scratchpad.
+  * `redis` - for a single-box deploy that wants the extra few milliseconds (MEMORY_BACKEND=redis).
+
+If the chosen backend is unreachable the store falls back to an in-process dict and keeps working;
+Redis retries the connection after a short backoff, Postgres after a fixed backoff too.
 """
 
 import json
 import logging
+import re
 import time
 from typing import Any
 
 import redis
+from sqlalchemy import delete, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.config import get_settings
+from app.models import AgentMemory
 
 logger = logging.getLogger(__name__)
 
 RETRY_AFTER_SECONDS = 30.0
+SHOP_IN_KEY = re.compile(r":(\d+)$")
 
 
 class WorkingMemory:
@@ -106,17 +119,120 @@ class WorkingMemory:
         return {"backend": "redis" if client is not None else "local", "ttl_seconds": self._ttl}
 
 
-_memory: WorkingMemory | None = None
+_memory: Any = None
 
 
-def working_memory() -> WorkingMemory:
+class PostgresMemory:
+    """The scratchpad as a table: key -> jsonb, with a TTL column instead of EXPIRE.
+
+    One short transaction per operation; a failure degrades to the in-process dict exactly like the
+    Redis backend does, so a database hiccup never stops a conversation from continuing.
+    """
+
+    def __init__(self, ttl_seconds: int | None = None) -> None:
+        settings = get_settings()
+        self._ttl = ttl_seconds if ttl_seconds is not None else settings.memory_ttl_minutes * 60
+        self._local: dict[str, tuple[float, str]] = {}
+        self._next_attempt = 0.0
+        self._down = False
+
+    def _session(self):
+        from app.db import SessionLocal
+
+        return SessionLocal()
+
+    def _available(self) -> bool:
+        if self._down and time.monotonic() < self._next_attempt:
+            return False
+        return True
+
+    def _degrade(self, action: str, key: str, exc: Exception) -> None:
+        logger.warning("agent_memory %s failed for %s, using in-process memory: %s", action, key, exc)
+        self._down = True
+        self._next_attempt = time.monotonic() + RETRY_AFTER_SECONDS
+
+    @property
+    def backend(self) -> str:
+        return "local" if self._down else "supabase"
+
+    def get(self, key: str) -> dict[str, Any] | None:
+        if self._available():
+            try:
+                with self._session() as db:
+                    row = db.execute(
+                        text("select value from agent_memory where key = :key and expires_at > now()"),
+                        {"key": key},
+                    ).first()
+                if row is not None:
+                    return row[0]
+                self._down = False
+                return None
+            except Exception as exc:  # noqa: BLE001
+                self._degrade("read", key, exc)
+        entry = self._local.get(key)
+        if entry is None:
+            return None
+        expires_at, raw = entry
+        if expires_at < time.time():
+            self._local.pop(key, None)
+            return None
+        return json.loads(raw)
+
+    def set(self, key: str, value: dict[str, Any]) -> None:
+        raw = json.dumps(value, ensure_ascii=False, default=str)
+        if self._available():
+            try:
+                shop = SHOP_IN_KEY.search(key)
+                with self._session() as db:
+                    statement = pg_insert(AgentMemory).values(
+                        key=key,
+                        shop_id=int(shop.group(1)) if shop else None,
+                        value=value,
+                        expires_at=text(f"now() + interval '{int(self._ttl)} seconds'"),
+                    )
+                    statement = statement.on_conflict_do_update(
+                        index_elements=[AgentMemory.key],
+                        set_={
+                            "value": statement.excluded.value,
+                            "expires_at": statement.excluded.expires_at,
+                            "updated_at": text("now()"),
+                        },
+                    )
+                    db.execute(statement)
+                    db.commit()
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._degrade("write", key, exc)
+        self._local[key] = (time.time() + self._ttl, raw)
+
+    def delete(self, key: str) -> None:
+        if self._available():
+            try:
+                with self._session() as db:
+                    db.execute(delete(AgentMemory).where(AgentMemory.key == key))
+                    db.commit()
+                return
+            except Exception as exc:  # noqa: BLE001
+                self._degrade("delete", key, exc)
+        self._local.pop(key, None)
+
+    def health(self) -> dict[str, Any]:
+        return {"backend": self.backend, "ttl_seconds": self._ttl}
+
+
+def working_memory() -> Any:
+    """The scratchpad the app uses: Supabase by default, Redis when MEMORY_BACKEND=redis."""
     global _memory
     if _memory is None:
-        _memory = WorkingMemory()
+        settings = get_settings()
+        if (settings.memory_backend or "supabase").lower() == "redis":
+            _memory = WorkingMemory()
+        else:
+            _memory = PostgresMemory()
     return _memory
 
 
-def reset_memory(client: WorkingMemory | None = None) -> None:
+def reset_memory(client: Any | None = None) -> None:
     """Tests replace the singleton so each test starts with an empty scratchpad."""
     global _memory
     _memory = client

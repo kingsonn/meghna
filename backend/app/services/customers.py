@@ -2,10 +2,11 @@
 
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.models import CreditPayment, Customer
+from app.models import CreditPayment, Customer, KhataEntry
+from app.services import ledger
 from app.services.errors import CreditOverpaid, CustomerNotFound, InvalidQuantity
 
 logger = logging.getLogger(__name__)
@@ -47,24 +48,53 @@ def require_customer(db: Session, shop_id: int, name: str) -> Customer:
     raise CustomerNotFound(cleaned)
 
 
+def _balance_expr():
+    return func.coalesce(
+        func.sum(
+            case(
+                (KhataEntry.entry_type == "payment", -KhataEntry.amount_paise),
+                else_=KhataEntry.amount_paise,
+            )
+        ),
+        0,
+    )
+
+
 def outstanding_paise(db: Session, customer: Customer) -> int:
-    return int(customer.credit_paise or 0)
+    """The khata sum, never the mirror column: `customer_balances` in SQL says the same thing."""
+    total = db.scalar(
+        select(_balance_expr()).where(KhataEntry.customer_id == customer.id)
+    )
+    return int(total or 0)
 
 
 def debtors(db: Session, shop_id: int, limit: int = 5) -> list[Customer]:
     """Customers who still owe money, largest balance first."""
-    return list(
-        db.scalars(
-            select(Customer)
-            .where(Customer.shop_id == shop_id, Customer.credit_paise > 0)
-            .order_by(Customer.credit_paise.desc(), Customer.name)
-            .limit(limit)
-        ).all()
+    balances = (
+        select(KhataEntry.customer_id, _balance_expr().label("balance"))
+        .group_by(KhataEntry.customer_id)
+        .subquery()
     )
+    rows = db.execute(
+        select(Customer, balances.c.balance)
+        .join(balances, balances.c.customer_id == Customer.id)
+        .where(Customer.shop_id == shop_id, balances.c.balance > 0)
+        .order_by(balances.c.balance.desc(), Customer.name)
+        .limit(limit)
+    ).all()
+    for customer, balance in rows:
+        customer.credit_paise = int(balance)
+    return [customer for customer, _ in rows]
 
 
 def total_credit_paise(db: Session, shop_id: int) -> int:
-    return int(db.scalar(select(func.coalesce(func.sum(Customer.credit_paise), 0)).where(Customer.shop_id == shop_id)) or 0)
+    total = db.scalar(
+        select(_balance_expr())
+        .select_from(KhataEntry)
+        .join(Customer, Customer.id == KhataEntry.customer_id)
+        .where(Customer.shop_id == shop_id)
+    )
+    return int(total or 0)
 
 
 def record_payment(
@@ -78,13 +108,26 @@ def record_payment(
     """Apply a payment against outstanding credit. Never lets the balance go below zero."""
     if amount_paise <= 0:
         raise InvalidQuantity("Payment amount must be greater than zero")
-    if amount_paise > customer.credit_paise:
+    owed = outstanding_paise(db, customer)
+    if amount_paise > owed:
         raise CreditOverpaid(
-            f"{customer.name} owes {customer.credit_paise} paise; a payment of {amount_paise} is too much",
+            f"{customer.name} owes {owed} paise; a payment of {amount_paise} is too much",
             customer=customer.name,
-            outstanding_paise=customer.credit_paise,
+            outstanding_paise=owed,
         )
-    customer.credit_paise -= amount_paise
+    ledger.pay_khata(
+        db, shop_id=shop_id, customer=customer, amount_paise=amount_paise,
+        note="khata payment", transcript=transcript,
+    )
+    ledger.post(
+        db,
+        shop_id=shop_id,
+        debit_account="cash",
+        credit_account="customer_khata",
+        amount_paise=amount_paise,
+        memo="khata payment",
+        ref_type="credit_payment",
+    )
     payment = CreditPayment(
         shop_id=shop_id,
         customer_id=customer.id,

@@ -223,3 +223,34 @@ class RoutingResponse(BaseModel):
     credits_today: int
     credit_budget: int
     saved_ms_vs_baseline: int
+
+
+class InboxItem(BaseModel):
+    """One recommendation the back office is waiting on."""
+
+    id: str
+    action: str
+    prompt: str
+    arguments: dict
+    workflow_thread_id: str | None = None
+    created_at: str
+    expires_at: str
+
+
+class InboxAnswer(BaseModel):
+    approve: bool
+    note: str = ""
+
+
+class InboxResult(BaseModel):
+    status: str
+    proposal_id: str
+    result: dict | None = None
+    replayed: bool = False
+
+
+class WorkerTick(BaseModel):
+    seen: int
+    done: int
+    failed: int
+    ignored: int

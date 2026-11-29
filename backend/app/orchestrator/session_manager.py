@@ -31,6 +31,7 @@ class PendingIntent(BaseModel):
     arguments: dict
     proposal: str
     transcript: str
+    proposal_id: str | None = None
 
 
 @dataclass
@@ -40,6 +41,9 @@ class SessionState:
     language: Language
     history: list[HistoryTurn] = field(default_factory=list)
     pending: PendingIntent | None = None
+    mode: str = "IDLE"
+    proposal_id: str | None = None
+    cart: list = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -88,6 +92,9 @@ class SessionStore:
             language=cast(Language, row.language),
             history=[HistoryTurn(**entry) for entry in (row.history or [])],
             pending=PendingIntent(**row.pending) if row.pending else None,
+            mode=row.mode or "IDLE",
+            proposal_id=row.proposal_id,
+            cart=list(row.cart or []),
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
         )
@@ -103,6 +110,9 @@ class SessionStore:
             return
         row.language = state.language
         row.pending = state.pending.model_dump() if state.pending else None
+        row.mode = state.mode
+        row.proposal_id = state.proposal_id
+        row.cart = state.cart
         row.history = [turn.model_dump() for turn in state.history]
         row.updated_at = datetime.now(timezone.utc)
         db.commit()

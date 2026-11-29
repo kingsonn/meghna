@@ -2,10 +2,10 @@
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Customer, Product, Purchase, Sale
+from app.models import Customer, KhataEntry, Product, Purchase, Sale
 from app.schemas import (
     DashboardLowStock,
     DashboardResponse,
@@ -78,7 +78,26 @@ def low_stock_count(db: Session, shop_id: int, threshold: int = 5) -> int:
 
 
 def customer_credit_total(db: Session, shop_id: int) -> int:
-    return int(db.scalar(select(func.coalesce(func.sum(Customer.credit_paise), 0)).where(Customer.shop_id == shop_id)) or 0)
+    """The khata sum, not the mirror column: the same number `customer_balances` gives."""
+    return int(
+        db.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        case(
+                            (KhataEntry.entry_type == "payment", -KhataEntry.amount_paise),
+                            else_=KhataEntry.amount_paise,
+                        )
+                    ),
+                    0,
+                )
+            )
+            .select_from(KhataEntry)
+            .join(Customer, Customer.id == KhataEntry.customer_id)
+            .where(Customer.shop_id == shop_id)
+        )
+        or 0
+    )
 
 
 def dashboard(db: Session, shop_id: int, *, days: int = 1) -> DashboardResponse:

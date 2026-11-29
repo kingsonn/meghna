@@ -675,3 +675,30 @@ def setup_needs_price(*, product: str, language: Language) -> str:
     if language == "mr":
         return f"{product} चा भाव काय आहे? किलो किंवा पॅकेटचा दर सांगा."
     return f"What is the price of {product}? Tell me the rate per kilo or packet."
+
+
+def mode_blocked(mode_label: str, language: Language) -> str:
+    """Said when the model reaches for work the current mode does not own."""
+    if language == "hi":
+        return f"अभी हम {mode_label} में हैं। पहले यह पूरा कर लें, फिर वह करेंगे।"
+    if language == "mr":
+        return f"आत्ता आपण {mode_label} मध्ये आहोत. आधी हे पूर्ण करू, मग ते करू."
+    return f"We are in the middle of {mode_label}. Let's finish that first."
+
+
+def proposal_expired(language: Language) -> str:
+    """A read-back nobody answered went stale; it must never fire late."""
+    if language == "hi":
+        return "वह बात पुरानी हो गई। दोबारा बोलिए, मैं फिर से लिख लेती हूँ।"
+    if language == "mr":
+        return "ती गोष्ट जुनी झाली. पुन्हा सांगा, मी पुन्हा लिहून घेते."
+    return "That was a while ago, so I let it go. Say it again and I will write it fresh."
+
+
+def already_applied(language: Language) -> str:
+    """The same confirmation arrived twice; the work is already on the books."""
+    if language == "hi":
+        return "यह पहले ही लिखा जा चुका है। दोबारा नहीं लिखूँगी।"
+    if language == "mr":
+        return "हे आधीच नोंदवले आहे. पुन्हा लिहीणार नाही."
+    return "That is already recorded. I will not write it twice."

@@ -8,19 +8,25 @@ import argparse
 import logging
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal, apply_schema
 from app.models import (
     Customer,
+    Inventory,
+    KhataEntry,
     Order,
     OrderItem,
     Product,
+    PurchaseOrder,
+    PurchaseOrderItem,
+    Product,
     Purchase,
     PurchaseItem,
-    Sale,
+    SaleHeader,
+    SaleItem,
     Shop,
     ShopSetup,
     StockMovement,
@@ -92,24 +98,45 @@ def load_demo_data(db: Session, slug: str) -> Shop:
         db.add(customer)
         customers[row["name"]] = customer
     db.flush()
+    for row in CUSTOMERS:
+        if row["credit_paise"]:
+            db.add(
+                KhataEntry(
+                    shop_id=shop.id,
+                    customer_id=customers[row["name"]].id,
+                    entry_type="charge",
+                    amount_paise=row["credit_paise"],
+                    note="opening balance",
+                )
+            )
 
     now = datetime.now(timezone.utc)
     for name, quantity, mode, customer_name, days_ago in HISTORY:
         product = product_by_name[name]
+        when = now - timedelta(days=days_ago)
+        header = SaleHeader(
+            shop_id=shop.id,
+            customer_id=customers[customer_name].id if customer_name else None,
+            status="confirmed",
+            payment_mode=mode,
+            total_paise=compute_total_paise(product.price_paise, quantity),
+            transcript="demo data",
+            created_at=when,
+            confirmed_at=when,
+        )
+        db.add(header)
+        db.flush()
         db.add(
-            Sale(
+            SaleItem(
                 shop_id=shop.id,
+                sale_id=header.id,
                 product_id=product.id,
-                customer_id=customers[customer_name].id if customer_name else None,
                 quantity=quantity,
                 unit_price_paise=product.price_paise,
-                total_paise=compute_total_paise(product.price_paise, quantity),
-                payment_mode=mode,
-                transcript="demo data",
-                created_at=now - timedelta(days=days_ago),
+                created_at=when,
             )
         )
-        product.stock_qty -= quantity
+        db.get(Inventory, product.id).qty_on_hand -= quantity
         db.add(
             StockMovement(
                 shop_id=shop.id,
@@ -117,7 +144,7 @@ def load_demo_data(db: Session, slug: str) -> Shop:
                 delta=-quantity,
                 reason="sale",
                 note="demo data",
-                created_at=now - timedelta(days=days_ago),
+                created_at=when,
             )
         )
 
@@ -144,7 +171,7 @@ def load_demo_data(db: Session, slug: str) -> Shop:
             line_total_paise=line_total_paise(tea_qty, tea_cost),
         )
     )
-    tea.stock_qty += tea_qty
+    db.get(Inventory, tea.id).qty_on_hand += tea_qty
     db.add(
         StockMovement(
             shop_id=shop.id,
@@ -249,7 +276,19 @@ def reset_demo_data(db: Session, slug: str) -> None:
     if shop is None:
         return
     db.execute(delete(Order).where(Order.shop_id == shop.id))
-    db.execute(delete(Sale).where(Sale.shop_id == shop.id))
+    db.execute(delete(SaleItem).where(SaleItem.shop_id == shop.id))
+    db.execute(delete(SaleHeader).where(SaleHeader.shop_id == shop.id))
+    # Purchase history hangs off products and purchase orders with RESTRICT, so it goes first:
+    # deliveries, then the order lines, then the orders themselves.
+    if db.execute(text("select to_regclass('public.delivery_items') is not null")).scalar():
+        db.execute(text("delete from delivery_items where shop_id = :shop_id"), {"shop_id": shop.id})
+        db.execute(text("delete from deliveries where shop_id = :shop_id"), {"shop_id": shop.id})
+    db.execute(delete(PurchaseOrderItem).where(PurchaseOrderItem.shop_id == shop.id))
+    db.execute(delete(PurchaseOrder).where(PurchaseOrder.shop_id == shop.id))
+    # Rows written before 0005 moved the per-line table aside; clear them too, or the products they
+    # reference cannot be deleted.
+    if db.execute(text("select to_regclass('public.sales_legacy') is not null")).scalar():
+        db.execute(text("delete from sales_legacy where shop_id = :shop_id"), {"shop_id": shop.id})
     db.execute(delete(Product).where(Product.shop_id == shop.id))
     db.execute(delete(Customer).where(Customer.shop_id == shop.id))
     db.execute(delete(Shop).where(Shop.id == shop.id))

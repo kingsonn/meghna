@@ -184,7 +184,7 @@ def test_every_turn_reports_what_the_agent_did_for_the_thinking_panel(client, se
     assert trace["tool"] == "record_sale"
     assert trace["status"] == "needs_confirmation"
     assert trace["speech"] in ("sarvam", "groq_whisper", "mock")
-    assert trace["memory"] in ("redis", "process")
+    assert trace["memory"] in ("supabase", "redis", "process")
     assert isinstance(trace["history"], int)
     assert trace["model"]
     assert trace["provider"]

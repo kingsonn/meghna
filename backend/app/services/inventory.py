@@ -5,7 +5,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Product, StockMovement
+from app.models import Inventory, Product, StockMovement
 from app.schemas import ProductOut
 from app.services.errors import InsufficientStock, InvalidQuantity, ProductNotFound
 
@@ -116,6 +116,15 @@ def stock_of(product: Product) -> int:
     return product.stock_qty
 
 
+def _inventory_row(db: Session, product: Product) -> Inventory:
+    row = db.get(Inventory, product.id)
+    if row is None:
+        row = Inventory(product_id=product.id, shop_id=product.shop_id, qty_on_hand=0)
+        db.add(row)
+        db.flush()
+    return row
+
+
 def record_stock(
     db: Session,
     product: Product,
@@ -129,12 +138,13 @@ def record_stock(
         raise InvalidQuantity(f"Unknown stock reason '{reason}'")
     if delta == 0:
         raise InvalidQuantity("Stock change must not be zero")
-    new_level = product.stock_qty + delta
+    row = _inventory_row(db, product)
+    new_level = row.qty_on_hand + delta
     if new_level < 0:
         raise InsufficientStock(
-            f"{product.name} has {product.stock_qty} {product.unit} in stock; cannot remove {abs(delta)}"
+            f"{product.name} has {row.qty_on_hand} {product.unit} in stock; cannot remove {abs(delta)}"
         )
-    product.stock_qty = new_level
+    row.qty_on_hand = new_level
     movement = StockMovement(
         shop_id=product.shop_id,
         product_id=product.id,
@@ -144,6 +154,7 @@ def record_stock(
     )
     db.add(movement)
     db.flush()
+    db.expire(product, ["stock_qty"])
     return movement
 
 
@@ -151,7 +162,7 @@ def set_stock(db: Session, product: Product, *, quantity: int, note: str = "") -
     """Set an absolute stock level (a physical count). Returns None when the level is unchanged."""
     if quantity < 0:
         raise InvalidQuantity("Stock cannot be negative")
-    delta = quantity - product.stock_qty
+    delta = quantity - _inventory_row(db, product).qty_on_hand
     if delta == 0:
         return None
     return record_stock(db, product, delta=delta, reason="adjustment", note=note)

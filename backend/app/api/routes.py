@@ -9,6 +9,8 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import messages
+from app.backoffice import inbox as backoffice
+from app.backoffice import worker
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.models import Shop
@@ -19,6 +21,9 @@ from app.providers.registry import Providers
 from app.schemas import (
     AuditEntryOut,
     DashboardResponse,
+    InboxAnswer,
+    InboxItem,
+    InboxResult,
     LedgerResponse,
     MetaResponse,
     OrderItemOut,
@@ -27,6 +32,7 @@ from app.schemas import (
     SessionResponse,
     ShopContext,
     TurnResponse,
+    WorkerTick,
 )
 from app.routing import router as routing_router
 from app.services import analytics, audit, inventory, orders as order_service, shops
@@ -429,3 +435,58 @@ def routing(db: Annotated[Session, Depends(get_db)]) -> RoutingResponse:
 
 
 __all__ = ["router", "orchestrator", "sessions", "providers"]
+
+
+@router.get("/backoffice/inbox", response_model=list[InboxItem])
+def backoffice_inbox(db: Annotated[Session, Depends(get_db)]) -> list[InboxItem]:
+    """What the back office has noticed and is waiting on the owner to approve."""
+    shop = current_shop(db, get_settings())
+    return [InboxItem(**item) for item in backoffice.list_inbox(db, shop.id)]
+
+
+@router.post("/backoffice/inbox/{proposal_id}", response_model=InboxResult)
+def backoffice_answer(
+    proposal_id: str,
+    body: InboxAnswer,
+    db: Annotated[Session, Depends(get_db)],
+) -> InboxResult:
+    """Approve or reject one recommendation. Safe to call twice: the action runs once."""
+    shop = current_shop(db, get_settings())
+    try:
+        result = backoffice.answer(db, shop, proposal_id, approve=body.approve, note=body.note)
+    except MeghnaError as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    return InboxResult(**result)
+
+
+@router.post("/backoffice/tick", response_model=WorkerTick)
+def backoffice_tick(db: Annotated[Session, Depends(get_db)], limit: int = Query(default=20, ge=1, le=100)) -> WorkerTick:
+    """Drain the outbox now. The worker runs this on a loop; cron and tests call it directly."""
+    return WorkerTick(**worker.tick(db, limit=limit))
+
+
+@router.post("/sessions/{session_id}/inbox/{proposal_id}", response_model=SessionResponse)
+def load_inbox_item(
+    session_id: str,
+    proposal_id: str,
+    db: Annotated[Session, Depends(get_db)],
+) -> SessionResponse:
+    """Put a back-office recommendation in front of the live conversation: the next "haan" answers it."""
+    settings = get_settings()
+    shop = current_shop(db, settings)
+    state = _store().get(db, session_id, shop.id)
+    try:
+        row = backoffice.load_into_session(db, shop.id, proposal_id)
+    except MeghnaError as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    state.pending = PendingIntent(
+        tool=row.tool,
+        arguments=row.arguments,
+        proposal=row.reply,
+        transcript="",
+        proposal_id=str(row.id),
+    )
+    state.proposal_id = str(row.id)
+    state.mode = "INBOX"
+    _store().save(db, state)
+    return SessionResponse(session_id=state.id, shop=ShopContext.model_validate(shop), language=state.language)

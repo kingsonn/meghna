@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 
 from app import messages, spoken
 from app.config import Settings
+from app.engine import Engine, modes
+from app.engine.idempotency import WriteInFlight, emit
 from app.memory import working_memory
 from app.models import Shop
 from app.orchestrator import tools
@@ -105,6 +107,7 @@ class Orchestrator:
     def __init__(self, *, reasoning: ReasoningProvider, settings: Settings) -> None:
         self.reasoning = reasoning
         self.settings = settings
+        self.engine = Engine()
 
     # ---- public API -------------------------------------------------------
     def handle_turn(
@@ -121,6 +124,9 @@ class Orchestrator:
             return self._respond(session, "answer", messages.empty_transcript(session.language), cleaned)
 
         session.remember("user", cleaned, self.settings.max_turn_history)
+
+        # A read-back nobody answered must never fire late, so stale proposals are retired here.
+        self.engine.sweep(db, shop.id)
 
         if session.pending is not None:
             return self._resolve_pending(db=db, shop=shop, session=session, transcript=cleaned)
@@ -193,8 +199,15 @@ class Orchestrator:
                 proposal = spec.preflight(ctx, args) if spec.preflight else messages.confirmation_not_understood(session.language)
             except MeghnaError as exc:
                 return self._error(session, exc, transcript, tool="setup_finish")
+            row = self.engine.begin(
+                db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=proposal
+            )
             session.pending = PendingIntent(
-                tool="setup_finish", arguments=args.model_dump(), proposal=proposal, transcript=transcript
+                tool="setup_finish",
+                arguments=args.model_dump(),
+                proposal=proposal,
+                transcript=transcript,
+                proposal_id=row.id,
             )
             return self._respond(
                 session, "needs_confirmation", proposal, transcript, tool="setup_finish", data={"setup": state}
@@ -214,8 +227,13 @@ class Orchestrator:
         scene: str | None = None,
         setup_state: dict[str, Any] | None = None,
     ) -> TurnResponse:
-        docs = [ToolDoc(**doc) for doc in tools.tool_docs()]
+        mode = modes.Mode.SETUP if setup_state is not None else self.engine.mode(session)
+        offered = modes.tools_for(mode, [doc["name"] for doc in tools.tool_docs()])
+        docs = [ToolDoc(**doc) for doc in tools.tool_docs() if doc["name"] in offered]
         shop_context = shops.to_context(shop).model_dump()
+        shop_context["mode"] = mode.value
+        if session.cart:
+            shop_context["cart"] = session.cart
         if setup_state is not None:
             shop_context["setup"] = setup_state
         started = time.monotonic()
@@ -246,6 +264,14 @@ class Orchestrator:
             reply = plan.reply or messages.generic_failure(session.language)
             return self._respond(session, "answer", reply, transcript)
 
+        # The engine, not the model, decides what this moment may do. A tool outside the mode is
+        # declined in words the owner understands, and nothing is written.
+        if not self.engine.allows(mode, spec.name):
+            logger.info("mode %s refused tool %s", mode.value, spec.name)
+            return self._respond(
+                session, "answer", self.engine.blocked_reply(mode, session.language), transcript, "mode_blocked", tool=spec.name
+            )
+
         try:
             args = spec.args_model.model_validate(plan.arguments)
         except Exception as exc:  # pydantic ValidationError
@@ -258,7 +284,16 @@ class Orchestrator:
         try:
             if spec.requires_confirmation:
                 proposal = spec.preflight(ctx, args) if spec.preflight else messages.confirmation_not_understood(session.language)
-                session.pending = PendingIntent(tool=spec.name, arguments=args.model_dump(), proposal=proposal, transcript=transcript)
+                row = self.engine.begin(
+                    db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=proposal
+                )
+                session.pending = PendingIntent(
+                    tool=spec.name,
+                    arguments=args.model_dump(),
+                    proposal=proposal,
+                    transcript=transcript,
+                    proposal_id=row.id,
+                )
                 return self._respond(session, "needs_confirmation", proposal, transcript, tool=spec.name)
             result = spec.run(ctx, args)
         except MeghnaError as exc:
@@ -273,27 +308,68 @@ class Orchestrator:
         pending = session.pending
         assert pending is not None
         verdict = detect_confirmation(transcript)
+
+        row = self.engine.row(db, shop.id, pending.proposal_id)
+        if row is not None and (row.status != "pending" or self.engine.expired(row)):
+            # The question fell off the shelf while the owner was away: it must not fire now.
+            self.engine.abandon(db, row)
+            session.pending = None
+            session.proposal_id = None
+            session.mode = modes.Mode.IDLE.value
+            return self._respond(
+                session, "cancelled", messages.proposal_expired(session.language), transcript, tool=pending.tool
+            )
+
         if verdict is None:
             session.pending = pending
             return self._respond(session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool)
         if verdict == "no":
-            session.pending = None
+            self.engine.reject(db, session, session.language)
             return self._respond(session, "cancelled", messages.sale_cancelled(session.language), transcript, tool=pending.tool)
 
         spec = tools.resolve(pending.tool)
-        session.pending = None
         if spec is None:
+            session.pending = None
             return self._respond(session, "error", messages.generic_failure(session.language), transcript, "tool_not_found")
         try:
-            args = spec.args_model.model_validate(pending.arguments)
-            ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript)
-            result = spec.run(ctx, args)
+            result, replayed = self.engine.apply(
+                db,
+                shop=shop,
+                session=session,
+                spec=spec,
+                arguments=pending.arguments,
+                transcript=transcript,
+                proposal_id=pending.proposal_id,
+            )
+        except WriteInFlight:
+            self.engine.abandon(db, row)
+            session.pending = None
+            session.proposal_id = None
+            session.mode = modes.Mode.IDLE.value
+            return self._respond(session, "answer", messages.already_applied(session.language), transcript, tool=pending.tool)
         except MeghnaError as exc:
+            self.engine.abandon(db, row)
+            session.pending = None
+            session.proposal_id = None
+            session.mode = modes.Mode.IDLE.value
             return self._error(session, exc, transcript, tool=pending.tool)
         except Exception:
             logger.exception("confirming %s crashed", pending.tool)
-            return self._respond(session, "error", messages.generic_failure(session.language), transcript, "internal_error", tool=pending.tool)
-        return self._result(db, shop, session, result, transcript, tool=pending.tool)
+            self.engine.abandon(db, row)
+            session.pending = None
+            session.proposal_id = None
+            session.mode = modes.Mode.IDLE.value
+            return self._respond(
+                session, "error", messages.generic_failure(session.language), transcript, "internal_error", tool=pending.tool
+            )
+
+        if not isinstance(result, ToolResult):
+            stored = result or {}
+            result = ToolResult(
+                reply=stored.get("reply", ""), data=stored.get("data"), status=stored.get("status", "saved")
+            )
+        self.engine.finish(db, session, row, pending.tool, result)
+        return self._result(db, shop, session, result, transcript, tool=pending.tool, replayed=replayed)
 
     def _error(self, session: SessionState, exc: MeghnaError, transcript: str, *, tool: str | None) -> TurnResponse:
         language = session.language
@@ -336,16 +412,35 @@ class Orchestrator:
         logger.warning("domain error %s: %s", exc.code, exc.message)
         return self._respond(session, "error", messages.generic_failure(language), transcript, exc.code, tool=tool)
 
-    def _result(self, db: Session, shop: Shop, session: SessionState, result: ToolResult, transcript: str, *, tool: str) -> TurnResponse:
+    def _result(
+        self,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        result: ToolResult,
+        transcript: str,
+        *,
+        tool: str,
+        replayed: bool = False,
+    ) -> TurnResponse:
         if result.status == "saved":
             summary = str(result.data.get("summary") or result.reply)[:300]
             try:
                 audit.record(db, shop, tool=tool, status="saved", summary=summary, transcript=transcript)
             except Exception:  # the write already happened; a failed audit row must not hide it
                 logger.exception("audit write failed for %s", tool)
+            if not replayed:
+                # The outbox row is part of the same request as the write, so the back office can
+                # never see a sale that did not commit, and never miss one that did.
+                try:
+                    emit(db, shop_id=shop.id, event_type=tool, payload={"tool": tool, "data": result.data or {}})
+                    db.commit()
+                except Exception:
+                    logger.exception("outbox write failed for %s", tool)
+                    db.rollback()
         # Setup turns carry their own next question ("what else is on the shelf?"), so the generic
         # "anything else?" would talk over the onboarding script.
-        next_action = "command" if result.data.get("setup") else None
+        next_action = "command" if (result.data or {}).get("setup") else None
         return self._respond(session, result.status, result.reply, transcript, tool=tool, data=result.data, next_action=next_action)
 
     def _record_usage(
