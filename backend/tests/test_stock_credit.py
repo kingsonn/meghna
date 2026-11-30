@@ -41,6 +41,14 @@ def movements(product_id: int) -> list[StockMovement]:
         )
 
 
+def open_mode(client, session_id, text: str, language: str = "hi", tool: str = "") -> dict:
+    body = turn(client, session_id, text, language=language).json()
+    assert body["status"] == "answer", body
+    if tool:
+        assert body["tool"] == tool, body
+    return body
+
+
 def test_check_stock_answers_from_the_database_without_writing(client, session_id):
     before_movements = count(StockMovement)
     response = turn(client, session_id, "चीनी का स्टॉक कितना है", language="hi")
@@ -60,20 +68,21 @@ def test_check_stock_unknown_product_is_a_spoken_error(client, session_id):
     assert "gold biscuit" in body["reply"].lower()
 
 
-def test_lookup_price_reads_the_shop_price(client, session_id):
+def test_ask_price_reads_the_shop_price(client, session_id):
     response = turn(client, session_id, "साबुन का दाम क्या है", language="hi")
     body = response.json()
-    assert body["tool"] == "lookup_price"
+    assert body["tool"] == "ask_price"
     assert body["status"] == "answer"
     assert "45" in body["reply"], body["reply"]
     assert body["data"]["price"]["price_paise"] == product_row("Bath Soap").price_paise
 
 
-def test_update_stock_adds_only_after_a_spoken_yes(client, session_id):
+def test_receive_delivery_adds_only_after_a_spoken_yes(client, session_id):
     before = product_row("Sugar").stock_qty
-    proposal = turn(client, session_id, "10 kilo चीनी आयी", language="hi").json()
-    assert proposal["status"] == "needs_confirmation"
-    assert proposal["tool"] == "update_stock"
+    open_mode(client, session_id, "stock", tool="go_stock")
+    proposal = turn(client, session_id, "cheeni 10 add karo", language="hi").json()
+    assert proposal["status"] == "needs_confirmation", proposal
+    assert proposal["tool"] == "receive_delivery"
     assert product_row("Sugar").stock_qty == before, "never write on the proposal turn"
 
     confirmed = turn(client, session_id, "हाँ", language="hi").json()
@@ -82,6 +91,16 @@ def test_update_stock_adds_only_after_a_spoken_yes(client, session_id):
     last = movements(product_row("Sugar").id)[-1]
     assert last.delta == 10
     assert last.reason == "purchase"
+
+
+def test_adjust_stock_counts_the_shelf_and_reads_it_back(client, session_id):
+    open_mode(client, session_id, "stock", tool="go_stock")
+    proposal = turn(client, session_id, "cheeni 40 hai", language="hi").json()
+    assert proposal["status"] == "needs_confirmation", proposal
+    assert proposal["tool"] == "adjust_stock"
+    turn(client, session_id, "haan", language="hi")
+    assert product_row("Sugar").stock_qty == 40
+    assert movements(product_row("Sugar").id)[-1].reason == "adjustment"
 
 
 def test_update_stock_rejects_a_negative_quantity():
@@ -97,6 +116,7 @@ def test_update_stock_rejects_a_negative_quantity():
 def test_credit_payment_is_refused_when_it_exceeds_the_balance(client, session_id):
     before = customer_row("Savita Devi").credit_paise
     payments_before = count(CreditPayment)
+    open_mode(client, session_id, "khata", tool="open_khata")
     body = turn(client, session_id, "savita ne 5000 rupaye jama kiye", language="hi").json()
     assert body["status"] == "error"
     assert body["error_code"] == "over_credit"
@@ -107,9 +127,10 @@ def test_credit_payment_is_refused_when_it_exceeds_the_balance(client, session_i
 
 def test_credit_payment_reduces_the_balance_after_confirmation(client, session_id):
     before = customer_row("Savita Devi").credit_paise
+    open_mode(client, session_id, "khata", tool="open_khata")
     proposal = turn(client, session_id, "savita ne 500 rupaye jama kiye", language="hi").json()
     assert proposal["status"] == "needs_confirmation"
-    assert proposal["tool"] == "record_credit_payment"
+    assert proposal["tool"] == "record_payment"
     assert customer_row("Savita Devi").credit_paise == before
 
     confirmed = turn(client, session_id, "हाँ", language="hi").json()
@@ -132,23 +153,31 @@ def test_record_payment_service_never_goes_below_zero():
 
 
 def test_customer_outstanding_by_name_and_shop_total(client, session_id):
+    open_mode(client, session_id, "khata", tool="open_khata")
+
     named = turn(client, session_id, "savita ka udhaar kitna hai", language="hi").json()
-    assert named["tool"] == "customer_outstanding"
+    assert named["tool"] == "read_balance"
     assert named["data"]["outstanding"]["customer_name"] == "Savita Devi"
     assert named["data"]["outstanding"]["amount_paise"] == customer_row("Savita Devi").credit_paise
     assert "1,250" in named["reply"]
 
     summary = turn(client, session_id, "kitna udhaar hai", language="hi").json()
-    assert summary["tool"] == "customer_outstanding"
+    assert summary["tool"] == "read_balance"
     assert summary["data"]["outstanding"]["total_paise"] == 173000
     assert summary["data"]["outstanding"]["debtors"][0]["customer_name"] == "Savita Devi"
 
 
-def test_credit_sale_without_a_customer_name_asks_for_one(client, session_id):
-    body = turn(client, session_id, "साबुन उधार बेच दिया", language="hi").json()
-    assert body["status"] == "error"
-    assert body["error_code"] == "customer_required"
-    assert "ग्राहक" in body["reply"]
+def test_add_credit_needs_a_read_back_and_a_yes(client, session_id):
+    before = customer_row("Savita Devi").credit_paise
+    open_mode(client, session_id, "khata", tool="open_khata")
+    proposal = turn(client, session_id, "savita ko 200 udhaar likh do", language="hi").json()
+    assert proposal["status"] == "needs_confirmation", proposal
+    assert proposal["tool"] == "add_credit"
+    assert customer_row("Savita Devi").credit_paise == before
+
+    saved = turn(client, session_id, "haan", language="hi").json()
+    assert saved["status"] == "saved"
+    assert customer_row("Savita Devi").credit_paise == before + 20000
 
 
 def test_payment_amount_must_be_positive():
@@ -159,17 +188,18 @@ def test_payment_amount_must_be_positive():
 
 
 def test_pending_intent_is_stored_in_the_sessions_table(client, session_id):
-    turn(client, session_id, "10 kilo चीनी आयी", language="hi")
+    open_mode(client, session_id, "stock", tool="go_stock")
+    turn(client, session_id, "cheeni 10 add karo", language="hi")
     with SessionLocal() as db:
         row = db.get(VoiceSession, session_id)
         assert row is not None, "sessions must live in PostgreSQL, not process memory"
-        assert row.pending["tool"] == "update_stock"
+        assert row.pending["tool"] == "receive_delivery"
         assert row.language == "hi"
 
         # A fresh store stands in for a restart: the pending read-back is still loadable.
         state = SessionStore().get(db, session_id)
         assert state.pending is not None
-        assert state.pending.tool == "update_stock"
+        assert state.pending.tool == "receive_delivery"
 
 
 def test_expired_session_is_gone(client, session_id):

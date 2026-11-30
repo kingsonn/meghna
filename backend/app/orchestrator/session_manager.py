@@ -44,6 +44,7 @@ class SessionState:
     mode: str = "IDLE"
     proposal_id: str | None = None
     cart: list = field(default_factory=list)
+    cart_at: float | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -95,6 +96,7 @@ class SessionStore:
             mode=row.mode or "IDLE",
             proposal_id=row.proposal_id,
             cart=list(row.cart or []),
+            cart_at=_epoch(row.cart_at) if row.cart_at else None,
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
         )
@@ -113,6 +115,9 @@ class SessionStore:
         row.mode = state.mode
         row.proposal_id = state.proposal_id
         row.cart = state.cart
+        row.cart_at = (
+            datetime.fromtimestamp(state.cart_at, tz=timezone.utc) if state.cart_at and state.cart else None
+        )
         row.history = [turn.model_dump() for turn in state.history]
         row.updated_at = datetime.now(timezone.utc)
         db.commit()

@@ -1,4 +1,14 @@
 import type { Language, TurnStatus } from './i18n';
+import { deviceId } from './lib/device';
+
+/** Every request carries this browser's id: the backend keeps one shop per device, no login. */
+function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = { 'X-Device-Id': deviceId() };
+  new Headers(init?.headers).forEach((value, key) => {
+    headers[key] = value;
+  });
+  return fetch(input, { ...init, headers });
+}
 
 export type Shop = {
   id: number;
@@ -7,6 +17,7 @@ export type Shop = {
   owner_name: string;
   address: string;
   currency: string;
+  preferred_language: string;
 };
 
 export type ShopInfo = {
@@ -191,44 +202,57 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 export async function fetchMeta(): Promise<Meta> {
-  return readJson<Meta>(await fetch('/api/meta'));
+  return readJson<Meta>(await apiFetch('/api/meta'));
 }
 
 export async function fetchLedger(limit = 10): Promise<Ledger> {
-  return readJson<Ledger>(await fetch(`/api/ledger?limit=${limit}`));
+  return readJson<Ledger>(await apiFetch(`/api/ledger?limit=${limit}`));
 }
 
 export async function fetchDashboard(range: 'day' | 'week' = 'day'): Promise<Dashboard> {
-  return readJson<Dashboard>(await fetch(`/api/dashboard?range=${range}`));
+  return readJson<Dashboard>(await apiFetch(`/api/dashboard?range=${range}`));
 }
 
 export async function fetchOrders(): Promise<Order[]> {
-  return readJson<Order[]>(await fetch('/api/orders'));
+  return readJson<Order[]>(await apiFetch('/api/orders'));
 }
 
 export async function fetchAudit(limit = 6): Promise<AuditEntry[]> {
-  return readJson<AuditEntry[]>(await fetch(`/api/audit?limit=${limit}`));
+  return readJson<AuditEntry[]>(await apiFetch(`/api/audit?limit=${limit}`));
 }
 
 export async function fetchRouting(): Promise<Routing> {
-  return readJson<Routing>(await fetch('/api/routing'));
+  return readJson<Routing>(await apiFetch('/api/routing'));
 }
 
-export async function scanInvoice(input: {
-  sessionId: string;
-  image: File;
-  language: Language;
-}): Promise<Turn> {
-  const form = new FormData();
-  form.set('language', input.language);
-  form.set('image', input.image, input.image.name || 'invoice.jpg');
-  return readJson<Turn>(
-    await fetch(`/api/sessions/${input.sessionId}/invoice`, { method: 'POST', body: form }),
+/** One thing the back office is waiting on: a supplier order, a khata reminder, the morning brief. */
+export type InboxItem = {
+  id: string;
+  action: string;
+  prompt: string;
+  arguments: Record<string, unknown>;
+  workflow_thread_id: string | null;
+  created_at: string;
+  expires_at: string;
+};
+
+export async function fetchInbox(): Promise<InboxItem[]> {
+  return readJson<InboxItem[]>(await apiFetch('/api/backoffice/inbox'));
+}
+
+export async function answerInbox(id: string, approve: boolean): Promise<{ status: string; proposal_id: string }> {
+  return readJson<{ status: string; proposal_id: string }>(
+    await apiFetch(`/api/backoffice/inbox/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approve, note: '' }),
+    }),
   );
 }
 
-export async function startSession(language: Language): Promise<Session> {
-  return readJson<Session>(await fetch(`/api/sessions?language=${language}`, { method: 'POST' }));
+export async function startSession(language?: Language): Promise<Session> {
+  const query = language ? `?language=${language}` : '';
+  return readJson<Session>(await apiFetch(`/api/sessions${query}`, { method: 'POST' }));
 }
 
 /**
@@ -238,7 +262,7 @@ export async function startSession(language: Language): Promise<Session> {
  */
 export async function resumeSession(sessionId: string): Promise<Session | null> {
   try {
-    const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
+    const response = await apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}`);
     return await readJson<Session>(response);
   } catch {
     // A stored id can point at a session the server has since dropped, or the server can be
@@ -264,7 +288,7 @@ export async function sendTurn(input: {
   if (input.frame) form.set('image', input.frame, 'frame.jpg');
   if (input.labels?.length) form.set('labels', input.labels.slice(0, 8).join(', '));
   return readJson<Turn>(
-    await fetch(`/api/sessions/${input.sessionId}/turn`, { method: 'POST', body: form }),
+    await apiFetch(`/api/sessions/${input.sessionId}/turn`, { method: 'POST', body: form }),
   );
 }
 

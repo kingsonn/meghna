@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { resumeSession, sendTurn, startSession, type TraceInfo, type Turn } from './api';
+import { answerInbox, fetchInbox, fetchMeta, resumeSession, sendTurn, startSession, type InboxItem, type TraceInfo, type Turn } from './api';
 import { copy as COPY, htmlLang, type Language, type TurnStatus } from './i18n';
-import { CameraError, attach, grabFrame, openCamera } from './lib/camera';
+import { CameraError, attach, openCamera } from './lib/camera';
+import { LiveVoice } from './lib/live';
 import { Microphone } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
-import { playNudge, playSleep, playWake, primeAudio } from './lib/beep';
+import { playEntryBell, playNudge, playSleep, playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
 import { startWatching, type Scene, type Watcher } from './lib/vision';
+import { countPeople, createPresenceBell, type PresenceBell } from './lib/presence';
 
 const LANG_KEY = 'meghna.lang';
+/** Whether the owner already picked a language, read before the first render persists a default. */
+const hadStoredLanguage =
+  typeof window !== 'undefined' && window.localStorage.getItem(LANG_KEY) !== null;
 /** Where the live session id is parked, so a reload continues the same conversation. */
 const SESSION_KEY = 'meghna.session';
 
@@ -19,21 +24,11 @@ type Phase = 'sleeping' | 'listening' | 'thinking' | 'speaking' | 'followup';
 
 const SPEECH_LANG = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' } as const;
 
-function fromBrowser(): Language {
-  if (typeof navigator === 'undefined') return 'hi';
-  const tags = [...(navigator.languages ?? []), navigator.language];
-  for (const tag of tags) {
-    const base = tag?.toLowerCase().split('-')[0];
-    if (base === 'mr') return 'mr';
-    if (base === 'hi') return 'hi';
-    if (base === 'en') return 'en';
-  }
-  return 'hi';
-}
-
 function readLanguage(): Language {
+  // The owner of a kirana shop starts in Hindi; the shop's own preferred_language (from /api/meta)
+  // takes over once it arrives, and a language the owner picked is kept across reloads.
   const stored = typeof window === 'undefined' ? null : window.localStorage.getItem(LANG_KEY);
-  return stored === 'hi' || stored === 'mr' || stored === 'en' ? stored : fromBrowser();
+  return stored === 'hi' || stored === 'mr' || stored === 'en' ? stored : 'hi';
 }
 
 /** Draw what MediaPipe found, mapped from the video's pixels onto the covered preview. */
@@ -71,6 +66,8 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>('sleeping');
   const [lastStatus, setLastStatus] = useState<TurnStatus>('idle');
   const [reply, setReply] = useState<string | null>(null);
+  /** A short line that appears for a few seconds: a confirmation, or a note sent to a supplier. */
+  const [toast, setToast] = useState<string | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
   const [micNote, setMicNote] = useState<string | null>(null);
@@ -84,6 +81,10 @@ export default function App() {
   const [trace, setTrace] = useState<TraceInfo | null>(null);
   /** A typed sentence, for phones with no microphone permission and for testing the agent. */
   const [draft, setDraft] = useState('');
+  /** What the back office wants the owner to decide: supplier orders, khata nudges, the brief. */
+  const [inbox, setInbox] = useState<InboxItem[]>([]);
+  /** The id being answered right now, so its buttons show they are working. */
+  const [inboxBusy, setInboxBusy] = useState<string | null>(null);
   const copy = COPY[language];
   const speech = useSpeech();
   const earSupported = useRef(isEarSupported()).current;
@@ -91,6 +92,11 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const watcherRef = useRef<Watcher | null>(null);
+  /** The door bell: one chime each time a person who was not there steps into view. */
+  const bellRef = useRef<PresenceBell | null>(null);
+  if (!bellRef.current) bellRef.current = createPresenceBell(() => playEntryBell());
+  /** Ids already on screen, so a poll only toasts for a notice that is genuinely new. */
+  const noticesKnown = useRef<Set<string> | null>(null);
   const sessionRef = useRef<Promise<string> | null>(null);
   const microphoneRef = useRef<Microphone | null>(null);
   const earRef = useRef<Ear | null>(null);
@@ -98,6 +104,10 @@ export default function App() {
   const phaseRef = useRef<Phase>('sleeping');
   const followupTimer = useRef(0);
   const turnRef = useRef<(producer: (sessionId: string) => Promise<Turn>) => Promise<void>>(async () => undefined);
+  /** The realtime socket, when the server offers one; null means the HTTP + Web Speech path. */
+  const liveRef = useRef<LiveVoice | null>(null);
+  /** The socket attempt in flight, so a double mount shares it instead of opening a second one. */
+  const connectingRef = useRef<Promise<boolean> | null>(null);
   const languageRef = useRef(language);
   languageRef.current = language;
   phaseRef.current = phase;
@@ -112,7 +122,7 @@ export default function App() {
     if (!sessionRef.current) {
       const saved = window.localStorage.getItem(SESSION_KEY) ?? '';
       sessionRef.current = (saved ? resumeSession(saved) : Promise.resolve(null))
-        .then((resumed) => resumed ?? startSession(languageRef.current))
+        .then((resumed) => resumed ?? startSession(hadStoredLanguage ? languageRef.current : undefined))
         .then((session) => {
           window.localStorage.setItem(SESSION_KEY, session.session_id);
           languageRef.current = session.language;
@@ -145,6 +155,9 @@ export default function App() {
       void startWatching(video, (scene) => {
         setSeen(scene.objects.map((object) => object.label));
         if (canvasRef.current) paint(canvasRef.current, video, scene);
+        if (bellRef.current?.observe(countPeople(scene.objects), Date.now())) {
+          setCameraNote(null);
+        }
       }).then(
         (watcher) => {
           watcherRef.current = watcher;
@@ -164,16 +177,12 @@ export default function App() {
     }
   }, []);
 
-  const captureFrame = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) return null;
-    return grabFrame(video).catch(() => null);
-  }, []);
-
   /** Stop talking, close the ear's window, go back to waiting for the name. */
   const goQuiet = useCallback((announce: boolean) => {
     window.clearTimeout(followupTimer.current);
     speechRef.current.stop();
+    liveRef.current?.stopCapture();
+    liveRef.current?.hush();
     earRef.current?.setMode('wake');
     setPhase('sleeping');
     if (announce) playSleep();
@@ -196,6 +205,15 @@ export default function App() {
     // is recorded and sent to the server, which owns the transcript that is acted on.
     if (earSupported) earRef.current?.setMode('dictate');
     else earRef.current?.setMode('off');
+    const live = liveRef.current;
+    if (live?.connected) {
+      // The socket hears the microphone itself: the server's STT decides when the sentence ended,
+      // so there is no clip and no Web Speech ear competing for the mic.
+      setPhase('listening');
+      setHearing('');
+      earRef.current?.setMode('off');
+      if (await live.startCapture()) return;
+    }
     const microphone = microphoneRef.current;
     if (!microphone) {
       refuseMic();
@@ -213,12 +231,10 @@ export default function App() {
       return;
     }
     setMicNote(null);
-    const frame = await captureFrame();
-    const labels = watcherRef.current?.labels() ?? [];
     await turnRef.current((sessionId) =>
-      sendTurn({ sessionId, audio: clip.blob, language: languageRef.current, frame: frame ?? undefined, labels }),
+      sendTurn({ sessionId, audio: clip.blob, language: languageRef.current }),
     );
-  }, [captureFrame, goQuiet, refuseMic]);
+  }, [goQuiet, refuseMic]);
 
   /** One turn: say the answer, ask "anything else?", then do whatever the reply asked for. */
   const handleTurn = useCallback(
@@ -243,6 +259,9 @@ export default function App() {
 
       setLastStatus(body.status);
       setReply(body.reply);
+      if (body.status === 'saved') setToast(body.reply);
+      const waiting = Array.isArray(body.data?.inbox) ? body.data.inbox.length : 0;
+      if (waiting) setToast(copy.toastWaiting.replace('{n}', String(waiting)));
       if (body.language !== asked) setLanguage(body.language);
       if (body.transcript) setWords(body.transcript);
       setTrace(body.trace);
@@ -278,6 +297,93 @@ export default function App() {
     [earBlocked, earSupported, ensureSession, goQuiet, listenForCommand],
   );
   turnRef.current = handleTurn;
+
+  /**
+   * The realtime socket finished speaking: take the same follow-up window a clip turn takes, so the
+   * owner's "haan" lands whether the words went up as a file or as a stream.
+   */
+  const settleLiveTurn = useCallback(
+    async (live: LiveVoice) => {
+      const deadline = Date.now() + 25000;
+      // The reply text arrives one hop before its first audio chunk, so "not speaking" at this
+      // instant usually means "not started yet": wait for the voice before waiting for it to end,
+      // otherwise the ear opens over the answer and the next turn cuts it off mid-sentence.
+      const started = Date.now() + 4000;
+      while (!live.speaking && Date.now() < started) {
+        await new Promise((resolve) => window.setTimeout(resolve, 80));
+      }
+      while (live.speaking && Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, 120));
+      }
+      if (phaseRef.current !== 'speaking') return;
+      if (!earSupported || earBlocked) {
+        goQuiet(false);
+        return;
+      }
+      setPhase('followup');
+      earRef.current?.setMode('listen');
+      followupTimer.current = window.setTimeout(() => {
+        if (phaseRef.current !== 'followup') return;
+        playNudge();
+        goQuiet(false);
+      }, FOLLOWUP_WINDOW_MS);
+    },
+    [earBlocked, earSupported, goQuiet],
+  );
+
+  /**
+   * Opens the one socket for this session. The in-flight attempt is shared by `connectLive` below,
+   * because React's StrictMode mounts the effect twice: two starts used to create two sockets, and
+   * two pipelines answered the same words out loud at once.
+   */
+  const openLive = useCallback(async (): Promise<boolean> => {
+    if (liveRef.current?.connected) return true;
+    let sessionId: string;
+    try {
+      sessionId = await ensureSession();
+    } catch {
+      return false;
+    }
+    const live = new LiveVoice();
+    const opened = await live.connect(sessionId, {
+      onTranscript: (text) => {
+        setWords(text);
+        if (phaseRef.current === 'listening') setHearing(text);
+      },
+      onReply: (text) => {
+        live.stopCapture();
+        earRef.current?.setMode('off');
+        setReply(text);
+        setHearing('');
+        setLastStatus('answer');
+        setPhase('speaking');
+        void settleLiveTurn(live);
+      },
+      onTrace: (info) => setTrace(info),
+      onDrop: () => {
+        if (liveRef.current === live) liveRef.current = null;
+      },
+    });
+    if (!opened) {
+      live.close();
+      return false;
+    }
+    liveRef.current = live;
+    return true;
+  }, [ensureSession, settleLiveTurn]);
+
+  /** One socket, shared: a second caller during the first connect waits for the same attempt. */
+  const connectLive = useCallback(async (): Promise<boolean> => {
+    if (liveRef.current?.connected) return true;
+    if (connectingRef.current) return connectingRef.current;
+    const attempt = openLive();
+    connectingRef.current = attempt;
+    try {
+      return await attempt;
+    } finally {
+      connectingRef.current = null;
+    }
+  }, [openLive]);
 
   const awake = useCallback(async () => {
     if (phaseRef.current !== 'sleeping') return;
@@ -317,6 +423,79 @@ export default function App() {
     };
   }, [awake, earSupported]);
 
+  /** Ask the back office what is waiting. A notice that was not there last time also toasts. */
+  const refreshInbox = useCallback(async () => {
+    try {
+      const items = await fetchInbox();
+      setInbox(items);
+      const ids = new Set(items.map((item) => item.id));
+      const known = noticesKnown.current;
+      const fresh = known === null ? [] : items.filter((item) => !known.has(item.id));
+      noticesKnown.current = ids;
+      if (fresh.length) setToast(fresh[0].prompt);
+    } catch {
+      // Offline or the API is starting: keep the last list rather than blanking it.
+    }
+  }, []);
+
+  const answerNotice = useCallback(
+    async (item: InboxItem, approve: boolean) => {
+      setInboxBusy(item.id);
+      try {
+        await answerInbox(item.id, approve);
+        setToast(approve ? COPY[languageRef.current].inboxApproved : COPY[languageRef.current].inboxDismissed);
+        await refreshInbox();
+      } catch {
+        setToast(COPY[languageRef.current].inboxFailed);
+      } finally {
+        setInboxBusy(null);
+      }
+    },
+    [refreshInbox],
+  );
+
+  // The back office works in the background; the screen asks every few seconds what it decided.
+  useEffect(() => {
+    void refreshInbox();
+    const timer = window.setInterval(() => void refreshInbox(), 12000);
+    return () => window.clearInterval(timer);
+  }, [refreshInbox]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  // Open the realtime socket once per visit. It stays open for the whole shift; a refusal simply
+  // leaves the HTTP turn path in charge.
+  useEffect(() => {
+    void connectLive().catch(() => false);
+    return () => {
+      liveRef.current?.close();
+      liveRef.current = null;
+    };
+  }, [connectLive]);
+
+  useEffect(() => {
+    // The shop's language, not the browser's, is what the owner speaks: open in it on first load.
+    if (hadStoredLanguage) return;
+    let cancelled = false;
+    void fetchMeta()
+      .then((meta) => {
+        const shopLanguage = meta.shop.preferred_language;
+        if (cancelled) return;
+        if (shopLanguage === 'hi' || shopLanguage === 'mr' || shopLanguage === 'en') {
+          languageRef.current = shopLanguage;
+          setLanguage(shopLanguage);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const microphone = new Microphone();
     microphoneRef.current = microphone;
@@ -349,7 +528,6 @@ export default function App() {
     if (now === 'sleeping') {
       // Browsers only start audio and speech from a gesture, so a tap also unlocks them.
       primeAudio();
-      if (speechRef.current.supported) window.speechSynthesis.resume();
       void awake();
     }
   }, [awake, listenForCommand]);
@@ -408,11 +586,7 @@ export default function App() {
   const latency = trace?.latency_ms != null ? `${trace.latency_ms} ms` : '';
   // Always name the mode in words: sleeping, listening, thinking (looking a tool up) or speaking.
   const phaseLabel =
-    phase === 'sleeping'
-      ? copy.status.idle
-      : phase === 'followup'
-        ? copy.status.needs_confirmation
-        : copy.status[phase];
+    phase === 'sleeping' ? copy.status.idle : phase === 'followup' ? copy.status.followup : copy.status[phase];
 
   return (
     <main className={`one-button${cameraOn ? ' is-camera' : ''}`} data-phase={phase}>
@@ -441,7 +615,7 @@ export default function App() {
           <circle cx="12" cy="12.5" r="3.4" />
           <path d="M7 12.5a5 5 0 0 0 10 0" strokeLinecap="round" />
         </svg>
-        <span className="orb-name">Meghna</span>
+        <span className="orb-name">{copy.orbName}</span>
         <span className="orb-label">
           {phase === 'listening' ? copy.tapFinish : phase === 'followup' ? copy.wakeAwaiting : copy.micIdle}
         </span>
@@ -505,6 +679,47 @@ export default function App() {
           </div>
         </dl>
       </aside>
+      <aside className="notices" aria-label={copy.inboxTitle}>
+        <div className="notices-head">
+          <p className="thought-title">{copy.inboxTitle}</p>
+          {inbox.length ? <span className="notices-count">{inbox.length}</span> : null}
+        </div>
+        {inbox.length === 0 ? (
+          <p className="notices-empty">{copy.inboxEmpty}</p>
+        ) : (
+          <ul className="notices-list">
+            {inbox.map((item) => (
+              <li key={item.id} className="notice">
+                <p className="notice-text">{item.prompt}</p>
+                <div className="notice-actions">
+                  <button
+                    type="button"
+                    className="btn btn-accent btn-sm"
+                    disabled={inboxBusy !== null}
+                    aria-busy={inboxBusy === item.id}
+                    onClick={() => void answerNotice(item, true)}
+                  >
+                    {inboxBusy === item.id ? '…' : copy.inboxApprove}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={inboxBusy !== null}
+                    onClick={() => void answerNotice(item, false)}
+                  >
+                    {copy.inboxDismiss}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </aside>
+      {toast ? (
+        <p className="toast" role="status">
+          {toast}
+        </p>
+      ) : null}
     </main>
   );
 }

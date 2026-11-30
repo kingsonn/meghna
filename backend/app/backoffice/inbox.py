@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.engine import proposals as proposal_store
 from app.engine.idempotency import run_once
-from app.models import AuditLog, Proposal, PurchaseOrder, Shop, Supplier, WorkflowRun
+from app.models import AuditLog, Proposal, PurchaseOrder, PurchaseOrderItem, Shop, Supplier, WorkflowRun
 from app.services import supplier_orders
 from app.services.errors import MeghnaError
 
@@ -96,6 +96,33 @@ def _approve_supplier_message(db: Session, shop: Shop, row: Proposal) -> dict:
     return {"delivery_id": row.arguments.get("delivery_id")}
 
 
+def _approve_supplier_reply(db: Session, shop: Shop, row: Proposal) -> dict:
+    """The owner accepted what the supplier offered: the order is confirmed at those terms."""
+    order = db.get(PurchaseOrder, int(row.arguments.get("po_id", 0) or 0))
+    if order is None or order.shop_id != shop.id:
+        raise InboxItemNotFound("That purchase order is gone")
+    order.status = "confirmed"
+    for line in row.arguments.get("lines", []):
+        item = db.execute(
+            select(PurchaseOrderItem).where(
+                PurchaseOrderItem.purchase_order_id == order.id,
+                PurchaseOrderItem.product_id == int(line["product_id"]),
+            )
+        ).scalar_one_or_none()
+        if item is not None:
+            item.ordered_qty = int(line["received_qty"])
+            item.unit_cost_paise = int(line["unit_cost_paise"])
+    db.commit()
+    _audit(
+        db,
+        shop,
+        action="confirm_supplier_reply",
+        summary=f"order {order.id} confirmed with {row.arguments.get('supplier_name')}",
+        payload={"po_id": order.id, "kind": row.arguments.get("kind")},
+    )
+    return {"po_id": order.id, "status": order.status}
+
+
 def _acknowledge(db: Session, shop: Shop, row: Proposal) -> dict:
     _audit(db, shop, action=row.action or "acknowledged", summary=row.reply[:200], payload=row.arguments)
     return {"acknowledged": True}
@@ -106,6 +133,7 @@ ACTIONS = {
     "send_khata_reminder": _approve_khata_reminder,
     "message_supplier": _approve_supplier_message,
     "morning_brief": _acknowledge,
+    "confirm_supplier_reply": _approve_supplier_reply,
 }
 
 

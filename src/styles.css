@@ -605,7 +605,7 @@ img {
   font-size: var(--step--1);
 }
 
-/* ---------- try / typed / invoice ---------- */
+/* ---------- try / typed ---------- */
 
 .try-block {
   margin-top: var(--space-4);
@@ -690,6 +690,80 @@ img {
   color: var(--muted);
   font-size: var(--step--1);
   max-width: 48ch;
+}
+
+/* ---------- shop notices: what the back office decided while the owner was selling ---------- */
+
+.notices {
+  width: min(420px, calc(100% - 32px));
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper-2);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+}
+
+.notices-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notices-head .thought-title {
+  margin-bottom: 0;
+}
+
+.notices-count {
+  min-width: 22px;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  color: var(--paper);
+  background: var(--accent);
+  border-radius: var(--pill);
+}
+
+.notices-empty {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.notices-list {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.notice:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.notice-text {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .banner {
@@ -1746,4 +1820,100 @@ img {
 .type-field button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+/* A short note that appears after a write and leaves on its own. */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  z-index: 20;
+  max-width: min(92vw, 460px);
+  margin: 0;
+  padding: 12px 18px;
+  font-size: 14px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--paper);
+  background: var(--ink, #2f2320);
+  border-radius: var(--pill);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+  transform: translateX(-50%);
+  animation: toast-in 180ms ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* The model-usage page at /dashboard: a plain, readable table, not the shop screen. */
+.usage-page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 28px 18px 60px;
+}
+
+.usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.usage-head h1 {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: clamp(20px, 3vw, 26px);
+}
+
+.usage-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.usage-nav {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.usage-nav a {
+  color: inherit;
+}
+
+.usage-nav select {
+  padding: 8px 10px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid rgb(0 0 0 / 15%);
+  border-radius: var(--pill);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

@@ -1,9 +1,17 @@
-"""Back-office journeys: counter orders, supplier dues, price changes, expiry, reorder, routing."""
+"""Back-office journeys: counter orders, supplier dues, price changes, expiry, reorder, routing.
+
+The spec moved customer orders, supplier dues and expiry/reorder off the planner surface, so those
+journeys are exercised through the services they still call. Everything the owner can still say is
+driven through the API exactly as the app does.
+"""
 
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import AuditLog, Order, Product, SupplierPayment
+from app.api.routes import current_shop
+from app.config import get_settings
+from app.services import insights, orders
 from tests.conftest import turn
 
 
@@ -11,61 +19,64 @@ def _haan(client, session_id, language="hi"):
     return turn(client, session_id, "haan", language)
 
 
-def test_order_needs_confirmation_then_saves(client, session_id):
-    response = turn(client, session_id, "Ramesh ke liye 2 kilo Sugar ka order")
-    body = response.json()
-    assert body["status"] == "needs_confirmation"
-    assert "Ramesh" in body["reply"]
+def _shop():
     with SessionLocal() as db:
-        assert db.scalar(select(func.count(Order.id))) == 1  # the seeded open order only
+        return current_shop(db, get_settings())
 
-    answered = _haan(client, session_id).json()
-    assert answered["status"] == "saved"
-    assert answered["tool"] == "place_order"
+
+def _stock(name: str) -> int:
     with SessionLocal() as db:
-        order = db.scalars(select(Order).where(Order.customer_name == "Ramesh")).one()
-        assert order.status == "placed"
+        return int(db.scalars(select(Product).where(Product.name == name)).one().stock_qty)
+
+
+def _price(name: str) -> int:
+    with SessionLocal() as db:
+        return int(db.scalars(select(Product).where(Product.name == name)).one().price_paise)
+
+
+def test_counter_order_service_places_and_delivers():
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        order = orders.place(db, shop, customer_name="Ramesh", product_query="Sugar", quantity=2)
         assert order.total_paise == 8800  # 2 kg sugar at 4400 paise, price from the list
+        assert order.id in [o.id for o in orders.open_orders(db, shop.id)]
 
-
-def test_open_orders_are_listed(client, session_id):
-    body = turn(client, session_id, "kaunse order baaki hain").json()
-    assert body["status"] == "answer"
-    assert body["tool"] == "list_orders"
-    assert "Ramesh" in body["reply"] or "1" in body["reply"]
-
-
-def test_delivery_moves_stock_only_after_yes(client, session_id):
     before = _stock("Rice")
-    proposed = turn(client, session_id, "Ramesh ka order de diya").json()
-    assert proposed["status"] == "needs_confirmation"
-    assert _stock("Rice") == before
-
-    done = _haan(client, session_id).json()
-    assert done["status"] == "saved"
-    assert done["tool"] == "deliver_order"
-    assert _stock("Rice") == before - 5
     with SessionLocal() as db:
-        order = db.scalars(select(Order).where(Order.customer_name == "Ramesh Yadav")).one()
-        assert order.status == "delivered"
+        shop = current_shop(db, get_settings())
+        target = orders.find_open(db, shop.id, customer_name="Ramesh Yadav")
+        orders.deliver(db, shop, target)
+        assert target.status == "delivered"
+    assert _stock("Rice") == before - 5
 
 
-def test_supplier_dues_and_payment_are_capped_at_the_bill(client, session_id):
+def test_supplier_payment_is_read_back_and_capped_at_the_bill(client, session_id):
+    entered = turn(client, session_id, "supplier").json()
+    assert entered["status"] == "answer", entered
+
     dues = turn(client, session_id, "supplier ko kitna dena hai").json()
-    assert dues["status"] == "answer"
+    assert dues["status"] == "answer", dues
     assert dues["tool"] == "supplier_dues"
     assert "Sharma Distributors" in dues["reply"]
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        assert {row["supplier"]: row["due_paise"] for row in orders.supplier_dues(db, shop.id)}[
+            "Sharma Distributors"
+        ] == 110000
 
     too_much = turn(client, session_id, "Sharma Distributors ko 999999 rupees diya").json()
-    assert too_much["status"] == "error"
+    assert too_much["status"] == "error", too_much
     with SessionLocal() as db:
         assert db.scalar(select(func.count(SupplierPayment.id))) == 0
 
-    ok = turn(client, session_id, "Sharma Distributors ko 500 rupees diya").json()
-    assert ok["status"] == "needs_confirmation"
+    proposed = turn(client, session_id, "Sharma Distributors ko 500 rupees diya").json()
+    assert proposed["status"] == "needs_confirmation", proposed
+    assert proposed["tool"] == "pay_supplier"
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count(SupplierPayment.id))) == 0, "money moves only after haan"
+
     saved = _haan(client, session_id).json()
-    assert saved["status"] == "saved"
-    assert saved["tool"] == "pay_supplier"
+    assert saved["status"] == "saved", saved
     with SessionLocal() as db:
         payment = db.scalars(select(SupplierPayment)).one()
         assert payment.amount_paise == 50000
@@ -73,17 +84,24 @@ def test_supplier_dues_and_payment_are_capped_at_the_bill(client, session_id):
 
 def test_price_change_is_read_back_and_keeps_history(client, session_id):
     proposed = turn(client, session_id, "Sugar ka rate 48 kar do").json()
-    assert proposed["status"] == "needs_confirmation"
+    assert proposed["tool"] == "go_catalog", proposed
+    proposal = turn(client, session_id, "Sugar ka rate 48 kar do").json()
+    assert proposal["status"] == "needs_confirmation", proposal
+    assert proposal["tool"] == "set_price"
     assert _price("Sugar") == 4400
 
     saved = _haan(client, session_id).json()
     assert saved["status"] == "saved"
     assert _price("Sugar") == 4800
+    history = client.get("/api/dashboard").json()
+    assert history["stock_value_paise"] > 0
 
 
 def test_new_product_is_added_after_confirmation(client, session_id):
+    turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10")
     proposed = turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10").json()
-    assert proposed["status"] == "needs_confirmation"
+    assert proposed["status"] == "needs_confirmation", proposed
+    assert proposed["tool"] == "add_product"
     with SessionLocal() as db:
         assert db.scalars(select(Product).where(Product.name == "biscuit")).first() is None
 
@@ -95,14 +113,16 @@ def test_new_product_is_added_after_confirmation(client, session_id):
         assert product.stock_qty == 10
 
 
-def test_expiry_and_reorder_answer_from_real_rows(client, session_id):
-    expiry = turn(client, session_id, "kya kharab hone wala hai").json()
-    assert expiry["tool"] == "expiry_check"
-    assert "Milk" in expiry["reply"]
+def test_expiry_and_reorder_reports_answer_from_real_rows(client):
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        expiring = insights.expiry_report(db, shop.id)
+        assert any(item["product"] == "Milk 500ml" for item in expiring)
+        assert isinstance(insights.reorder_report(db, shop.id), list)
 
-    reorder = turn(client, session_id, "kya mangana hai").json()
-    assert reorder["tool"] == "reorder_suggest"
-    assert reorder["status"] == "answer"
+    body = client.get("/api/dashboard").json()
+    assert any(item["product"] == "Milk 500ml" for item in body["expiring"])
+    assert body["stock_value_paise"] > 0
 
 
 def test_dashboard_carries_orders_expiry_and_reorder(client):
@@ -114,9 +134,10 @@ def test_dashboard_carries_orders_expiry_and_reorder(client):
 
 def test_writes_are_audited(client, session_id):
     turn(client, session_id, "Sugar ka rate 48 kar do")
+    turn(client, session_id, "Sugar ka rate 48 kar do")
     _haan(client, session_id)
     entries = client.get("/api/audit").json()
-    assert entries[0]["tool"] == "change_price"
+    assert entries[0]["tool"] == "set_price"
     assert entries[0]["status"] == "saved"
     with SessionLocal() as db:
         assert db.scalar(select(func.count(AuditLog.id))) >= 1
@@ -132,13 +153,3 @@ def test_routing_reports_three_free_tiers_and_a_budget(client, session_id):
     assert body["credit_budget"] > 0
     assert len(body["rules"]) == 4
     assert any(call["provider"] == "mock" for call in body["recent_calls"])
-
-
-def _stock(name: str) -> int:
-    with SessionLocal() as db:
-        return int(db.scalars(select(Product).where(Product.name == name)).one().stock_qty)
-
-
-def _price(name: str) -> int:
-    with SessionLocal() as db:
-        return int(db.scalars(select(Product).where(Product.name == name)).one().price_paise)

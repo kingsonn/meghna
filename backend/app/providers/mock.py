@@ -5,11 +5,10 @@ import re
 
 from pydantic import ValidationError
 
-from app import messages
+from app import messages, spoken
 from app.providers.base import (
     HistoryTurn,
     InferenceProvider,
-    InvoiceDraft,
     Plan,
     SceneRead,
     ToolDoc,
@@ -111,7 +110,10 @@ PRICE_CHANGE_WORDS = (
     "badal", "badlo", "badla", "badal do", "change", "karo rate", "rate kar do", "kar do", "बदल",
     "बदला", "बदलो", "बदल दो", "कर दो", "करा", "करून टाक",
 )
-SUPPLIER_PAY_WORDS = ("diya", "diye", "de diye", "paid", "pay", "दिया", "दिए", "दिले", "दिला", "पेमेंट", "payment")
+SUPPLIER_PAY_WORDS = (
+    "diya", "diye", "de diye", "de do", "paid", "pay", "chuka", "chukaya", "payment",
+    "दिया", "दिए", "दिले", "दिला", "दिली", "दे दो", "पेमेंट", "चुका", "चुकाया", "पैसे दिए",
+)
 ADD_PRODUCT_WORDS = (
     "naya maal", "naya product", "new product", "naya saman", "add product", "list me jodo",
     "नया सामान", "नया प्रोडक्ट", "नवीन वस्तू", "यादीत जोड",
@@ -131,6 +133,51 @@ ADD_PRODUCT_STOP = set(ADD_PRODUCT_WORDS) | set(PRICE_WORDS) | {
     "price", "rate", "stock", "rupaye", "rupees", "ka", "ke", "ki", "list", "की", "के", "का", "रुपये",
     "स्टॉक", "साठा", "जोड़ो", "जोड", "नया", "वस्तू", "प्रोडक्ट", "यादीत",
 }
+
+# Phrase-level words for the per-mode tools. Each list covers Hinglish, Devanagari Hindi and
+# Marathi, because the owner may switch language mid-conversation.
+YES_WORDS = ("haan", "han", "ha", "yes", "ji haan", "theek hai", "ok", "okay", "sahi", "kar do",
+             "हाँ", "हां", "जी", "ठीक", "हो", "कर दो", "होय", "बरं", "करा")
+NO_WORDS = ("nahi", "nahin", "na", "no", "mat", "mat karo", "chhodo", "cancel", "नहीं", "ना", "मत",
+            "छोड़ो", "रहने दो", "नको", "थांब")
+CANCEL_WORDS = ("cancel", "radd", "chhodo", "band karo", "रद्द", "छोड़ो", "बंद करो", "रद्द करा", "थांब")
+TOTAL_WORDS = ("total", "kitna hua", "kitne ka hua", "kittna", "bill", "sab mila ke",
+               "टोटल", "कुल", "कितना हुआ", "किती झाले", "बिल", "एकूण")
+PAY_WORDS = ("payment", "cash", "upi", "online", "paid", "paisa de", "paisa diya", "le lo",
+             "नकद", "कैश", "रोख", "भुगतान", "दे दो", "घे", "घ्या")
+REMOVE_WORDS = ("hata", "hatao", "remove", "nikal", "nikalo", "minus", "कम", "हटा", "हटाओ", "निकाल",
+                "काढ", "काढा")
+CREDIT_ADD_WORDS = ("udhaar", "udhar", "credit", "likh", "likho", "chadha", "baaki", "उधार", "उधारी",
+                    "चढ़ा", "लिख", "लिखो", "बाकी", "थकबाकी", "येणे")
+NEW_CUSTOMER_WORDS = ("naya customer", "nayi customer", "new customer", "naya grahak", "customer jodo",
+                      "नया ग्राहक", "नया कस्टमर", "नवीन ग्राहक", "ग्राहक जोड")
+ALIAS_WORDS = ("alias", "naam", "doosra naam", "dusra naam", "bole", "bolte hain", "kehte hain",
+               "नाम", "दूसरा नाम", "कहते हैं", "बोलते हैं", "नाव", "असे म्हणतात")
+LINK_WORDS = ("supplier se", "supplier ka", "jodo", "link", "jod do", "सप्लायर का", "जोड़ो", "जोड",
+              "जोड़ दो", "मिला", "जोडा")
+SUPPLIER_ADD_WORDS = ("naya supplier", "new supplier", "supplier jodo", "supplier add",
+                      "नया सप्लायर", "नवीन सप्लायर", "सप्लायर जोड़ो", "सप्लायर जोड")
+UPDATE_WORDS = ("update", "badlo", "badal", "sahi karo", "theek karo", "बदलो", "बदल", "ठीक करो",
+                "अपडेट", "सुधार", "बदला")
+SEND_WORDS = ("send", "bhej", "bhejo", "bhej do", "order bhej", "भेज", "भेजो", "भेज दो", "पाठव",
+              "पाठवा", "पाठवा द्या")
+HELP_WORDS = ("help", "madad", "kya kar sakti", "kya kar sakte", "kya kya kar", "options",
+              "मदद", "क्या कर सकती", "क्या कर सकते", "मदत", "काय करू")
+BACK_WORDS = ("bas", "bas itna", "waps", "wapas", "idle", "kuch nahi", "chhodo",
+              "बस", "वापस", "कुछ नहीं", "छोड़ो", "पुरे", "पुरं")
+BRIEF_WORDS = ("brief", "briefing", "subah", "morning", "aaj ka hisaab", "aaj ka summary", "report",
+               "how was today", "how was the day", "aaj kaisa", "din kaisa", "business kaisa",
+               "सुबह", "आज का हिसाब", "रिपोर्ट", "सकाळ", "आजचा हिशोब", "अहवाल")
+INBOX_WORDS = ("inbox", "sujhav", "sujhaw", "suggestion", "recommendation", "pending",
+               "सुझाव", "सूचना", "सल्ला", "बाकी", "प्रस्ताव")
+KHATA_WORDS = ("khata", "khaata", "khate", "खाता", "खाते", "खातं")
+SUPPLIER_DUES_WORDS = ("dues", "due", "baki", "baaki", "dena hai", "kitna dena", "बाकी", "देना है",
+                       "कितना देना", "बाकी आहे", "देणे")
+SUPPLIER_ORDER_WORDS = ("supplier ko order", "order karna", "order karo", "mangana", "mangau",
+                        "mangwana", "kharidna", "सप्लायर को ऑर्डर", "ऑर्डर करो", "मंगाना", "मागव",
+                        "मागवा", "खरेदी")
+CATALOG_WORDS = ("catalog", "catalogue", "samaan", "product list", "कैटलॉग", "सामान", "प्रोडक्ट",
+                 "वस्तू", "यादी")
 
 WORD_RE = re.compile(r"[\w\u0900-\u097F]+", re.UNICODE)
 
@@ -265,9 +312,27 @@ def _quantity(tokens: list[str]) -> int:
 
 
 def _product_phrase(tokens: list[str]) -> str:
-    dropped = set(ORDER_WORDS) | set(ORDER_STATUS_WORDS) | {"ka", "ke", "ki", "karo", "kar", "do", "batao"}
+    dropped = set(ORDER_WORDS) | set(ORDER_STATUS_WORDS) | {
+        "ka", "ke", "ki", "karo", "kar", "do", "batao", "bhi", "jod", "jodo", "aur",
+        "naya", "nayi", "new", "maal", "samaan", "saman", "product", "stock", "add",
+        "भी", "जोड", "जोड़ो", "और", "पण", "आणि", "नया", "नवीन", "माल", "सामान", "साठा",
+    }
     kept = [token for token in tokens if token not in STOP_WORDS and token not in dropped and not token.isdigit()]
     return " ".join(kept).strip()
+
+
+SALE_LINE_SPLIT = re.compile(r"[,;\n।]|\s+(?:aur|and|ani|आणि|और)\s+", re.IGNORECASE)
+
+
+def _sale_lines(text: str, tokens: list[str]) -> list[dict]:
+    """Every item named in one breath: "do kilo cheeni aur ek sabun, cash" is two lines."""
+    lines = []
+    for chunk in SALE_LINE_SPLIT.split(text):
+        part = _tokens(chunk)
+        phrase = _product_phrase(part)
+        if phrase:
+            lines.append({"product_name": phrase, "quantity": _quantity(part)})
+    return lines
 
 
 def _namecase(name: str) -> str:
@@ -278,15 +343,40 @@ def _namecase(name: str) -> str:
     return " ".join(words)
 
 
-def _amount_paise(tokens: list[str]) -> int:
-    """The rupee amount in a payment sentence, converted to paise. Digits win over number words."""
+def _amount_paise(tokens: list[str], limit: int = 100_000) -> int:
+    """The rupee amount in a payment sentence, converted to paise. Digits win over number words.
+
+    The default limit keeps a stock count ("cheeni 20") from reading as money; a sentence that
+    names rupees passes a higher limit and lets the service cap the amount against the bill.
+    """
     for token in tokens:
-        if token.isdigit() and 0 < int(token) <= 100_000:
+        if token.isdigit() and 0 < int(token) <= limit:
             return int(token) * 100
     for token in tokens:
         if token in NUMBER_WORDS:
             return NUMBER_WORDS[token] * 100
     return 0
+
+
+def _paid_in_hand(text: str) -> bool:
+    """Cash or UPI said out loud: money that is not owed, so a bill with no verb is still a sale."""
+    return spoken.says(
+        text,
+        ("upi", "gpay", "online", "phonepe", "फोनपे", "यूपीआई", "cash", "nakad", "नकद", "कैश", "रोख"),
+    )
+
+
+def _names_quantity(tokens: list[str]) -> bool:
+    return any(token.isdigit() or token in NUMBER_WORDS for token in tokens)
+
+
+def _payment_said(text: str) -> bool:
+    """Whether the owner named how they are paying, so the sale can go straight to the read-back."""
+    return spoken.says(
+        text,
+        ("udhaar", "udhar", "udhari", "credit", "उधार", "उधारी", "उसनं", "upi", "gpay", "online",
+         "phonepe", "फोनपे", "यूपीआई", "cash", "nakad", "नकद", "कैश", "रोख"),
+    )
 
 
 def _payment_mode(text: str) -> str:
@@ -328,112 +418,65 @@ class MockReasoningProvider:
             if plan is not None:
                 return plan
 
-        if any(word in text for word in SUPPLIER_WORDS):
-            if any(word in text for word in SUPPLIER_PAY_WORDS) and any(token.isdigit() for token in tokens):
-                supplier = _phrase_without(tokens, SUPPLIER_STOP)
-                return Plan(
-                    tool="pay_supplier",
-                    arguments={"supplier_name": supplier or "supplier", "amount_paise": _amount_paise(tokens)},
-                )
-            return Plan(tool="supplier_dues", arguments={})
+        mode = str(shop_context.get("mode") or "IDLE").upper()
+        handlers = {
+            "SALE": _sale_plan,
+            "KHATA": _khata_plan,
+            "STOCK": _stock_plan,
+            "CATALOG": _catalog_plan,
+            "SUPPLIERS": _suppliers_plan,
+            "SUPPLIER_ORDER": _order_plan,
+            "INBOX": _inbox_plan,
+        }
+        handler = handlers.get(mode)
+        if handler is not None:
+            plan = handler(text, tokens, language)
+            return plan or Plan(reply=messages.unclear_intent(language))
 
-        if any(word in text for word in EXPIRY_WORDS):
-            return Plan(tool="expiry_check", arguments={})
-
-        if any(word in text for word in REORDER_WORDS):
-            return Plan(tool="reorder_suggest", arguments={})
-
-        if any(word in text for word in PRICE_CHANGE_WORDS) and _amount_paise(tokens):
-            phrase = _phrase_without(tokens, PRICE_CHANGE_STOP)
-            if phrase:
-                return Plan(
-                    tool="change_price",
-                    arguments={"product_name": phrase, "price_paise": _amount_paise(tokens)},
-                )
-
-        if any(word in text for word in ADD_PRODUCT_WORDS) and _amount_paise(tokens):
-            name = _phrase_without(tokens, ADD_PRODUCT_STOP)
-            if name:
-                return Plan(
-                    tool="add_product",
-                    arguments={
-                        "product_name": name,
-                        "price_paise": _amount_paise(tokens),
-                        "stock_qty": _stock_number(tokens),
-                    },
-                )
-
-        if any(word in text for word in ORDER_WORDS):
-            if any(word in text for word in DELIVERY_WORDS):
-                customer = _phrase_without(tokens, ORDER_STOP | set(DELIVERY_WORDS))
-                if not customer:
-                    return Plan(reply=messages.order_needs_customer(language))
-                return Plan(tool="deliver_order", arguments={"customer_name": _namecase(customer)})
-            if any(word in text for word in ORDER_STATUS_WORDS):
-                return Plan(tool="list_orders", arguments={})
-            customer, rest = _order_parts(text)
-            product = _product_phrase(_tokens(rest))
-            if not customer or not product:
-                return Plan(reply=messages.order_needs_customer(language))
-            return Plan(
-                tool="place_order",
-                arguments={
-                    "customer_name": _namecase(customer),
-                    "product_name": product,
-                    "quantity": _quantity(_tokens(rest)) or 1,
-                },
-            )
-
-        if any(word in text for word in SALE_WORDS):
-            phrase = _product_phrase(tokens)
-            if not phrase:
-                return Plan(reply=messages.missing_product(language))
-            return Plan(
-                tool="record_sale",
-                arguments={
-                    "product_name": phrase,
-                    "quantity": _quantity(tokens),
-                    "payment_mode": _payment_mode(text),
-                },
-            )
-
+        if any(word in text for word in HELP_WORDS):
+            return Plan(tool="help", arguments={})
+        if any(word in text for word in BACK_WORDS):
+            return Plan(tool="back_to_idle", arguments={})
+        if any(word in text for word in BRIEF_WORDS):
+            return Plan(tool="morning_brief", arguments={})
+        if any(word in text for word in INBOX_WORDS):
+            return Plan(tool="open_inbox", arguments={})
+        sale_items = _sale_lines(text, tokens)
+        # "do kilo cheeni, cash": a quantity, the items and how they pay, with no verb at all.
+        if _paid_in_hand(text) and sale_items and _names_quantity(tokens):
+            return Plan(tool="start_sale", arguments={"items": sale_items, "payment_mode": _payment_mode(text)})
+        if any(word in text for word in KHATA_WORDS) or any(word in text for word in OUTSTANDING_WORDS):
+            return Plan(tool="open_khata", arguments={})
         if any(word in text for word in PAYMENT_WORDS) and any(token.isdigit() for token in tokens):
+            return Plan(tool="open_khata", arguments={})
+        if any(word in text for word in SUPPLIER_ORDER_WORDS) or any(word in text for word in REORDER_WORDS):
+            return Plan(tool="order_from_supplier", arguments={})
+        if any(word in text for word in SALE_WORDS):
+            arguments: dict = {"items": sale_items}
+            if _payment_said(text):
+                arguments["payment_mode"] = _payment_mode(text)
+            return Plan(tool="start_sale", arguments=arguments)
+        if any(word in text for word in SUPPLIER_WORDS):
+            return Plan(tool="go_suppliers", arguments={})
+        if any(word in text for word in ADD_PRODUCT_WORDS) or (
+            any(word in text for word in PRICE_CHANGE_WORDS) and _amount_paise(tokens)
+        ):
+            return Plan(tool="go_catalog", arguments={})
+        if any(word in text for word in STOCK_ADD_WORDS):
+            return Plan(tool="go_stock", arguments={})
+        if any(word in text for word in STOCK_WORDS):
             phrase = _product_phrase(tokens)
-            if not phrase:
-                return Plan(reply=messages.credit_needs_customer(language))
-            return Plan(
-                tool="record_credit_payment",
-                arguments={"customer_name": phrase, "amount_paise": _amount_paise(tokens)},
-            )
-
-        if any(word in text for word in OUTSTANDING_WORDS):
-            phrase = _product_phrase(tokens)
-            return Plan(tool="customer_outstanding", arguments={"customer_name": phrase or None})
-
-        if any(word in text for word in STOCK_WORDS) or any(word in text for word in STOCK_ADD_WORDS):
-            phrase = _product_phrase(tokens)
-            if not phrase:
-                return Plan(reply=messages.missing_product(language))
-            quantity = _quantity(tokens)
-            if any(word in text for word in STOCK_ADD_WORDS):
-                return Plan(
-                    tool="update_stock",
-                    arguments={"product_name": phrase, "quantity": quantity, "mode": "add"},
-                )
-            if any(word in text for word in QUESTION_WORDS):
+            if phrase:
                 return Plan(tool="check_stock", arguments={"product_name": phrase})
-            return Plan(
-                tool="update_stock",
-                arguments={"product_name": phrase, "quantity": quantity, "mode": "set"},
-            )
-
+            return Plan(tool="go_stock", arguments={})
         if any(word in text for word in PRICE_WORDS):
             phrase = _product_phrase(tokens)
             if phrase:
-                return Plan(tool="lookup_price", arguments={"product_name": phrase})
-
+                return Plan(tool="ask_price", arguments={"product_name": phrase})
         if any(word in text for word in SHOP_WORDS) or text.endswith("?"):
             return Plan(tool="get_shop_info", arguments={})
+        if any(word in text for word in CATALOG_WORDS):
+            return Plan(tool="go_catalog", arguments={})
 
         return Plan(reply=messages.unclear_intent(language))
 
@@ -456,21 +499,6 @@ class MockInferenceProvider(InferenceProvider):
     """
 
     name = "mock"
-
-    def read_invoice(self, *, image: bytes, mime_type: str, language: Language) -> InvoiceDraft:
-        try:
-            payload = json.loads(image.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ProviderError(
-                "Mock mode cannot read photos. Upload a JSON invoice, or set INFERENCE_PROVIDER=gemini_vision."
-            ) from exc
-        try:
-            draft = InvoiceDraft.model_validate(payload)
-        except ValidationError as exc:
-            raise ProviderError("That invoice JSON is missing supplier, quantity or unit cost.") from exc
-        if not draft.lines:
-            raise ProviderError("That invoice JSON has no line items.")
-        return draft
 
     def read_scene(
         self,
@@ -495,3 +523,130 @@ class MockInferenceProvider(InferenceProvider):
             summary=f"The phone detector is pointing at: {', '.join(hints[:4])}.",
             items=list(hints[:8]),
         )
+
+
+def _sale_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    if any(word in text for word in CANCEL_WORDS):
+        return Plan(tool="cancel_sale", arguments={})
+    if any(word in text for word in TOTAL_WORDS):
+        return Plan(tool="read_total", arguments={})
+    if any(word in text for word in PAY_WORDS):
+        return Plan(
+            tool="take_payment",
+            arguments={"payment_mode": _payment_mode(text)},
+        )
+    if any(word in text for word in REMOVE_WORDS):
+        phrase = _product_phrase(tokens)
+        if phrase:
+            return Plan(tool="remove_item", arguments={"product_name": phrase})
+    phrase = _product_phrase(tokens)
+    if phrase:
+        return Plan(tool="add_item", arguments={"product_name": phrase, "quantity": _quantity(tokens)})
+    return None
+
+
+def _khata_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    phrase = _product_phrase(tokens)
+    if any(word in text for word in PAYMENT_WORDS) and _amount_paise(tokens):
+        if phrase:
+            return Plan(
+                tool="record_payment", arguments={"customer_name": phrase, "amount_paise": _amount_paise(tokens)}
+            )
+        return Plan(reply=messages.credit_needs_customer(language))
+    if any(word in text for word in CREDIT_ADD_WORDS) and _amount_paise(tokens) and phrase:
+        return Plan(
+            tool="add_credit", arguments={"customer_name": phrase, "amount_paise": _amount_paise(tokens)}
+        )
+    if any(word in text for word in NEW_CUSTOMER_WORDS) and phrase:
+        return Plan(tool="add_customer", arguments={"customer_name": phrase})
+    if any(word in text for word in OUTSTANDING_WORDS):
+        return Plan(tool="read_balance", arguments={"customer_name": phrase or None})
+    return None
+
+
+def _stock_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    phrase = _product_phrase(tokens)
+    if spoken.says(text, EXPIRY_WORDS):
+        return Plan(tool="expiry_check", arguments={})
+    if not phrase:
+        return None
+    quantity = _quantity(tokens)
+    if any(word in text for word in QUESTION_WORDS):
+        return Plan(tool="check_stock", arguments={"product_name": phrase})
+    if any(word in text for word in STOCK_ADD_WORDS):
+        return Plan(tool="receive_delivery", arguments={"product_name": phrase, "quantity": quantity})
+    return Plan(tool="adjust_stock", arguments={"product_name": phrase, "quantity": quantity, "reason": "count"})
+
+
+def _catalog_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    phrase = _product_phrase(tokens)
+    wants_price = any(word in text for word in PRICE_CHANGE_WORDS) or any(
+        word in text for word in PRICE_WORDS
+    )
+    if wants_price and _amount_paise(tokens) and phrase:
+        return Plan(tool="set_price", arguments={"product_name": phrase, "price_paise": _amount_paise(tokens)})
+    if any(word in text for word in ADD_PRODUCT_WORDS) and _amount_paise(tokens) and phrase:
+        return Plan(
+            tool="add_product",
+            arguments={
+                "product_name": phrase,
+                "price_paise": _amount_paise(tokens),
+                "stock_qty": _stock_number(tokens),
+            },
+        )
+    if any(word in text for word in ALIAS_WORDS) and phrase:
+        return Plan(tool="add_alias", arguments={"product_name": phrase, "aliases": [phrase]})
+    if any(word in text for word in REMOVE_WORDS) and phrase:
+        return Plan(tool="disable_product", arguments={"product_name": phrase})
+    return None
+
+
+def _suppliers_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    phrase = _phrase_without(tokens, SUPPLIER_STOP)
+    if spoken.says(text, SUPPLIER_DUES_WORDS):
+        return Plan(tool="supplier_dues", arguments={})
+    if spoken.says(text, SUPPLIER_PAY_WORDS) and _amount_paise(tokens, limit=10**9) and phrase:
+        return Plan(
+            tool="pay_supplier",
+            arguments={"supplier_name": _namecase(phrase), "amount_paise": _amount_paise(tokens, limit=10**9)},
+        )
+    if any(word in text for word in LINK_WORDS):
+        product = _product_phrase(tokens)
+        if phrase and product:
+            return Plan(
+                tool="link_product_supplier",
+                arguments={
+                    "supplier_name": _namecase(phrase),
+                    "product_name": product,
+                    "usual_price_paise": _amount_paise(tokens) or 100,
+                },
+            )
+    if any(word in text for word in SUPPLIER_ADD_WORDS) and phrase:
+        return Plan(tool="add_supplier", arguments={"name": _namecase(phrase)})
+    if any(word in text for word in UPDATE_WORDS) and phrase:
+        return Plan(tool="update_supplier", arguments={"supplier_name": _namecase(phrase)})
+    return None
+
+
+def _order_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    if spoken.says(text, REORDER_WORDS):
+        return Plan(tool="reorder_suggest", arguments={})
+    if any(word in text for word in SEND_WORDS):
+        return Plan(tool="send_order", arguments={})
+    phrase = _product_phrase(tokens)
+    if any(word in text for word in UPDATE_WORDS) and phrase:
+        return Plan(tool="edit_order", arguments={"product_name": phrase, "quantity": _quantity(tokens)})
+    if phrase:
+        return Plan(
+            tool="draft_order",
+            arguments={"items": [{"product_name": phrase, "quantity": _quantity(tokens)}]},
+        )
+    return Plan(tool="draft_order", arguments={})
+
+
+def _inbox_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    if spoken.says(text, NO_WORDS):
+        return Plan(tool="reject", arguments={})
+    if spoken.says(text, YES_WORDS):
+        return Plan(tool="approve", arguments={})
+    return Plan(tool="next_item", arguments={})

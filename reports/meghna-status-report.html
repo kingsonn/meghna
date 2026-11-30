@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meghna — status report: AI architecture, data model, voice</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  :root {
+    --ink: #16181d;
+    --muted: #5c6270;
+    --line: #d8dbe2;
+    --bg-soft: #f4f5f8;
+    --done: #0f7b4f;
+    --done-bg: #e6f4ec;
+    --partial: #8a5a00;
+    --partial-bg: #fdf1dc;
+    --differs: #1f4f9c;
+    --differs-bg: #e8effa;
+    --missing: #9c1f1f;
+    --missing-bg: #fbe9e9;
+    --new: #6b2fa0;
+    --new-bg: #f2e9fb;
+  }
+  * { box-sizing: border-box; }
+  html, body { background: #fff; }
+  body {
+    margin: 0 auto;
+    max-width: 186mm;
+    padding: 10mm 6mm 16mm;
+    color: var(--ink);
+    font: 10.5px/1.5 -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  header.doc { border-bottom: 2px solid var(--ink); padding-bottom: 8px; margin-bottom: 14px; }
+  .kicker { font-size: 9px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 4px; }
+  h1 { font-size: 21px; line-height: 1.22; margin: 0 0 6px; letter-spacing: -.01em; }
+  .meta { font-size: 9.5px; color: var(--muted); margin: 0; }
+  .meta code { font-size: 9px; }
+
+  h2 { font-size: 13px; margin: 20px 0 6px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 11px; margin: 14px 0 4px; }
+  p { margin: 0 0 8px; }
+  ul { margin: 4px 0 8px; padding-left: 16px; }
+  li { margin: 0 0 3px; }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 9px; background: var(--bg-soft); padding: 0 2px; border-radius: 2px; }
+
+  .table-wrap { margin: 4px 0 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 0; font-size: 9.5px; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 4px 5px; border-bottom: 1px solid var(--line); }
+  th { font-size: 8.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); border-bottom: 1.5px solid var(--ink); font-weight: 600; }
+  td.status { width: 84px; }
+
+  .pill { display: inline-block; padding: 1px 5px; border-radius: 9px; font-size: 8.5px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+  .s-done { color: var(--done); background: var(--done-bg); }
+  .s-partial { color: var(--partial); background: var(--partial-bg); }
+  .s-differs { color: var(--differs); background: var(--differs-bg); }
+  .s-missing { color: var(--missing); background: var(--missing-bg); }
+  .s-new { color: var(--new); background: var(--new-bg); }
+  .muted { color: var(--muted); }
+
+  .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .card { border: 1px solid var(--line); border-radius: 5px; padding: 7px 8px; background: var(--bg-soft); min-width: 0; }
+  .card .n { font-size: 17px; font-weight: 700; line-height: 1.1; }
+  .card .l { font-size: 8.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+
+  .note { border-left: 3px solid var(--ink); padding: 6px 9px; background: var(--bg-soft); margin: 8px 0 10px; font-size: 9.5px; }
+  .legend { font-size: 9px; color: var(--muted); margin: 2px 0 10px; }
+  footer.doc { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 6px; font-size: 8.5px; color: var(--muted); }
+  @media (max-width: 560px) {
+    body { padding: 6mm 4mm 12mm; }
+    h1 { font-size: 18px; }
+    .summary { grid-template-columns: repeat(2, 1fr); }
+    table, tbody, tr, td { display: block; width: auto; }
+    thead { display: none; }
+    tr { border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; margin: 0 0 7px; }
+    td { border: 0; padding: 0; }
+    td:nth-child(1) { font-weight: 600; font-size: 10px; margin-bottom: 2px; }
+    td.status { display: inline-block; width: auto; margin-right: 10px; }
+    td:nth-child(2)::before { content: "Before: "; color: var(--muted); }
+    td:nth-child(3)::before { content: "Now: "; color: var(--muted); }
+    td:nth-child(4) { margin-top: 3px; font-size: 9px; color: #2b2f36; }
+    td:nth-child(4) code { font-size: 8.5px; }
+  }
+  @media print { body { padding: 0; max-width: none; } h2 { break-after: avoid; } h3 { break-after: avoid; } .table-wrap { overflow: visible; } }
+</style>
+</head>
+<body>
+
+<header class="doc">
+  <p class="kicker">Meghna · kirana voice back office</p>
+  <h1>Status report — AI architecture, data model and voice</h1>
+  <p class="meta">Audit of the working tree at <code>f3c9099</code> plus uncommitted edits · 29 Nov 2026 · read-only, no code changed · backend suite run for this report: <strong>159 passed</strong> in 183s (<code>python3 -m pytest -q backend/tests</code> against <code>meghna_test</code>)</p>
+</header>
+
+<p class="legend">
+  <span class="pill s-done">Done</span> as specified ·
+  <span class="pill s-partial">Partial</span> exists but incomplete ·
+  <span class="pill s-differs">Differs</span> built another way ·
+  <span class="pill s-missing">Missing</span> ·
+  <span class="pill s-new">New</span> row that did not exist in the last table
+</p>
+
+<div class="summary">
+  <div class="card"><div class="n">8</div><div class="l">rows closed this cycle</div></div>
+  <div class="card"><div class="n">3</div><div class="l">flipped Partial → Done</div></div>
+  <div class="card"><div class="n">7</div><div class="l">still open</div></div>
+  <div class="card"><div class="n">1</div><div class="l">new table tracked</div></div>
+</div>
+
+<h2>1 · Data model — <code>supabase/migrations/0001</code>–<code>0018</code></h2>
+
+<div class="table-wrap"><table class="wide">
+  <thead>
+    <tr><th>Spec item</th><th>Before</th><th>Now</th><th>What exists / evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>shop: name, owner, <code>preferred_language</code></td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-done">Done</span></td><td><code>0011_aliases_language.sql:9</code> adds the column; <code>models.py:36</code>; the <code>set_language</code> tool writes it.</td></tr>
+    <tr><td>products: name, unit, price, reorder_level, active</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>products</code> + <code>is_active</code>, unchanged.</td></tr>
+    <tr><td>product_aliases (all spoken names)</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-done">Done</span></td><td>Read by the matcher (<code>services/inventory.py:101,113</code>); written by the <code>add_alias</code> tool (<code>orchestrator/tools.py:1941</code>).</td></tr>
+    <tr><td>price_history</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>Written by <code>services/catalog.py</code>, unchanged.</td></tr>
+    <tr><td>inventory (source of truth)</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>inventory</code> + trigger → <code>products.stock_qty</code>; other writers raise.</td></tr>
+    <tr><td>suppliers: name, phone, notes</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>0012_supplier_notes.sql</code> adds <code>notes</code>; <code>0015_suppliers_rls.sql</code> keeps RLS on.</td></tr>
+    <tr><td>supplier_products (usual_price)</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>Used by the reorder workflow.</td></tr>
+    <tr><td>customers: name, phone</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>unchanged.</td></tr>
+    <tr><td>sales + sale_items, unit_price locked</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>0005</code> / <code>0008</code>; the <code>sale_lines</code> view keeps old reads working.</td></tr>
+    <tr><td>purchase_orders + po_items, 6 states</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>0006</code>.</td></tr>
+    <tr><td>deliveries + delivery_items, discrepancy</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>generated discrepancy column.</td></tr>
+    <tr><td>payments: direction, method, links</td><td><span class="pill s-differs">Differs</span></td><td><span class="pill s-differs">Differs</span></td><td>Table exists but nothing writes it: khata payments go to <code>credit_payments</code> + <code>ledger_entries</code>, supplier dues to <code>supplier_payments</code>. No model maps it.</td></tr>
+    <tr><td>khata_entries (balance is a sum)</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>source of truth; the <code>customer_balances</code> view sums it.</td></tr>
+    <tr><td>ledger_entries: append-only</td><td><span class="pill s-differs">Differs</span></td><td><span class="pill s-differs">Differs</span></td><td>Append-only and balanced pairs, but debit/credit accounts, not <code>qty_change</code> / <code>amount_change</code>. UPDATE raises <code>ledger_entries is append-only</code>.</td></tr>
+    <tr><td>proposals: expiry rules</td><td><span class="pill s-done">Done</span> <span class="muted">(backoffice 3 days)</span></td><td><span class="pill s-done">Done</span></td><td><code>engine/proposals.py:25-26</code> — live TTL 2 min, backoffice TTL 24 h. Both now match the spec.</td></tr>
+    <tr><td>idempotency_keys</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>engine/idempotency.py</code> <code>run_once</code>.</td></tr>
+    <tr><td>events: type, payload, processed</td><td><span class="pill s-differs">Differs</span></td><td><span class="pill s-differs">Differs</span></td><td>Still <code>published_at</code> + attempts instead of a <code>processed</code> flag.</td></tr>
+    <tr><td>audit_logs: who, what, before, after</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>written on every tool turn.</td></tr>
+    <tr><td>reply_templates</td><td><span class="pill s-partial">Partial</span> <span class="muted">(hardcoded lines)</span></td><td><span class="pill s-done">Done</span></td><td><code>services/reply_templates.py</code> (<code>seed</code>, <code>lookup</code>, <code>audio_for</code>, <code>audio_for_text</code>) + <code>0017_reply_template_audio.sql</code>; <code>models.py:564</code> stores pre-synthesized PCM.</td></tr>
+    <tr><td>model_usage: provider, model, tokens, latency</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>Also credits and <code>error_code</code>; fed by the router.</td></tr>
+    <tr><td>LangGraph checkpoint tables</td><td><span class="muted">—</span></td><td><span class="pill s-new">New · Done</span></td><td><code>0018_langgraph_checkpoints.sql</code>.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>2 · Voice pipeline</h2>
+
+<div class="table-wrap"><table class="wide">
+  <thead>
+    <tr><th>Spec item</th><th>Before</th><th>Now</th><th>What exists / evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Pipecat (STT → brain → TTS)</td><td><span class="pill s-differs">Differs</span> <span class="muted">(hand-rolled turn)</span></td><td><span class="pill s-done">Done</span></td><td><code>voice/pipeline.py:22-27</code> builds the Pipecat graph: <code>SarvamSTTService</code> → <code>handle_turn</code> → <code>SarvamTTSService</code>; socket at <code>api/routes.py:503</code> (<code>/voice/ws</code>); browser client <code>src/lib/live.ts</code> sends 16 kHz mono PCM16.</td></tr>
+    <tr><td>Sarvam Saaras, translate + native</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-partial">Partial</span></td><td><code>providers/sarvam.py:69</code> still sends <code>mode: "transcribe"</code> only — native script works, translate mode is not selectable.</td></tr>
+    <tr><td>Sarvam Bulbul streaming TTS</td><td><span class="pill s-differs">Differs</span> <span class="muted">(browser speechSynthesis)</span></td><td><span class="pill s-done">Done</span></td><td><code>pipeline.py:27</code> <code>SarvamTTSService</code>; common lines skip TTS as pre-synthesized PCM (<code>pipeline.py:64-65</code>).</td></tr>
+    <tr><td>Barge-in</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-partial">Still Partial</span></td><td>No VAD analyser or interruption wiring in the pipeline, and no cancel frame from the browser: the mic keeps streaming while she speaks.</td></tr>
+    <tr><td>"haan ji" filler while thinking</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-missing">Still Missing</span></td><td>No filler line in <code>app/messages.py</code>; nothing is spoken between the transcript and the reply.</td></tr>
+    <tr><td>Reply in last spoken language</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>app/language.py</code>; the session language follows the transcript, <code>set_language</code> persists it.</td></tr>
+    <tr><td>reply_templates for common replies</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-done">Done</span></td><td>Same service as §1; seeded per language, rows shared across shops (<code>shop_id null</code>).</td></tr>
+    <tr><td>Free-form Hinglish + numbers spoken</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-partial">Partial</span></td><td>Free-form input works; <code>spoken_rupees</code> / <code>spoken_count</code> exist; no translation step.</td></tr>
+    <tr><td>Streaming sentence by sentence</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-partial">Partial</span></td><td>One text frame per turn: the TTS service streams that single reply, but sentences are not chunked as they are generated.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>3 · AI architecture — brain, engine, back office</h2>
+
+<div class="table-wrap"><table class="wide">
+  <thead>
+    <tr><th>Spec item</th><th>Before</th><th>Now</th><th>What exists / evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>One live agent, modes</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>engine/modes.py:21</code> — IDLE, SETUP, SALE, KHATA, STOCK, CATALOG, SUPPLIERS, SUPPLIER_ORDER.</td></tr>
+    <tr><td>Per-mode tool tables (the named tools)</td><td><span class="pill s-differs">Differs</span> <span class="muted">(IDLE offered everything)</span></td><td><span class="pill s-done">Done</span></td><td><code>engine/modes.py</code> per-mode tables; IDLE holds entry points and quick reads only; the spec tools exist (<code>add_alias</code>, <code>disable_product</code>, <code>add_supplier</code>, <code>receive_delivery</code>, <code>reorder_suggest</code>, <code>supplier_dues</code>, <code>pay_supplier</code>, <code>expiry_check</code>).</td></tr>
+    <tr><td>Always-available confirm / reject / back_to_idle / help</td><td><span class="pill s-partial">Partial</span> <span class="muted">(word detection only)</span></td><td><span class="pill s-done">Done</span></td><td>All four are <code>ToolSpec</code>s offered in every mode, not a string match.</td></tr>
+    <tr><td>Router Groq→Cerebras, quota-aware, logs usage</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>routing/catalog.py:76</code> chains (groq → cerebras → gemini); the router writes <code>model_usage</code>.</td></tr>
+    <tr><td>Validate every tool call</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td>Pydantic models in <code>orchestrator/tools.py</code>; bad arguments speak <code>messages.unclear_arguments</code>.</td></tr>
+    <tr><td>Reads immediate; money/stock → proposal + "yes"</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>engine.begin</code> / <code>apply</code>; 20 tools carry <code>requires_confirmation=True</code>.</td></tr>
+    <tr><td>Per-language yes/no lists, LLM fallback for ambiguous answers</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-done">Done</span></td><td>Vendor word lists at <code>orchestrator.py:54</code>; <code>_llm_verdict</code> at <code>:438</code> and <code>:540</code> decides answers the lists miss.</td></tr>
+    <tr><td>Confirm = one Postgres function per action</td><td><span class="pill s-differs">Differs</span></td><td><span class="pill s-differs">Differs</span></td><td>The four SQL functions exist in <code>0007</code>, but the app path writes through Python services + <code>run_once</code>. Both paths are idempotent; neither calls the other.</td></tr>
+    <tr><td>Ledger + audit + event inside one transaction</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>services/*</code> and the orchestrator share the session; <code>services/ledger.py</code> is the only ledger writer.</td></tr>
+    <tr><td>LangGraph + Postgres checkpointer</td><td><span class="pill s-differs">Differs</span> <span class="muted">(custom worker)</span></td><td><span class="pill s-done">Done</span></td><td><code>backoffice/graph.py</code> runs the workflow; <code>worker.py:75</code> invokes it, thread id at <code>:56</code>; <code>workflow_runs</code> stays the operator view.</td></tr>
+    <tr><td>Worker reads unprocessed events</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>FOR UPDATE SKIP LOCKED</code>, 3 attempts then parked.</td></tr>
+    <tr><td>Pause = backoffice proposal; resume by thread</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>workflow_thread_id</code>; answering the inbox item closes the run.</td></tr>
+    <tr><td>Brain mentions inbox in IDLE (max 2)</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-done">Done</span></td><td><code>_mention_inbox</code>, <code>orchestrator.py:128</code>; the inbox is no longer HTTP-only.</td></tr>
+    <tr><td>supplier_order: draft, send, wait reply, compare prices</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-done">Done</span></td><td><code>services/supplier_replies.py</code> simulates the supplier and now shorts the biggest line / raises the dearest price instead of <code>% 3</code>; the <code>supplier_reply_check</code> workflow (<code>workflows.py:273</code>) turns a reply into an inbox decision.</td></tr>
+    <tr><td>khata_reminder</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>workflows.py:159</code>.</td></tr>
+    <tr><td>morning_brief (2 pm summary)</td><td><span class="pill s-partial">Partial</span></td><td><span class="pill s-partial">Still Partial</span></td><td>The workflow exists and is routed, but it is enqueued only by the <code>--morning</code> worker flag (<code>worker.py:169-198</code>), so the 14:00 trigger still depends on outside cron.</td></tr>
+    <tr><td>delivery_check (flag shortages)</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>workflows.py:211</code>.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>4 · UI surface</h2>
+
+<div class="table-wrap"><table class="wide">
+  <thead>
+    <tr><th>Spec item</th><th>Before</th><th>Now</th><th>What exists / evidence</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>One big talk button</td><td><span class="pill s-done">Done</span></td><td><span class="pill s-done">Done</span></td><td><code>src/App.tsx</code> — a single orb, camera and mic behind it.</td></tr>
+    <tr><td>Toasts</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-done">Done</span></td><td><code>src/App.tsx:621</code>, <code>role="status"</code>; set on saved turns and pending-work counts (<code>:255-257</code>).</td></tr>
+    <tr><td>Model-usage dashboard</td><td><span class="pill s-missing">Missing</span></td><td><span class="pill s-done">Done</span></td><td><code>/dashboard</code> → <code>ModelUsagePage</code> (<code>src/main.tsx:13</code>); 15 s refresh, reads the routing/usage API, kept off the shop screen.</td></tr>
+  </tbody>
+</table></div>
+
+<h2>5 · What moved, what did not</h2>
+
+<h3>Closed this cycle — 8 rows</h3>
+<ul>
+  <li>Pipecat + Sarvam Bulbul TTS replaced the browser-only turn path (<code>voice/pipeline.py</code>, <code>/voice/ws</code>).</li>
+  <li>LangGraph workflow with a Postgres checkpointer (<code>backoffice/graph.py</code>, <code>0018</code>).</li>
+  <li>Per-mode tool tables, so IDLE no longer offers every tool.</li>
+  <li>confirm / reject / back_to_idle / help became real tools in every mode.</li>
+  <li>LLM fallback for ambiguous yes/no answers.</li>
+  <li>reply_templates as a table plus pre-synthesized PCM (<code>0017</code>).</li>
+  <li>IDLE mentions the pending inbox; a supplier reply becomes an inbox decision with a counter-offer.</li>
+  <li>Toasts and the model-usage dashboard.</li>
+</ul>
+<p>Three more rows flipped from Partial or Differs to Done without work of their own: <code>shops.preferred_language</code> (<code>0011</code>), <code>product_aliases</code> now read and written, and the backoffice proposal TTL corrected from 3 days to 24 h (<code>proposals.py:26</code>).</p>
+
+<h3>Still open — 7</h3>
+<ul>
+  <li><strong>payments</strong> has no writer; khata and supplier dues use their own tables.</li>
+  <li><strong>events</strong> still has no <code>processed</code> column (<code>published_at</code> + attempts).</li>
+  <li><strong>ledger_entries</strong> keeps debit/credit accounts rather than the spec's change columns.</li>
+  <li>The app confirm path bypasses the four SQL functions in <code>0007</code>.</li>
+  <li>Sarvam runs <code>transcribe</code> only; translate mode is not selectable.</li>
+  <li>No spoken filler between transcript and reply.</li>
+  <li>Morning brief needs an external cron flag instead of an in-process 14:00 clock.</li>
+</ul>
+
+<div class="note">
+  <strong>Not verified:</strong> barge-in and sentence-level streaming are judged from the code only — both need a live microphone, and the voice pipeline was not exercised for this report. Every other claim above cites the file and line it comes from. The only executable check run here was the backend suite (<strong>159 passed</strong>).
+</div>
+
+<footer class="doc">
+  Meghna status report · 29 Nov 2026 · generated from the working tree · no source file was modified · assumptions: the "previous table" is the attached audit at migrations <code>0001</code>–<code>0010</code>, so every "Before" column is read against that snapshot.
+</footer>
+
+</body>
+</html>

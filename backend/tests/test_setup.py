@@ -125,7 +125,8 @@ def test_ready_shop_sells_without_setup_steps(client, scratchpad):
 
     body = _turn(client, session, "2 किलो चीनी बेच दो").json()
 
-    assert body["status"] in {"needs_confirmation", "saved"}
+    assert body["status"] == "answer"
+    assert body["tool"] == "start_sale"
     assert (body.get("data") or {}).get("setup") is None
 
 
@@ -189,3 +190,41 @@ def test_unusable_stock_arguments_are_asked_for_again_not_read_aloud(client, emp
     assert body["next"] == "command"
     _, row = _shop_row()
     assert row.status == "pending"
+
+
+def test_first_sentence_is_stocked_instead_of_being_replaced_by_the_greeting(client, empty_shop, scratchpad):
+    """A new owner's first words are usually the stock list itself; the opening line must not eat it."""
+    session = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    body = _turn(client, session, "चीनी 20 किलो 44 रुपये, आटा 10 किलो 30 रुपये").json()
+
+    assert body["status"] == "needs_confirmation"
+    assert body["tool"] == "setup_add_stock"
+    _, row = _shop_row()
+    assert row.status == "pending" and row.items_count == 0
+
+
+def test_confirmed_setup_finish_lands_in_idle_not_catalog():
+    """Finishing setup must leave the owner free to sell; CATALOG refuses every sale tool."""
+    from app.engine.modes import Mode, after_confirmation
+
+    assert after_confirmation(Mode.SETUP, "setup_finish") == Mode.IDLE
+    assert after_confirmation(Mode.SETUP, "setup_add_stock") == Mode.SETUP
+
+
+def test_worked_examples_only_name_tools_the_planner_has():
+    """The prompt's examples are what the model copies, so a dead name there becomes an unknown tool."""
+    import re
+
+    from app.orchestrator.tools import TOOLS
+    from app.providers.prompt import EXAMPLES
+
+    named = {
+        name
+        for pairs in EXAMPLES.values()
+        for _, answer in pairs
+        for name in re.findall(r'"tool":\s*(?:null|"([^"]+)")', answer)
+        if name
+    }
+    assert named
+    assert named <= set(TOOLS)

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Turn } from '../api';
 import type { Copy, Language, TurnStatus } from '../i18n';
 import { useRecorder } from '../lib/useRecorder';
@@ -19,8 +19,6 @@ type Props = {
   sessionReady: boolean;
   onSubmitText: (text: string) => Promise<void>;
   onSubmitAudio: (audio: Blob) => Promise<void>;
-  onSubmitInvoice: (file: File) => Promise<void>;
-  invoiceBusy: boolean;
 };
 
 export function SpeakStage({
@@ -33,15 +31,11 @@ export function SpeakStage({
   sessionReady,
   onSubmitText,
   onSubmitAudio,
-  onSubmitInvoice,
-  invoiceBusy,
 }: Props) {
   const { supported, start, stop } = useRecorder();
   const [recording, setRecording] = useState(false);
   const [typedOpen, setTypedOpen] = useState(false);
   const [draft, setDraft] = useState('');
-  const [invoiceError, setInvoiceError] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const live = recording;
   const effective: TurnStatus = live ? 'listening' : busy ? 'thinking' : status;
@@ -75,18 +69,6 @@ export function SpeakStage({
   const quick = async (text: string) => {
     if (busy) return;
     await onSubmitText(text);
-  };
-
-  const pickInvoice = async (file: File | undefined) => {
-    if (!file) return;
-    setInvoiceError(false);
-    try {
-      await onSubmitInvoice(file);
-    } catch {
-      setInvoiceError(true);
-    } finally {
-      if (fileRef.current) fileRef.current.value = '';
-    }
   };
 
   const hint = mockMode ? copy.micMock : !supported ? copy.micUnsupported : copy.micHint;
@@ -194,25 +176,7 @@ export function SpeakStage({
         >
           {copy.typedToggle}
         </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          disabled={invoiceBusy}
-          onClick={() => fileRef.current?.click()}
-        >
-          {invoiceBusy ? copy.invoiceReading : copy.invoiceLabel}
-        </button>
-        <input
-          ref={fileRef}
-          className="sr-only"
-          type="file"
-          accept="image/*"
-          aria-label={copy.invoiceLabel}
-          onChange={(event) => void pickInvoice(event.target.files?.[0])}
-        />
       </div>
-      <p className="invoice-note">{copy.invoiceHint}</p>
-      {invoiceError ? <p className="banner">{copy.invoiceFailed}</p> : null}
 
       {typedOpen ? (
         <form

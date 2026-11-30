@@ -29,7 +29,7 @@ def plan_for(case):
         transcript=case["text"],
         language=case["language"],
         tools=docs,
-        shop_context={},
+        shop_context={"mode": case.get("mode", "IDLE")},
         history=[],
     )
 
@@ -52,5 +52,6 @@ def test_eval_set_covers_every_language_and_form():
     """Guard against a set that quietly shrinks to one easy language."""
     loaded = cases()
     assert {case["language"] for case in loaded} == {"hi", "mr", "en"}
-    assert sum(case["tool"] == "record_sale" for case in loaded) >= 9
+    assert sum(case["tool"] == "start_sale" for case in loaded) >= 9
+    assert any(case.get("mode") for case in loaded), "the set must exercise non-IDLE modes too"
     assert any(case["tool"] is None for case in loaded)

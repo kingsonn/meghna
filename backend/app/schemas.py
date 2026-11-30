@@ -22,6 +22,7 @@ class ShopContext(BaseModel):
     owner_name: str
     address: str
     currency: str
+    preferred_language: str = "hi"
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -97,6 +98,8 @@ class MetaResponse(BaseModel):
     languages: list[Language]
     shop: ShopContext
     shop_info: dict[str, Any]
+    voice_pipeline: str
+    voice_latency_target_ms: int
 
 
 class SessionResponse(BaseModel):
@@ -186,7 +189,7 @@ class RoutingModelOut(BaseModel):
     call_limit: int
     tokens_used: int
     token_limit: int
-    credits_used: int
+    credits_used: float
     credit_budget: int
     avg_latency_ms: int
     failures: int
@@ -205,7 +208,7 @@ class RoutingCallOut(BaseModel):
     task: str
     tokens_in: int
     tokens_out: int
-    credits: int
+    credits: float
     latency_ms: int
     ok: bool
     error_code: str | None
@@ -220,7 +223,7 @@ class RoutingResponse(BaseModel):
     rules: list[RoutingRuleOut]
     recent_calls: list[RoutingCallOut]
     calls_today: int
-    credits_today: int
+    credits_today: float
     credit_budget: int
     saved_ms_vs_baseline: int
 
@@ -254,3 +257,8 @@ class WorkerTick(BaseModel):
     done: int
     failed: int
     ignored: int
+
+
+class SpeechRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=400)
+    language: Literal["hi", "mr", "en"] = "hi"

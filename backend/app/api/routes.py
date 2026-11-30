@@ -2,9 +2,10 @@
 
 import logging
 import time
+from contextvars import ContextVar
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -12,11 +13,10 @@ from app import messages
 from app.backoffice import inbox as backoffice
 from app.backoffice import worker
 from app.config import Settings, get_settings
-from app.db import get_db
+from app.db import get_db, SessionLocal
 from app.models import Shop
 from app.orchestrator.orchestrator import Orchestrator, language_of
-from app.orchestrator.session_manager import PendingIntent, SessionNotFound, SessionState, SessionStore
-from app.orchestrator.tools import TOOLS, RecordPurchaseArgs, ToolContext
+from app.orchestrator.session_manager import PendingIntent, SessionNotFound, SessionStore
 from app.providers.registry import Providers
 from app.schemas import (
     AuditEntryOut,
@@ -31,11 +31,20 @@ from app.schemas import (
     RoutingResponse,
     SessionResponse,
     ShopContext,
+    SpeechRequest,
     TurnResponse,
     WorkerTick,
 )
 from app.routing import router as routing_router
-from app.services import analytics, audit, inventory, orders as order_service, shops
+from app.services import (
+    analytics,
+    audit,
+    devices,
+    inventory,
+    orders as order_service,
+    reply_templates,
+    shops,
+)
 from app.services.errors import MeghnaError, ProviderError, ShopNotFound
 
 logger = logging.getLogger(__name__)
@@ -52,15 +61,13 @@ SIGHT_WORDS = (
 )
 
 
-def wants_sight(text: str) -> bool:
-    lowered = " ".join(text.lower().split())
-    return any(word in lowered for word in SIGHT_WORDS)
-
-
 # Process-wide singletons, created in app.main's lifespan.
 orchestrator: Orchestrator | None = None
 sessions: SessionStore | None = None
 providers: Providers | None = None
+
+# The browser's id for this request, set by the middleware in app.main and read by current_shop.
+DEVICE_ID: ContextVar[str | None] = ContextVar("device_id", default=None)
 
 
 def _store() -> SessionStore:
@@ -76,7 +83,14 @@ def _engine_orchestrator() -> Orchestrator:
 
 
 def current_shop(db: Session, settings: Settings) -> Shop:
-    """The only place a request is bound to a shop. shop_id never comes from the client."""
+    """The only place a request is bound to a shop. shop_id never comes from the client.
+
+    A browser sends the id the app generated for it, and owns the shop created for that id; a
+    request without one (curl, tests, the seeded demo) gets the configured demo shop.
+    """
+    device_id = DEVICE_ID.get()
+    if device_id:
+        return devices.resolve(db, device_id)
     try:
         return shops.get_by_slug(db, settings.demo_shop_slug)
     except ShopNotFound as exc:
@@ -103,17 +117,44 @@ def meta(db: Annotated[Session, Depends(get_db)]) -> MetaResponse:
         languages=["hi", "mr", "en"],
         shop=ShopContext.model_validate(shop),
         shop_info=shops.info(db, shop),
+        voice_pipeline=(
+            "pipecat" if settings.voice_pipeline == "pipecat" and settings.sarvam_api_key else "browser"
+        ),
+        voice_latency_target_ms=settings.voice_latency_target_ms,
     )
+
+
+@router.post("/tts")
+def speak(body: SpeechRequest, db: Annotated[Session, Depends(get_db)]) -> Response:
+    """Sarvam audio for one reply, so the browser plays the same female voice the socket uses.
+
+    Hot lines come from their stored PCM; anything else is synthesized once. A provider failure is
+    a 503 and the client simply leaves the text on screen.
+    """
+    settings = get_settings()
+    cached = reply_templates.audio_for_text(db, body.text, body.language)
+    if cached is not None:
+        return Response(content=reply_templates.wav_from_pcm(*cached), media_type="audio/wav")
+    try:
+        pcm, rate = reply_templates.synthesize(body.text, body.language, settings)
+    except Exception as exc:  # noqa: BLE001 - any provider fault means "no audio this time"
+        logger.warning("tts unavailable: %s", exc)
+        raise HTTPException(status_code=503, detail="speech unavailable") from exc
+    return Response(content=reply_templates.wav_from_pcm(pcm, rate), media_type="audio/wav")
 
 
 @router.post("/sessions", response_model=SessionResponse, status_code=201)
 def create_session(
     db: Annotated[Session, Depends(get_db)],
-    language: str = Query(default="hi"),
+    language: str | None = Query(default=None),
 ) -> SessionResponse:
     settings = get_settings()
     shop = current_shop(db, settings)
-    state = _store().create(db, shop_id=shop.id, language=language_of(language))
+    state = _store().create(
+        db,
+        shop_id=shop.id,
+        language=language_of(language, fallback=language_of(getattr(shop, "preferred_language", None))),
+    )
     return SessionResponse(session_id=state.id, shop=ShopContext.model_validate(shop), language=state.language)
 
 
@@ -137,17 +178,13 @@ async def turn(
     db: Annotated[Session, Depends(get_db)],
     text: Annotated[str | None, Form()] = None,
     language: Annotated[str | None, Form()] = None,
-    labels: Annotated[str | None, Form()] = None,
     audio: Annotated[UploadFile | None, File()] = None,
-    image: Annotated[UploadFile | None, File()] = None,
 ) -> TurnResponse:
-    """One spoken turn, optionally with the camera frame that was showing at the time.
+    """One spoken turn. Voice only: the camera-to-vision path is parked until its new blueprint.
 
-    The frame never reaches the database. A flash vision model reads it into one sentence (or, when
-    it is a supplier invoice, into line items the shopkeeper still has to confirm), and that sentence
-    is the only thing the reasoning model gets to see. The read only runs on a turn that is about
-    something visible, because a vision call in front of every spoken command costs a second of
-    latency for nothing.
+    Frames and detector labels used to ride along here for a flash vision model. They are gone: the
+    on-device MediaPipe detector stays in the browser, but nothing is sent to a vision model until
+    that design is back.
     """
     started = time.monotonic()
     timings: dict[str, int] = {}
@@ -193,71 +230,24 @@ async def turn(
                 )
             timings["speech"] = int((time.monotonic() - heard_at) * 1000)
 
-    scene: str | None = None
-    if image is not None and (not transcript or wants_sight(transcript)):
-        frame = await image.read()
-        if frame:
-            if len(frame) > 8 * 1024 * 1024:
-                raise HTTPException(status_code=413, detail="Camera frames are limited to 8 MB")
-            active = providers
-            if active is None:
-                raise HTTPException(status_code=503, detail="Providers are not ready")
-            hints = [label.strip() for label in (labels or "").split(",") if label.strip()][:8]
-            seen_at = time.monotonic()
-            try:
-                seen = active.inference.read_scene(
-                    image=frame,
-                    mime_type=image.content_type or "image/jpeg",
-                    question=transcript,
-                    hints=hints,
-                    language=state.language,
-                )
-            except ProviderError as exc:
-                # Seeing is an upgrade, not a requirement: the turn still goes through on voice.
-                logger.warning("camera read failed: %s", exc.message)
-            else:
-                if seen.kind == "invoice":
-                    timings["vision"] = int((time.monotonic() - seen_at) * 1000)
-                    return _park_invoice(db, shop, state, frame, image.content_type or "image/jpeg")
-                scene = seen.summary or None
-            timings["vision"] = int((time.monotonic() - seen_at) * 1000)
-
     if not transcript:
-        # Nobody said anything, but the camera did: answer with what the phone saw.
-        if scene:
-            _store().save(db, state)
-            timings["total"] = int((time.monotonic() - started) * 1000)
-            return TurnResponse(
-                session_id=state.id,
-                status="answer",
-                reply=scene,
-                transcript="",
-                language=state.language,
-                followup=messages.anything_else(state.language),
-                next="followup",
-                timings=timings,
-            )
         _store().save(db, state)
         raise HTTPException(status_code=400, detail=messages.empty_transcript(state.language))
 
-    response = _engine_orchestrator().handle_turn(
-        db=db, shop=shop, session=state, transcript=transcript, scene=scene
-    )
+    response = _engine_orchestrator().handle_turn(db=db, shop=shop, session=state, transcript=transcript)
     _store().save(db, state)
     timings["total"] = int((time.monotonic() - started) * 1000)
     response.timings = timings
     logger.info(
-        "turn session=%s status=%s tool=%s next=%s lang=%s speech_ms=%s vision_ms=%s total_ms=%s text=%r scene=%r",
+        "turn session=%s status=%s tool=%s next=%s lang=%s speech_ms=%s total_ms=%s text=%r",
         state.id,
         response.status,
         response.tool,
         response.next,
         state.language,
         timings.get("speech"),
-        timings.get("vision"),
         timings["total"],
         transcript,
-        scene,
     )
     return response
 
@@ -271,104 +261,6 @@ def dashboard(
     settings = get_settings()
     shop = current_shop(db, settings)
     return analytics.dashboard(db, shop.id, days=7 if range == "week" else 1)
-
-
-@router.post("/sessions/{session_id}/invoice", response_model=TurnResponse)
-async def scan_invoice(
-    session_id: str,
-    db: Annotated[Session, Depends(get_db)],
-    image: Annotated[UploadFile, File()],
-    language: Annotated[str | None, Form()] = None,
-) -> TurnResponse:
-    """Read a supplier invoice photo into a parked purchase, waiting for a spoken yes.
-
-    The image only ever goes to the inference provider. Nothing is written here: the same
-    confirmation path as a sale applies, so an invoice is never posted on the photo alone.
-    """
-    settings = get_settings()
-    shop = current_shop(db, settings)
-    try:
-        state = _store().get(db, session_id)
-    except SessionNotFound as exc:
-        raise HTTPException(status_code=404, detail=exc.message) from exc
-    if language:
-        state.language = language_of(language, state.language)
-
-    payload = await image.read()
-    if not payload:
-        raise HTTPException(status_code=400, detail=messages.invoice_empty(state.language))
-    if len(payload) > 8 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Invoice photos are limited to 8 MB")
-
-    return _park_invoice(db, shop, state, payload, image.content_type or "image/jpeg")
-
-
-def _park_invoice(
-    db: Session, shop: Shop, state: SessionState, payload: bytes, mime_type: str
-) -> TurnResponse:
-    """Read the invoice and park it as a purchase, waiting for the same spoken yes a sale needs."""
-    active = providers
-    if active is None:
-        raise HTTPException(status_code=503, detail="Providers are not ready")
-    try:
-        draft = active.inference.read_invoice(
-            image=payload,
-            mime_type=mime_type,
-            language=state.language,
-        )
-    except ProviderError as exc:
-        logger.warning("invoice reader failed: %s", exc.message)
-        _store().save(db, state)
-        return TurnResponse(
-            session_id=state.id,
-            status="error",
-            reply=messages.provider_failed(state.language),
-            transcript="",
-            language=state.language,
-            error_code=exc.code,
-        )
-
-    spec = TOOLS["record_purchase"]
-    try:
-        args = RecordPurchaseArgs.model_validate(
-            {
-                "supplier_name": draft.supplier_name,
-                "invoice_number": draft.invoice_number,
-                "lines": [line.model_dump() for line in draft.lines],
-            }
-        )
-        assert spec.preflight is not None
-        proposal = spec.preflight(
-            ToolContext(db=db, shop=shop, language=state.language, transcript="invoice photo"), args
-        )
-    except MeghnaError as exc:
-        logger.warning("invoice could not be matched to products: %s", exc.message)
-        _store().save(db, state)
-        return TurnResponse(
-            session_id=state.id,
-            status="error",
-            reply=messages.invoice_unmatched(exc.message, state.language),
-            transcript="invoice photo",
-            language=state.language,
-            error_code=exc.code,
-        )
-
-    state.pending = PendingIntent(
-        tool="record_purchase",
-        arguments=args.model_dump(),
-        proposal=proposal,
-        transcript="invoice photo",
-    )
-    _store().save(db, state)
-    return TurnResponse(
-        session_id=state.id,
-        status="needs_confirmation",
-        reply=proposal,
-        transcript="invoice photo",
-        language=state.language,
-        tool="record_purchase",
-        data={"invoice": draft.model_dump()},
-    )
 
 
 @router.get("/ledger", response_model=LedgerResponse)
@@ -490,3 +382,46 @@ def load_inbox_item(
     state.mode = "INBOX"
     _store().save(db, state)
     return SessionResponse(session_id=state.id, shop=ShopContext.model_validate(shop), language=state.language)
+
+
+@router.websocket("/voice/ws")
+async def voice_socket(websocket: WebSocket, session_id: str, device: str | None = None) -> None:
+    """The realtime voice path: PCM up, transcript and speech back down one socket.
+
+    Refused (1013) when the pipeline is switched off or has no Sarvam key, which is the browser's
+    signal to keep using Web Speech. A turn inside here runs the same orchestrator as the HTTP turn.
+    """
+    settings = get_settings()
+    store = sessions
+    engine = orchestrator
+    if settings.voice_pipeline != "pipecat" or not settings.sarvam_api_key or store is None or engine is None:
+        await websocket.close(code=1013)
+        return
+
+    token = DEVICE_ID.set(device or None)
+    db = SessionLocal()
+    try:
+        shop = current_shop(db, settings)
+        state = store.get(db, session_id)
+        shop_id = shop.id
+    except MeghnaError:
+        await websocket.close(code=1008)
+        return
+    finally:
+        db.close()
+        DEVICE_ID.reset(token)
+
+    await websocket.accept()
+    from app.voice.pipeline import run_voice_session
+
+    try:
+        await run_voice_session(
+            websocket,
+            settings=settings,
+            session=state,
+            shop_id=shop_id,
+            store=store,
+            orchestrator_factory=lambda: engine,
+        )
+    except Exception:  # noqa: BLE001 - a dropped socket is normal; the browser falls back
+        logger.exception("voice session ended")

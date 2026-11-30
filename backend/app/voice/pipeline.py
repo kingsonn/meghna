@@ -1,0 +1,262 @@
+"""The Pipecat pipeline: microphone in, Sarvam STT, the orchestrator, Sarvam TTS, speaker out.
+
+The orchestrator is unchanged — a websocket turn and an HTTP turn run the same `handle_turn`, so
+a tool call behaves identically whichever door it came through. What this module adds is the parts
+the browser cannot do: streaming transcription, interruption, and a reply that starts playing in
+one audio chunk instead of waiting for a synthesized file.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+
+from pipecat.frames.frames import (
+    Frame,
+    OutputAudioRawFrame,
+    TTSSpeakFrame,
+    TranscriptionFrame,
+)
+from pipecat.pipeline.pipeline import Pipeline
+from pipecat.pipeline.runner import PipelineRunner
+from pipecat.pipeline.task import PipelineParams, PipelineTask
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
+from pipecat.services.sarvam.stt import SarvamSTTService
+from pipecat.services.sarvam.tts import SarvamTTSService
+from pipecat.transports.websocket.fastapi import (
+    FastAPIWebsocketParams,
+    FastAPIWebsocketTransport,
+)
+
+from app import messages
+from app.config import Settings
+from app.db import SessionLocal
+from app.models import Shop
+from app.services import reply_templates
+from app.services.reply_templates import LANGUAGE_CODES
+from app.voice.serializer import SAMPLE_RATE, ControlChannel, RawPcmSerializer
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class TurnClock:
+    """When the owner stopped speaking, and when the first sound went back."""
+
+    started_at: float | None = None
+    first_audio_ms: int | None = None
+
+    def start(self) -> None:
+        self.started_at = time.perf_counter()
+        self.first_audio_ms = None
+
+    def since_start_ms(self) -> int:
+        if self.started_at is None:
+            return 0
+        return int((time.perf_counter() - self.started_at) * 1000)
+
+
+class MeghnaProcessor(FrameProcessor):
+    """One turn: transcript in, spoken reply out.
+
+    A hot line (`reply_templates`) is pushed as raw PCM straight away, skipping the TTS round trip;
+    everything else goes out as text for the TTS service to speak.
+    """
+
+    def __init__(
+        self,
+        *,
+        settings: Settings,
+        session,
+        shop_id: int,
+        store,
+        orchestrator_factory,
+        clock: TurnClock,
+        control: ControlChannel,
+    ):
+        super().__init__()
+        self._settings = settings
+        self._session = session
+        self._shop_id = shop_id
+        self._store = store
+        self._orchestrator_factory = orchestrator_factory
+        self._clock = clock
+        self._control = control
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame) and frame.text.strip():
+            text = frame.text.strip()
+            await self._control.send({"type": "transcript", "text": text})
+            await self._answer(text)
+            return
+        await self.push_frame(frame, direction)
+
+    async def _answer(self, text: str) -> None:
+        language = self._session.language
+        self._clock.start()
+        trace: dict = {}
+        try:
+            reply, audio, trace = await asyncio.to_thread(self._turn, text)
+        except Exception:  # noqa: BLE001 - a broken turn must still leave a voice in the room
+            logger.exception("voice turn failed")
+            reply, audio = messages.anything_else(language), None
+
+        # The words always go out as text: the screen shows them, and a line with no hot recording
+        # is spoken from this same text by the TTS service.
+        await self._control.send({"type": "reply", "text": reply})
+        if trace:
+            await self._control.send({"type": "trace", "trace": trace})
+        if audio is not None:
+            pcm, rate = audio
+            await self.push_frame(OutputAudioRawFrame(audio=pcm, sample_rate=rate, num_channels=1))
+        else:
+            # TTSSpeakFrame, never a bare TextFrame: the TTS service aggregates text into sentences
+            # and holds the last one until it is told the response has ended, so a lone TextFrame
+            # stopped the voice before the final words.
+            await self.push_frame(TTSSpeakFrame(text=reply))
+
+    def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict]:
+        db = SessionLocal()
+        try:
+            shop = db.get(Shop, self._shop_id)
+            response = self._orchestrator_factory().handle_turn(
+                db=db, shop=shop, session=self._session, transcript=text
+            )
+            self._store.save(db, self._session)
+            audio = reply_templates.audio_for_text(db, response.reply, self._session.language)
+            logger.info(
+                "voice turn status=%s tool=%s turn_ms=%s text=%r",
+                response.status,
+                response.tool,
+                self._clock.since_start_ms(),
+                text,
+            )
+            return response.reply, audio, dict(response.trace or {})
+        finally:
+            db.close()
+
+
+class LatencyTap(FrameProcessor):
+    """Times the first sound that leaves the pipeline and tells the browser about it."""
+
+    def __init__(self, clock: TurnClock, control: ControlChannel):
+        super().__init__()
+        self._clock = clock
+        self._control = control
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, OutputAudioRawFrame) and self._clock.first_audio_ms is None:
+            if self._clock.started_at is not None:
+                self._clock.first_audio_ms = self._clock.since_start_ms()
+                logger.info("voice first_audio_ms=%s", self._clock.first_audio_ms)
+                await self._control.send(
+                    {"type": "latency", "first_audio_ms": self._clock.first_audio_ms}
+                )
+        await self.push_frame(frame, direction)
+
+
+def build_pipeline(
+    websocket,
+    *,
+    settings: Settings,
+    session,
+    shop_id: int,
+    store,
+    orchestrator_factory,
+) -> PipelineTask:
+    if not settings.sarvam_api_key:
+        raise RuntimeError("SARVAM_API_KEY is required for the realtime voice pipeline")
+
+    serializer = RawPcmSerializer()
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True,
+            audio_out_enabled=True,
+            audio_in_sample_rate=SAMPLE_RATE,
+            audio_out_sample_rate=SAMPLE_RATE,
+            serializer=serializer,
+        ),
+    )
+    stt = SarvamSTTService(
+        api_key=settings.sarvam_api_key,
+        model=settings.sarvam_speech_model,
+        sample_rate=SAMPLE_RATE,
+    )
+    tts = SarvamTTSService(
+        api_key=settings.sarvam_api_key,
+        settings=SarvamTTSService.Settings(
+            model=settings.sarvam_tts_model,
+            voice=settings.sarvam_tts_speaker,
+            language=LANGUAGE_CODES.get(session.language, "hi-IN"),
+        ),
+        sample_rate=SAMPLE_RATE,
+    )
+    clock = TurnClock()
+    control = ControlChannel(websocket)
+    meghna = MeghnaProcessor(
+        settings=settings,
+        session=session,
+        shop_id=shop_id,
+        store=store,
+        orchestrator_factory=orchestrator_factory,
+        clock=clock,
+        control=control,
+    )
+    pipeline = Pipeline(
+        [
+            transport.input(),
+            stt,
+            meghna,
+            tts,
+            LatencyTap(clock, control),
+            transport.output(),
+        ]
+    )
+    return PipelineTask(
+        pipeline,
+        params=PipelineParams(
+            audio_in_sample_rate=SAMPLE_RATE,
+            audio_out_sample_rate=SAMPLE_RATE,
+        ),
+    )
+
+
+async def run_voice_session(
+    websocket,
+    *,
+    settings: Settings,
+    session,
+    shop_id: int,
+    store,
+    orchestrator_factory,
+) -> None:
+    task = build_pipeline(
+        websocket,
+        settings=settings,
+        session=session,
+        shop_id=shop_id,
+        store=store,
+        orchestrator_factory=orchestrator_factory,
+    )
+    runner = PipelineRunner(handle_sigint=False)
+    run = asyncio.create_task(runner.run(task))
+    try:
+        while not run.done():
+            await asyncio.sleep(0.5)
+            # A closed tab leaves no frames behind; without this the pipeline outlives the socket
+            # and blocks the server's shutdown.
+            if websocket.client_state.name != "CONNECTED":
+                break
+    finally:
+        if not run.done():
+            await task.cancel()
+            run.cancel()
+        try:
+            await run
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 - teardown is best effort
+            pass

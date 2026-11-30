@@ -41,24 +41,6 @@ class Transcript(BaseModel):
     language: Language | None = None
 
 
-class InvoiceLine(BaseModel):
-    """One line read from a supplier invoice. The product name is as printed on the paper."""
-
-    product_name: str = Field(min_length=1, max_length=80)
-    quantity: int = Field(gt=0, le=99999)
-    unit_cost_paise: int = Field(gt=0, le=100_000_000)
-
-
-class InvoiceDraft(BaseModel):
-    """The only shape a vision model may return for a photographed invoice."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    supplier_name: str = Field(default="", max_length=120)
-    invoice_number: str = Field(default="", max_length=60)
-    lines: list[InvoiceLine] = Field(default_factory=list)
-
-
 class SceneRead(BaseModel):
     """One glance through the customer's camera, as a vision model describes it in a sentence."""
 
@@ -96,8 +78,6 @@ class InferenceProvider(Protocol):
     """Reads what the camera sees. Never writes; a purchase found here is confirmed separately."""
 
     name: str
-
-    def read_invoice(self, *, image: bytes, mime_type: str, language: Language) -> InvoiceDraft: ...
 
     def read_scene(
         self,

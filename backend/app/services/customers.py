@@ -11,14 +11,43 @@ from app.services.errors import CreditOverpaid, CustomerNotFound, InvalidQuantit
 
 logger = logging.getLogger(__name__)
 
+SIMILARITY_FLOOR = 0.4
+SIMILARITY_MARGIN = 0.12
+
 
 def find_customer(db: Session, shop_id: int, name: str) -> Customer | None:
+    """Resolve a spoken name: exact, then every spoken word inside the stored name, then trigram.
+
+    "savita" has to find "Savita Devi" — the owner will not say the surname every time — but an
+    ambiguous match returns None so the caller can ask instead of charging the wrong khata.
+    """
     cleaned = name.strip()
     if not cleaned:
         return None
-    return db.scalars(
-        select(Customer).where(Customer.shop_id == shop_id, func.lower(Customer.name) == cleaned.lower())
-    ).first()
+    lowered = cleaned.lower()
+    customers = db.scalars(select(Customer).where(Customer.shop_id == shop_id)).all()
+    exact = [c for c in customers if c.name.lower() == lowered]
+    if exact:
+        return exact[0]
+
+    tokens = [part for part in lowered.split() if len(part) >= 3]
+    if tokens:
+        contained = [c for c in customers if all(part in c.name.lower() for part in tokens)]
+        if len(contained) == 1:
+            return contained[0]
+        if len(contained) > 1:
+            return None
+
+    scored = sorted(
+        ((db.scalar(select(func.similarity(Customer.name, cleaned)).where(Customer.id == c.id)) or 0, c)
+         for c in customers),
+        key=lambda pair: pair[0],
+        reverse=True,
+    )
+    scored = [(score, c) for score, c in scored if score >= SIMILARITY_FLOOR]
+    if scored and (len(scored) == 1 or scored[0][0] - scored[1][0] >= SIMILARITY_MARGIN):
+        return scored[0][1]
+    return None
 
 
 def get_or_create_customer(db: Session, shop_id: int, name: str) -> Customer:

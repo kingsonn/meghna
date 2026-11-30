@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.models import Proposal
 
 LIVE_TTL = timedelta(minutes=2)
-BACKOFFICE_TTL = timedelta(days=3)
+BACKOFFICE_TTL = timedelta(hours=24)
 
 
 def fingerprint(shop_id: int, tool: str, arguments: dict) -> str:

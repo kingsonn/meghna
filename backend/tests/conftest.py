@@ -10,6 +10,8 @@ os.environ.setdefault("SPEECH_PROVIDER", "mock")
 # Pin vision to mock: with a GEMINI_API_KEY exported, inference would otherwise auto-select
 # gemini_vision and the suite would call the network for every invoice test.
 os.environ.setdefault("INFERENCE_PROVIDER", "mock")
+# The API starts the Layer 3 worker thread; tests drive worker.tick themselves.
+os.environ.setdefault("BACKOFFICE_WORKER", "false")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

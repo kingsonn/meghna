@@ -23,6 +23,7 @@ from app.models import (
     PurchaseOrder,
     PurchaseOrderItem,
     Product,
+    ProductAlias,
     Purchase,
     PurchaseItem,
     SaleHeader,
@@ -30,7 +31,10 @@ from app.models import (
     Shop,
     ShopSetup,
     StockMovement,
+    Supplier,
+    SupplierProduct,
 )
+from app.services import reply_templates
 from app.services.purchases import line_total_paise
 from app.services.sales import compute_total_paise
 
@@ -47,6 +51,20 @@ PRODUCTS: list[dict] = [
     {"name": "Rice", "name_hi": "चावल", "name_mr": "तांदूळ", "unit": "kg", "price_paise": 5200, "stock_qty": 50},
     {"name": "Salt", "name_hi": "नमक", "name_mr": "मीठ", "unit": "kg", "price_paise": 2500, "stock_qty": 20},
     {"name": "Namkeen Mix", "name_hi": "नमकीन", "name_mr": "नमकीन", "unit": "packet", "price_paise": 2000, "stock_qty": 4},
+    {"name": "Maggi Noodles", "name_hi": "मैगी", "name_mr": "मॅगी", "unit": "packet", "price_paise": 1400, "stock_qty": 24,
+     "aliases": ["maggi", "noodles", "मैगी"]},
+    {"name": "Parle-G Biscuits", "name_hi": "पारले जी", "name_mr": "पारले जी", "unit": "packet", "price_paise": 1000, "stock_qty": 36,
+     "aliases": ["parle g", "biscuit", "बिस्किट"]},
+    {"name": "Coconut Oil", "name_hi": "नारियल तेल", "name_mr": "खोबरेल तेल", "unit": "litre", "price_paise": 21000, "stock_qty": 8,
+     "aliases": ["coconut oil", "नारियल तेल"]},
+    {"name": "Basmati Rice", "name_hi": "बासमती चावल", "name_mr": "बासमती तांदूळ", "unit": "kg", "price_paise": 11000, "stock_qty": 16},
+    {"name": "Chana Dal", "name_hi": "चना दाल", "name_mr": "हरभरा डाळ", "unit": "kg", "price_paise": 12000, "stock_qty": 10},
+    {"name": "Turmeric Powder", "name_hi": "हल्दी", "name_mr": "हळद", "unit": "packet", "price_paise": 4000, "stock_qty": 15},
+    {"name": "Red Chilli Powder", "name_hi": "लाल मिर्च", "name_mr": "लाल तिखट", "unit": "packet", "price_paise": 4500, "stock_qty": 14},
+    {"name": "Detergent Powder", "name_hi": "सर्फ", "name_mr": "सर्फ", "unit": "packet", "price_paise": 6000, "stock_qty": 22,
+     "aliases": ["detergent", "surf", "सर्फ"]},
+    {"name": "Toothpaste", "name_hi": "टूथपेस्ट", "name_mr": "टूथपेस्ट", "unit": "pc", "price_paise": 9500, "stock_qty": 18},
+    {"name": "Matchbox", "name_hi": "माचिस", "name_mr": "आगकाडी", "unit": "pc", "price_paise": 200, "stock_qty": 40},
 ]
 
 CUSTOMERS: list[dict] = [
@@ -55,6 +73,42 @@ CUSTOMERS: list[dict] = [
     {"name": "Fatima Bi", "phone": "98670 77889", "credit_paise": 0},
 ]
 
+# Who supplies the shop, and at what usual price. A product can come from both houses; the order
+# drafter picks the cheaper one, so "order karo" has somebody to send the list to.
+SUPPLIERS: list[dict] = [
+    {
+        "name": "Sharma Distributors",
+        "phone": "98220 33445",
+        "notes": "Delivers on Mondays",
+        "products": {"Tea Leaves": 11000, "Sugar": 4200, "Atta": 3650, "Rice": 5000, "Salt": 2400},
+    },
+    {
+        "name": "Gokhale Wholesale",
+        "phone": "99870 12233",
+        "notes": "Cash on delivery",
+        "products": {
+            "Sugar": 4000,
+            "Toor Dal": 14000,
+            "Sunflower Oil": 15000,
+            "Namkeen Mix": 1900,
+            "Milk 500ml": 3300,
+            "Bath Soap": 4300,
+        },
+    },
+    {
+        "name": "Deshmukh Provisions",
+        "phone": "97650 88990",
+        "notes": "Packed goods, delivers in two days",
+        "products": {
+            "Maggi Noodles": 1300,
+            "Parle-G Biscuits": 950,
+            "Detergent Powder": 5800,
+            "Toothpaste": 9200,
+            "Matchbox": 180,
+            "Namkeen Mix": 1850,
+        },
+    },
+]
 # Printed dates the owner would read off the packet: days from today.
 EXPIRY_DAYS = {"Milk 500ml": 2, "Namkeen Mix": 5}
 
@@ -87,17 +141,36 @@ def load_demo_data(db: Session, slug: str) -> Shop:
     product_by_name: dict[str, Product] = {}
     today = datetime.now(timezone.utc).date()
     for row in PRODUCTS:
-        product = Product(shop_id=shop.id, **row)
+        aliases = list(row.get("aliases", []))
+        fields = {key: value for key, value in row.items() if key != "aliases"}
+        product = Product(shop_id=shop.id, **fields)
         if row["name"] in EXPIRY_DAYS:
             product.expires_on = today + timedelta(days=EXPIRY_DAYS[row["name"]])
         db.add(product)
+        db.flush()
         product_by_name[row["name"]] = product
+        spoken_names = dict.fromkeys([row["name_hi"], row["name_mr"], *aliases])
+        for spoken_name in spoken_names:
+            db.add(ProductAlias(shop_id=shop.id, product_id=product.id, alias=spoken_name))
     customers: dict[str, Customer] = {}
     for row in CUSTOMERS:
         customer = Customer(shop_id=shop.id, **row)
         db.add(customer)
         customers[row["name"]] = customer
     db.flush()
+    for row in SUPPLIERS:
+        supplier = Supplier(shop_id=shop.id, name=row["name"], phone=row["phone"], notes=row["notes"])
+        db.add(supplier)
+        db.flush()
+        for product_name, usual_price in row["products"].items():
+            db.add(
+                SupplierProduct(
+                    shop_id=shop.id,
+                    supplier_id=supplier.id,
+                    product_id=product_by_name[product_name].id,
+                    usual_price_paise=usual_price,
+                )
+            )
     for row in CUSTOMERS:
         if row["credit_paise"]:
             db.add(
@@ -304,6 +377,11 @@ def main() -> None:
         action="store_true",
         help="create the shop with no products and no sales, so the voice has to set the stock up",
     )
+    parser.add_argument(
+        "--warm-voice",
+        action="store_true",
+        help="synthesize the fixed reply lines once so they play without waiting for TTS",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 
@@ -318,10 +396,15 @@ def main() -> None:
             else load_demo_data(db, settings.demo_shop_slug)
         )
         setup_row = db.get(ShopSetup, shop.id)
+        added = reply_templates.seed(db)
         print(
             f"shop ready: {shop.name} (slug={shop.slug}, id={shop.id}, "
             f"setup={setup_row.status if setup_row else 'derived'})"
         )
+        print(f"voice templates: {added} new lines")
+        if args.warm_voice:
+            made = reply_templates.warm(db, settings)
+            print(f"voice templates: {made} synthesized")
 
 
 if __name__ == "__main__":

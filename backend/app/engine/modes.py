@@ -6,9 +6,8 @@ shop is in, so a sale cannot quietly become a purchase order because the words w
 Modes are cheap to enter and leave, and they are stored on the session row, not in the model's
 head: a turn that resumes on another worker sees the same mode.
 
-    IDLE -> SALE / KHATA / STOCK / CATALOG / SUPPLIERS -> (confirm) -> IDLE
+    IDLE -> SALE / KHATA / STOCK / CATALOG / SUPPLIERS / SUPPLIER_ORDER / INBOX -> (confirm) -> IDLE
     SETUP (empty shop) -> CATALOG -> SUPPLIERS -> STOCK -> IDLE
-    INBOX (owner answering a back-office recommendation) -> IDLE
 
 A pending proposal parks the session in the mode of that proposal until the owner says yes or no,
 so "haan" can never be applied to a different job than the one that was read back.
@@ -31,46 +30,91 @@ class Mode(StrEnum):
     INBOX = "INBOX"
 
 
-# Always offered, in every mode: the shop's own identity and the setup status the onboarding script
-# reads. Everything else is earned by being in the right mode.
-GLOBAL_TOOLS: frozenset[str] = frozenset({"get_shop_info", "setup_status"})
+# Always offered, in every mode: the owner can confirm or drop what was read back, step out of a
+# mode, ask what the shop can do, and check the shop's identity or setup status.
+GLOBAL_TOOLS: frozenset[str] = frozenset(
+    {"confirm", "reject", "back_to_idle", "help", "get_shop_info", "setup_status"}
+)
 
+# The spec's tool table, one row per mode. IDLE holds only the entry points and quick reads: it is
+# where the owner starts anything, and never where a write happens.
 MODE_TOOLS: dict[Mode, frozenset[str]] = {
-    Mode.IDLE: frozenset(),
-    Mode.SETUP: frozenset({"setup_add_stock", "setup_finish"}),
-    Mode.SALE: frozenset(
-        {"record_sale", "record_basket_sale", "check_stock", "lookup_price", "customer_outstanding"}
+    Mode.IDLE: frozenset(
+        {
+            "start_sale",
+            "open_khata",
+            "check_stock",
+            "ask_price",
+            "morning_brief",
+            "open_inbox",
+            "order_from_supplier",
+            "go_catalog",
+            "go_suppliers",
+            "go_stock",
+        }
     ),
-    Mode.KHATA: frozenset({"record_credit_payment", "customer_outstanding", "check_stock"}),
-    Mode.STOCK: frozenset({"update_stock", "check_stock", "reorder_suggest", "expiry_check", "lookup_price"}),
-    Mode.CATALOG: frozenset({"add_product", "change_price", "lookup_price", "expiry_check", "check_stock"}),
+    # Setup keeps two extras beyond the spec's create_shop/set_language: the first-run onboarding
+    # script asks for the shelf and reads it back (setup_add_stock / setup_finish).
+    Mode.SETUP: frozenset({"create_shop", "set_language", "setup_add_stock", "setup_finish"}),
+    Mode.CATALOG: frozenset({"add_product", "update_product", "set_price", "add_alias", "disable_product"}),
     Mode.SUPPLIERS: frozenset(
-        {"place_order", "list_orders", "deliver_order", "supplier_dues", "pay_supplier", "record_purchase"}
+        {"add_supplier", "update_supplier", "link_product_supplier", "supplier_dues", "pay_supplier"}
     ),
-    Mode.SUPPLIER_ORDER: frozenset(
-        {"place_order", "list_orders", "deliver_order", "supplier_dues", "pay_supplier", "record_purchase"}
-    ),
-    Mode.INBOX: frozenset({"check_stock", "customer_outstanding", "list_orders"}),
+    Mode.STOCK: frozenset({"receive_delivery", "adjust_stock", "check_stock", "expiry_check"}),
+    Mode.SALE: frozenset({"add_item", "remove_item", "read_total", "take_payment", "cancel_sale"}),
+    Mode.KHATA: frozenset({"add_customer", "add_credit", "record_payment", "read_balance"}),
+    Mode.SUPPLIER_ORDER: frozenset({"draft_order", "edit_order", "send_order", "reorder_suggest"}),
+    Mode.INBOX: frozenset({"next_item", "approve", "reject"}),
 }
 
-# Which mode a tool *belongs* to. A tool absent from here is a read that any mode may offer.
+# Which mode a write tool *belongs* to. Entry tools map to the mode they enter.
 TOOL_MODE: dict[str, Mode] = {
-    "record_sale": Mode.SALE,
-    "record_basket_sale": Mode.SALE,
-    "record_credit_payment": Mode.KHATA,
-    "update_stock": Mode.STOCK,
-    "add_product": Mode.CATALOG,
-    "change_price": Mode.CATALOG,
-    "place_order": Mode.SUPPLIERS,
-    "record_purchase": Mode.SUPPLIERS,
-    "deliver_order": Mode.SUPPLIERS,
-    "pay_supplier": Mode.SUPPLIERS,
+    "create_shop": Mode.SETUP,
+    "set_language": Mode.SETUP,
     "setup_add_stock": Mode.SETUP,
     "setup_finish": Mode.SETUP,
+    "add_product": Mode.CATALOG,
+    "update_product": Mode.CATALOG,
+    "set_price": Mode.CATALOG,
+    "add_alias": Mode.CATALOG,
+    "disable_product": Mode.CATALOG,
+    "add_supplier": Mode.SUPPLIERS,
+    "update_supplier": Mode.SUPPLIERS,
+    "link_product_supplier": Mode.SUPPLIERS,
+    "pay_supplier": Mode.SUPPLIERS,
+    "receive_delivery": Mode.STOCK,
+    "adjust_stock": Mode.STOCK,
+    "add_customer": Mode.KHATA,
+    "add_credit": Mode.KHATA,
+    "record_payment": Mode.KHATA,
+    "take_payment": Mode.SALE,
+    "send_order": Mode.SUPPLIER_ORDER,
+    "approve": Mode.INBOX,
+    "reject": Mode.INBOX,
+    "start_sale": Mode.SALE,
+    "open_khata": Mode.KHATA,
+    "open_inbox": Mode.INBOX,
+    "order_from_supplier": Mode.SUPPLIER_ORDER,
+    "go_catalog": Mode.CATALOG,
+    "go_suppliers": Mode.SUPPLIERS,
+    "go_stock": Mode.STOCK,
 }
 
 # The onboarding chain from an empty shop to a working one.
-SETUP_CHAIN: tuple[Mode, ...] = (Mode.SETUP, Mode.CATALOG, Mode.SUPPLIERS, Mode.STOCK, Mode.IDLE)
+SETUP_CHAIN: tuple[Mode, ...] = (Mode.SETUP, Mode.IDLE)
+
+# Tools that enter a mode without writing anything.
+MODE_ENTRY_TOOLS: frozenset[str] = frozenset(
+    {
+        "start_sale",
+        "open_khata",
+        "open_inbox",
+        "order_from_supplier",
+        "go_catalog",
+        "go_suppliers",
+        "go_stock",
+    }
+)
 
 LABELS: dict[Mode, dict[Language, str]] = {
     Mode.SETUP: {"hi": "दुकान सेट हो रही है", "en": "setting up the shop"},
@@ -101,11 +145,9 @@ def mode_for_tool(tool: str) -> Mode | None:
 
 
 def permitted(mode: Mode, tool: str) -> bool:
-    """IDLE is the neutral shop: it offers every read and every entry point, because an owner can
-    start anything from it. A working mode is narrow: only its own tools plus the global ones."""
+    """Global tools are always offered. Everything else must belong to the current mode: a mode is
+    the permission, and stepping out of it is itself a tool (back_to_idle)."""
     if tool in GLOBAL_TOOLS:
-        return True
-    if mode is Mode.IDLE:
         return True
     return tool in MODE_TOOLS.get(mode, frozenset())
 
@@ -123,9 +165,7 @@ def after_tool(mode: Mode, tool: str) -> Mode:
 
 
 def after_confirmation(mode: Mode, tool: str) -> Mode:
-    """A confirmed write closes the job it belonged to. The supplier relationship is carried in the
-    conversation and the orders table, not by pinning the session into a mode: leaving the mode on
-    would block the owner's next, unrelated request."""
-    if tool in {"setup_add_stock", "setup_finish"}:
-        return Mode.CATALOG
+    """A confirmed write closes the job it belonged to, so the owner's next request starts clean."""
+    if tool == "setup_add_stock":
+        return Mode.SETUP
     return Mode.IDLE

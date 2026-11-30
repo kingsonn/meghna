@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     # Sarvam Saarika reads Hinglish and Marathi as spoken; preferred over Whisper when the key is set.
     sarvam_api_key: str = ""
     sarvam_speech_model: str = "saaras:v4"
+    # The reply voice, and whether the browser uses the Pipecat pipeline ("pipecat") or the old
+    # in-browser Web Speech loop ("browser"). Pipecat is primary; the browser path is the fallback.
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_tts_speaker: str = "priya"
+    voice_pipeline: str = "pipecat"
+    voice_latency_target_ms: int = 1200
 
     provider_timeout_seconds: float = 10.0
     provider_max_attempts: int = 3
@@ -48,6 +54,14 @@ class Settings(BaseSettings):
     memory_backend: str = "supabase"
     memory_ttl_minutes: int = 180
     setup_batch_max: int = 20
+    # How long a simulated supplier takes to answer a purchase order. Tests set 0.
+    supplier_reply_delay_seconds: int = 30
+    # Layer 3 runs on a thread inside the API process, so one command serves the whole prototype.
+    # Set BACKOFFICE_WORKER=false to run it separately (`python3 -m app.backoffice.worker`) or in tests.
+    backoffice_worker: bool = True
+    backoffice_tick_seconds: int = 15
+    # The morning brief is queued once a day, after this hour in India time.
+    brief_hour_ist: int = 8
     log_level: str = "INFO"
 
     @property

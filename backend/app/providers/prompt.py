@@ -13,49 +13,49 @@ LANGUAGE_NAMES = {"hi": "Hindi (Devanagari)", "mr": "Marathi (Devanagari)", "en"
 EXAMPLES = {
     "hi": [
         ("दो किलो चीनी बेच दी, नकद",
-         '{{"tool": "record_sale", "arguments": {{"product_name": "चीनी", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+         '{{"tool": "start_sale", "arguments": {{"product_name": "चीनी", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
         ("आज का हिसाब बताओ",
          '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
         ("चीनी का स्टॉक कितना है",
          '{{"tool": "check_stock", "arguments": {{"product_name": "चीनी"}}, "reply": null}}'),
         ("साबुन का दाम क्या है",
-         '{{"tool": "lookup_price", "arguments": {{"product_name": "साबुन"}}, "reply": null}}'),
+         '{{"tool": "ask_price", "arguments": {{"product_name": "साबुन"}}, "reply": null}}'),
         ("सविता ने 500 रुपये जमा किए",
-         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
+         '{{"tool": "record_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
         ("सविता का उधार कितना है",
-         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
+         '{{"tool": "read_balance", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
         ("धन्यवाद",
          '{{"tool": null, "arguments": {{}}, "reply": "कोई बात नहीं, कुछ और काम हो तो बोलिए।"}}'),
     ],
     "mr": [
         ("दोन किलो साखर विकली, रोख",
-         '{{"tool": "record_sale", "arguments": {{"product_name": "साखर", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+         '{{"tool": "start_sale", "arguments": {{"product_name": "साखर", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
         ("आजचा हिशोब सांगा",
          '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
         ("साखरेचा साठा किती आहे",
          '{{"tool": "check_stock", "arguments": {{"product_name": "साखर"}}, "reply": null}}'),
         ("साबणाचा भाव काय आहे",
-         '{{"tool": "lookup_price", "arguments": {{"product_name": "साबण"}}, "reply": null}}'),
+         '{{"tool": "ask_price", "arguments": {{"product_name": "साबण"}}, "reply": null}}'),
         ("सविताने 500 रुपये जमा केले",
-         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
+         '{{"tool": "record_payment", "arguments": {{"customer_name": "सविता", "amount_paise": 50000}}, "reply": null}}'),
         ("सविताची उधारी किती आहे",
-         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
+         '{{"tool": "read_balance", "arguments": {{"customer_name": "सविता"}}, "reply": null}}'),
         ("धन्यवाद",
          '{{"tool": null, "arguments": {{}}, "reply": "काही हरकत नाही, अजून काही काम असेल तर सांगा."}}'),
     ],
     "en": [
         ("sold two kilos of sugar, cash",
-         '{{"tool": "record_sale", "arguments": {{"product_name": "sugar", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
+         '{{"tool": "start_sale", "arguments": {{"product_name": "sugar", "quantity": 2, "payment_mode": "cash"}}, "reply": null}}'),
         ("how was today",
          '{{"tool": "get_shop_info", "arguments": {{}}, "reply": null}}'),
         ("how much sugar is left",
          '{{"tool": "check_stock", "arguments": {{"product_name": "sugar"}}, "reply": null}}'),
         ("what is the price of soap",
-         '{{"tool": "lookup_price", "arguments": {{"product_name": "soap"}}, "reply": null}}'),
+         '{{"tool": "ask_price", "arguments": {{"product_name": "soap"}}, "reply": null}}'),
         ("Savita paid 500 rupees",
-         '{{"tool": "record_credit_payment", "arguments": {{"customer_name": "Savita", "amount_paise": 50000}}, "reply": null}}'),
+         '{{"tool": "record_payment", "arguments": {{"customer_name": "Savita", "amount_paise": 50000}}, "reply": null}}'),
         ("how much does Savita owe",
-         '{{"tool": "customer_outstanding", "arguments": {{"customer_name": "Savita"}}, "reply": null}}'),
+         '{{"tool": "read_balance", "arguments": {{"customer_name": "Savita"}}, "reply": null}}'),
         ("thank you",
          '{{"tool": null, "arguments": {{}}, "reply": "Any time. Tell me when you have the next entry."}}'),
     ],
@@ -118,7 +118,7 @@ SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shel
 - If a price was not said, do not call the tool: ask for that price in "reply".
 - After a batch the backend reads it back and waits for the owner's yes; the tool then writes it.
 - When the owner says the shelf is done ("bas", "ready hai", "shuru karo"), call setup_finish.
-- Never use record_sale, check_stock, ledger or report tools until the shop is ready.
+- Never use start_sale, check_stock, khata or report tools until the shop is ready.
 
 Current setup state:
 {state}

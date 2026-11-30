@@ -188,3 +188,43 @@ see photos — with no Gemini key it says so out loud.
 
 Decisions: "week" means today plus the six preceding days, not a calendar week. RLS is
 enable-only because the browser never reaches Postgres; there is no policy to leak.
+
+## Phase 5: Realtime voice on Pipecat
+
+Goal: one socket carries the microphone up and the answer down, at conversational latency.
+
+- [x] `backend/app/voice/pipeline.py` — Pipecat pipeline: raw PCM in → Sarvam STT → the same
+      `Orchestrator.handle_turn` → Sarvam TTS → raw PCM out; hot lines from `reply_templates` skip TTS
+- [x] `backend/app/voice/serializer.py` — PCM16 binary frames, JSON control frames (transcript,
+      reply text, first-audio latency), plus `ControlChannel` that writes JSON straight to the
+      socket because the TTS downstream holds and drops frames it cannot speak
+- [x] `WS /api/voice/ws?session_id=` and `POST /api/meta` reporting the pipeline
+- [x] `supabase/migrations/0017_reply_template_audio.sql` and the TTS fill for 24 fixed lines
+- [x] `src/lib/live.ts` — browser client: 16 kHz PCM capture, queued PCM playback, barge-in hush,
+      transcript/reply/latency callbacks, and a clean refusal path
+- [x] `src/App.tsx` — takes the socket when it opens and keeps the Web Speech + HTTP turn as the
+      fallback; `vite.config.ts` proxies the upgrade (`ws: true`)
+
+Acceptance: with a Sarvam key, tap once and speak; the transcript appears on screen, the reply is
+heard before a synthesized file could have arrived, and the latency line shows first audio. With no
+key the app still answers over HTTP.
+
+Verified: a typed turn over the socket returns `transcript`, `reply` and `latency` frames and audio
+(first audio 744 ms). Not verified: speech-in through a real phone mic on this headless machine.
+
+## Phase 6: Back office on LangGraph
+
+Goal: a worker restart resumes a half-finished workflow instead of abandoning it.
+
+- [x] `backend/app/backoffice/graph.py` — `StateGraph(begin → work → record)` per event, compiled
+      with a `PostgresSaver`; `thread_id = workflow:<run id>`, resume by invoking with no input
+- [x] `supabase/migrations/0018_langgraph_checkpoints.sql` — the four checkpoint tables, RLS
+      deny-by-default, `workflow_runs.thread_id`
+- [x] `worker.handle_event` drives the graph; `workflow_runs` stays the operator's view
+- [x] Regression test `test_a_run_keeps_a_checkpoint_and_its_thread_does_not_redo_the_work`
+
+Acceptance: a tick writes checkpoints for the run's thread, and driving the same thread again does
+not call the workflow body a second time.
+
+Decisions: the inbox remains the pause point (a workflow parks a proposal and completes); the graph
+adds durable per-node recovery, not a new approval path.

@@ -19,6 +19,17 @@ class ProductNotFound(MeghnaError):
     code = "product_not_found"
 
 
+class AmbiguousProduct(ProductNotFound):
+    """Two or more products fit what was said; the assistant asks which one instead of guessing."""
+
+    code = "ambiguous_product"
+
+    def __init__(self, query: str, names: list[str]) -> None:
+        super().__init__(f"'{query}' matches more than one product: {', '.join(names)}")
+        self.query = query
+        self.names = names
+
+
 class InsufficientStock(MeghnaError):
     code = "insufficient_stock"
 

@@ -90,6 +90,16 @@ export function playNudge(): void {
   glide(target, target.currentTime + 0.01, 1180, 880, 0.1, 0.07, 'sine');
 }
 
+/** A door bell: a bright two-note "ting-ting" when someone new steps into the camera's view. */
+export function playEntryBell(): void {
+  const target = audio();
+  if (!target) return;
+  const at = target.currentTime + 0.01;
+  glide(target, at, 1568, 1568, 0.28, 0.13, 'sine');
+  glide(target, at + 0.16, 2093, 2060, 0.42, 0.09, 'sine');
+  shimmer(target, at, 0.22, 0.04);
+}
+
 /** Warms the audio context up inside the first user gesture, so later chimes never get queued. */
 export function primeAudio(): void {
   audio();

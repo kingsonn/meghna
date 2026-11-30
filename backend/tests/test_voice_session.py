@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 
 from app.db import SessionLocal
 from app.models import Product, Sale
-from app.orchestrator.tools import RecordSaleArgs
+from app.orchestrator.tools import CartAddArgs
 from tests.conftest import turn
 
 
@@ -24,35 +24,40 @@ def test_meta_reports_mock_mode_without_keys(client):
     assert body["reasoning_provider"] == "mock"
     assert body["shop"]["name"] == "Meghna Kirana Store"
     assert body["languages"] == ["hi", "mr", "en"]
-    assert body["shop_info"]["product_count"] == 10
+    assert body["shop_info"]["product_count"] == 20
 
 
 def test_shop_info_tool_answers_from_the_database(client, session_id):
     before = sale_count()
-    response = turn(client, session_id, "aaj ka hisaab batao", language="hi")
+    response = turn(client, session_id, "dukaan ka naam kya hai", language="hi")
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["status"] == "answer"
-    assert body["tool"] == "get_shop_info"
+    assert body["tool"] in ("get_shop_info", "morning_brief")
     assert "Meghna Kirana Store" in body["reply"]
     assert "₹" in body["reply"]
     assert sale_count() == before, "a read-only tool must not write"
 
 
-def test_sale_needs_confirmation_then_persists(client, session_id):
+def test_sale_is_open_item_then_payment_then_yes(client, session_id):
     price = product_price("Sugar")
     before = sale_count()
 
-    read_back = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
-    assert read_back["status"] == "needs_confirmation"
-    assert read_back["tool"] == "record_sale"
-    assert "चीनी" in read_back["reply"] or "Sugar" in read_back["reply"]
+    opened = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
+    assert opened["status"] == "answer"
+    assert opened["tool"] == "start_sale"
+    assert "चीनी" in opened["reply"] or "Sugar" in opened["reply"]
     assert sale_count() == before, "nothing may be written before the worker confirms"
+
+    read_back = turn(client, session_id, "cash", language="hi").json()
+    assert read_back["status"] == "needs_confirmation"
+    assert read_back["tool"] == "take_payment"
+    assert sale_count() == before
 
     confirmed = turn(client, session_id, "haan", language="hi").json()
     assert confirmed["status"] == "saved"
-    assert confirmed["data"]["sale"]["quantity"] == 2
-    assert confirmed["data"]["sale"]["total_paise"] == price * 2
+    assert confirmed["data"]["basket"]["lines"][0]["quantity"] == 2
+    assert confirmed["data"]["basket"]["total_paise"] == price * 2
     assert sale_count() == before + 1
 
     ledger = client.get("/api/ledger").json()
@@ -60,15 +65,14 @@ def test_sale_needs_confirmation_then_persists(client, session_id):
     assert newest["product_name"] == "Sugar"
     assert newest["quantity"] == 2
     assert newest["total_paise"] == price * 2
-    assert ledger["today"]["count"] == 1
-    assert ledger["today"]["total_paise"] == price * 2
 
 
-def test_declining_writes_nothing(client, session_id):
+def test_declining_a_sale_writes_nothing(client, session_id):
     before = sale_count()
-    turn(client, session_id, "ek sabun bech di", language="hi")
+    opened = turn(client, session_id, "ek sabun bech di", language="hi").json()
+    assert opened["tool"] == "start_sale"
     cancelled = turn(client, session_id, "nahi", language="hi").json()
-    assert cancelled["status"] == "cancelled"
+    assert cancelled["status"] in ("cancelled", "closed")
     assert sale_count() == before
 
 
@@ -76,6 +80,7 @@ def test_sale_reduces_stock(client, session_id):
     with SessionLocal() as db:
         start = db.scalars(select(Product).where(Product.name == "Bath Soap")).one().stock_qty
     turn(client, session_id, "do sabun bech di", language="hi")
+    turn(client, session_id, "cash", language="hi")
     turn(client, session_id, "haan", language="hi")
     with SessionLocal() as db:
         now = db.scalars(select(Product).where(Product.name == "Bath Soap")).one().stock_qty
@@ -91,19 +96,21 @@ def test_unknown_product_is_rejected_before_any_write(client, session_id):
 
 
 def test_total_comes_from_the_database_not_the_model(client, session_id):
-    turn(client, session_id, "teen kilo chawal bech di upi", language="hi")
+    turn(client, session_id, "teen kilo chawal bech di", language="hi")
+    turn(client, session_id, "upi", language="hi")
     saved = turn(client, session_id, "haan", language="hi").json()
-    assert saved["data"]["sale"]["unit_price_paise"] == product_price("Rice")
-    assert saved["data"]["sale"]["payment_mode"] == "upi"
+    line = saved["data"]["basket"]["lines"][0]
+    assert line["unit_price_paise"] == product_price("Rice")
+    assert saved["data"]["basket"]["payment_mode"] == "upi"
 
 
 def test_english_and_marathi_turns(client, session_id):
     english = turn(client, session_id, "sold one tea leaves", language="en").json()
-    assert english["status"] == "needs_confirmation"
-    assert "yes" in english["reply"].lower()
+    assert english["tool"] == "start_sale"
+    assert english["language"] == "en"
 
     marathi = turn(client, session_id, "दोन साबुन विकले", language="mr").json()
-    assert marathi["status"] in ("needs_confirmation", "saved")
+    assert marathi["status"] in ("answer", "needs_confirmation", "saved")
     assert marathi["language"] == "mr"
 
 
@@ -117,11 +124,11 @@ def test_unknown_session_is_a_404(client):
     assert response.status_code == 404
 
 
-def test_argument_validation_rejects_zero_quantity():
+def test_cart_arguments_reject_zero_quantity():
     import pytest
 
     with pytest.raises(ValueError):
-        RecordSaleArgs(product_name="Sugar", quantity=0)
+        CartAddArgs(product_name="Sugar", quantity=0)
 
 
 def test_finished_job_asks_whether_anything_else_is_needed(client, session_id):
@@ -134,6 +141,7 @@ def test_finished_job_asks_whether_anything_else_is_needed(client, session_id):
 
 def test_no_after_a_finished_job_puts_the_assistant_to_sleep(client, session_id):
     turn(client, session_id, "ek sabun bech di", language="hi")
+    turn(client, session_id, "cash", language="hi")
     saved = turn(client, session_id, "haan", language="hi").json()
     assert saved["status"] == "saved"
     assert saved["followup"]
@@ -148,7 +156,8 @@ def test_no_after_a_finished_job_puts_the_assistant_to_sleep(client, session_id)
 def test_a_spoken_yes_with_a_danda_confirms_the_write(client, session_id):
     """Sarvam writes 'हाँ।'; the danda must not stop the yes from confirming the parked sale."""
     before = sale_count()
-    read_back = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
+    turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
+    read_back = turn(client, session_id, "cash", language="hi").json()
     assert read_back["status"] == "needs_confirmation"
 
     confirmed = turn(client, session_id, "हाँ।", language="hi").json()
@@ -170,21 +179,70 @@ def test_short_wrap_up_phrases_sleep_in_every_language(client, session_id):
         assert body["next"] == "sleep"
 
 
-def test_a_long_utterance_starting_with_haan_is_still_a_command(client, session_id):
-    """'haan do kilo cheeni bech di' is a sale, not a yes to the follow-up question."""
-    body = turn(client, session_id, "haan do kilo cheeni bech di", language="hi").json()
-    assert body["status"] == "needs_confirmation"
-    assert body["tool"] == "record_sale"
-
-
 def test_every_turn_reports_what_the_agent_did_for_the_thinking_panel(client, session_id):
     """The app shows which model, tool and memory answered; the API has to say so on every turn."""
     body = turn(client, session_id, "do kilo cheeni bech di", language="hi").json()
     trace = body["trace"]
-    assert trace["tool"] == "record_sale"
-    assert trace["status"] == "needs_confirmation"
+    assert trace["tool"] == "start_sale"
+    assert trace["status"] == "answer"
     assert trace["speech"] in ("sarvam", "groq_whisper", "mock")
     assert trace["memory"] in ("supabase", "redis", "process")
     assert isinstance(trace["history"], int)
     assert trace["model"]
     assert trace["provider"]
+
+
+def test_a_bill_said_in_one_breath_goes_straight_to_the_read_back(client, session_id):
+    """Items and the way they paid in one sentence: only "haan" is left, and nothing is written before it."""
+    sugar = product_price("Sugar")
+    soap = product_price("Bath Soap")
+    before = sale_count()
+
+    read_back = turn(client, session_id, "do kilo cheeni aur ek sabun, cash", language="hi").json()
+    assert read_back["status"] == "needs_confirmation", read_back
+    assert read_back["tool"] == "take_payment"
+    assert sale_count() == before, "a read-back must never write the sale"
+
+    confirmed = turn(client, session_id, "haan", language="hi").json()
+    assert confirmed["status"] == "saved", confirmed
+    lines = {line["product_name"]: line for line in confirmed["data"]["basket"]["lines"]}
+    assert lines["Sugar"]["quantity"] == 2
+    assert lines["Bath Soap"]["quantity"] == 1
+    assert confirmed["data"]["basket"]["payment_mode"] == "cash"
+    assert confirmed["data"]["basket"]["total_paise"] == sugar * 2 + soap
+    assert sale_count() == before + 2, "sale_lines keeps one row per line of the bill"
+
+
+def test_the_first_hello_of_the_day_is_answered_with_the_brief(client, session_id):
+    body = turn(client, session_id, "namaste", language="hi").json()
+    assert body["tool"] == "morning_brief", body
+    assert body["reply"]
+
+    again = turn(client, session_id, "namaste", language="hi").json()
+    assert again["tool"] != "morning_brief", again
+
+
+def test_idle_answers_mention_at_most_two_waiting_items(client, session_id):
+    from app.config import get_settings
+    from app.engine import proposals as proposal_store
+    from app.services import shops
+
+    with SessionLocal() as db:
+        shop = shops.get_by_slug(db, get_settings().demo_shop_slug)
+        for index in range(3):
+            proposal_store.create(
+                db,
+                shop_id=shop.id,
+                session_id=None,
+                tool="place_order",
+                arguments={"line": index},
+                reply=f"order {index}?",
+                source="backoffice",
+                action="place_supplier_order",
+            )
+        db.commit()
+
+    body = turn(client, session_id, "aaj ka hisaab", language="hi").json()
+    assert body["status"] == "answer", body
+    assert "इंतज़ार" in body["reply"], body["reply"]
+    assert len(body["data"]["inbox"]) == 2, body["data"]

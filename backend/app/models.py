@@ -12,6 +12,7 @@ from sqlalchemy import (
     FetchedValue,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -32,6 +33,7 @@ class Shop(Base):
     owner_name: Mapped[str] = mapped_column(String, nullable=False)
     address: Mapped[str] = mapped_column(String, nullable=False, default="")
     currency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
+    preferred_language: Mapped[str] = mapped_column(String, nullable=False, default="hi", server_default="hi")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     products: Mapped[list["Product"]] = relationship(back_populates="shop", cascade="all, delete-orphan")
@@ -55,6 +57,20 @@ class Product(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     shop: Mapped[Shop] = relationship(back_populates="products")
+
+
+class ProductAlias(Base):
+    """Every spoken name for a product: "Maggi", "मैगी", "noodles" all resolve to one row."""
+
+    __tablename__ = "product_aliases"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    product_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    alias: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Customer(Base):
@@ -240,6 +256,9 @@ class VoiceSession(Base):
     history: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     mode: Mapped[str] = mapped_column(String, nullable=False, default="IDLE")
     cart: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # When the open cart last moved: a bill left untouched this long belonged to a customer who
+    # walked away, so the next sale starts empty instead of growing that one (0019).
+    cart_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     proposal_id: Mapped[str | None] = mapped_column(String, nullable=True)
     context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -304,6 +323,7 @@ class WorkflowRun(Base):
     step: Mapped[str] = mapped_column(Text, nullable=False, default="")
     state: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    thread_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -333,6 +353,7 @@ class Supplier(Base):
     shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     phone: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -543,6 +564,26 @@ class KhataEntry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ReplyTemplate(Base):
+    """A fixed line Meghna says all day, with its pre-synthesized PCM in `audio`."""
+
+    __tablename__ = "reply_templates"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=True
+    )
+    template_key: Mapped[str] = mapped_column(Text, nullable=False)
+    language: Mapped[str] = mapped_column(Text, nullable=False, default="hi")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    audio: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    sample_rate: Mapped[int] = mapped_column(Integer, nullable=False, default=22050)
+    voice: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    synthesized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class LedgerEntry(Base):
     """Append-only double entry: every money move is a debit row and a credit row in one group."""
 
@@ -560,3 +601,18 @@ class LedgerEntry(Base):
     ref_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Device(Base):
+    """One browser, one shop: the prototype's stand-in for a login (0019).
+
+    The id is generated by the app and kept in localStorage, so a new device gets a brand-new empty
+    shop and walks the first-run setup instead of seeing somebody else's stock.
+    """
+
+    __tablename__ = "devices"
+
+    device_id: Mapped[str] = mapped_column(String, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

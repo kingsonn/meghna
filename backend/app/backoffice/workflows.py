@@ -39,7 +39,7 @@ from app.models import (
     Supplier,
     WorkflowRun,
 )
-from app.services import analytics, customers, insights, supplier_orders
+from app.services import analytics, customers, insights, supplier_orders, supplier_replies
 from app.services.errors import MeghnaError
 
 logger = logging.getLogger(__name__)
@@ -261,7 +261,7 @@ def morning_brief(ctx: WorkflowContext) -> None:
         shop_id=shop.id,
         session_id=None,
         tool="get_shop_info",
-        arguments={"brief": {"sales_count": today.sales_count, "total_paise": today.total_paise}},
+        arguments={"brief": {"sales_count": today.count, "total_paise": today.total_paise}},
         reply=reply,
         source="backoffice",
         action="morning_brief",
@@ -270,9 +270,69 @@ def morning_brief(ctx: WorkflowContext) -> None:
     ctx.save(step="delivered", status="waiting", proposal_id=proposal.id)
 
 
+def supplier_reply_check(ctx: WorkflowContext) -> None:
+    """A supplier answered a sent order: confirm it when nothing changed, otherwise ask the owner."""
+    db, shop = ctx.db, ctx.shop
+    payload = dict(ctx.event.payload or {}) if ctx.event else {}
+    order = db.get(PurchaseOrder, int(payload.get("po_id", 0) or 0))
+    if order is None or order.shop_id != shop.id:
+        ctx.save(step="missing_order", status="done")
+        return
+    supplier = db.get(Supplier, order.supplier_id)
+    supplier_name = supplier.name if supplier is not None else ""
+    ctx.save(step="compare", kind=payload.get("kind"))
+    differences = supplier_replies.changed(payload)
+    if not differences:
+        order.status = "confirmed"
+        db.commit()
+        ctx.save(step="confirmed", status="done", supplier=supplier_name)
+        logger.info("shop %s: %s confirmed order %s as asked", shop.id, supplier_name, order.id)
+        return
+
+    first = differences[0]
+    if first["received_qty"] != first["ordered_qty"]:
+        spoken = messages.supplier_reply_short(
+            supplier=supplier_name,
+            product=first["product_name"],
+            ordered=first["ordered_qty"],
+            received=first["received_qty"],
+            language="hi",
+        )
+    elif first["unit_cost_paise"] != first["original_cost_paise"]:
+        spoken = messages.supplier_price_changed(
+            supplier=supplier_name,
+            product=first["product_name"],
+            old_paise=first["original_cost_paise"],
+            new_paise=first["unit_cost_paise"],
+            language="hi",
+        )
+    else:
+        spoken = messages.supplier_reply_other(supplier=supplier_name, product=first["product_name"], language="hi")
+
+    proposal = proposal_store.create(
+        db,
+        shop_id=shop.id,
+        session_id=None,
+        tool="send_order",
+        arguments={
+            "po_id": order.id,
+            "supplier_name": supplier_name,
+            "lines": payload.get("lines", []),
+            "kind": payload.get("kind"),
+        },
+        reply=spoken,
+        source="backoffice",
+        action="confirm_supplier_reply",
+        workflow_thread_id=ctx.run.id,
+    )
+    ctx.save(step="awaiting_owner", status="waiting", proposal_id=proposal.id, po_id=order.id)
+    logger.info("shop %s: supplier reply for order %s needs the owner", shop.id, order.id)
+
+
 WORKFLOWS = {
     "stock_watch": stock_watch,
     "khata_reminder": khata_reminder,
     "delivery_check": delivery_check,
     "morning_brief": morning_brief,
+    "supplier_reply_check": supplier_reply_check,
 }

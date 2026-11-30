@@ -27,6 +27,8 @@ export type Copy = {
   micIdle: string;
   micRecording: string;
   micDenied: string;
+  orbName: string;
+  toastWaiting: string;
   orbHint: string;
   wakeHint: string;
   wakeListening: string;
@@ -47,7 +49,7 @@ export type Copy = {
   seesWhat: string;
   seesNothing: string;
   seesUnavailable: string;
-  status: { idle: string; listening: string; thinking: string; speaking: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; closed: string; error: string };
+  status: { idle: string; listening: string; thinking: string; speaking: string; followup: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; closed: string; error: string };
   typedToggle: string;
   typedLabel: string;
   typedPlaceholder: string;
@@ -57,10 +59,13 @@ export type Copy = {
   yourWords: string;
   tryLabel: string;
   tries: string[];
-  invoiceLabel: string;
-  invoiceHint: string;
-  invoiceReading: string;
-  invoiceFailed: string;
+  inboxTitle: string;
+  inboxEmpty: string;
+  inboxApprove: string;
+  inboxDismiss: string;
+  inboxApproved: string;
+  inboxDismissed: string;
+  inboxFailed: string;
   windowsLabel: string;
   tabs: { hisaab: string; aaj: string; models: string };
   ledgerTitle: string;
@@ -124,6 +129,7 @@ const STATUS_EN = {
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
+  followup: 'Anything else?',
   answer: 'Answer',
   needs_confirmation: 'Waiting for your yes',
   saved: 'Saved',
@@ -146,6 +152,8 @@ export const copy: Record<Language, Copy> = {
     micIdle: 'दबाइए और बोलिए',
     micRecording: 'सुन रहे हैं — ख़त्म करने के लिए दबाइए',
     micDenied: 'माइक की अनुमति नहीं मिली. ब्राउज़र में माइक चालू कीजिए.',
+    orbName: 'मेघना',
+    toastWaiting: '{n} बातें आपके जवाब का इंतज़ार कर रही हैं',
     orbHint: 'बटन दबाइए — कैमरा खुलेगा और मेघना सुनने लगेगा.',
     micHint: 'माइक नहीं है? नीचे "लिखकर भेजिए" दबाइए.',
     micUnsupported: 'इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं होती — कैमरा खुला रहेगा, फिर दबाकर फ़ोटो भेजिए.',
@@ -161,7 +169,7 @@ export const copy: Record<Language, Copy> = {
     seesWhat: 'फ़ोन को दिख रहा है',
     seesNothing: 'कैमरा देख रहा है — सामने रखिए',
     seesUnavailable: 'कैमरा चालू है, पर पहचान यंत्र नहीं चला — फ़ोटो फिर भी भेजेगा.',
-    status: { idle: 'तैयार', listening: 'सुन रहे हैं', thinking: 'समझ रहे हैं', speaking: 'बोल रहा है', answer: 'जवाब', needs_confirmation: 'हाँ का इंतज़ार', saved: 'सहेज दिया', cancelled: 'रद्द', closed: 'चुप', error: 'गड़बड़' },
+    status: { idle: 'तैयार', listening: 'सुन रहे हैं', thinking: 'समझ रहे हैं', speaking: 'बोल रहा है', followup: 'और कुछ?', answer: 'जवाब', needs_confirmation: 'हाँ का इंतज़ार', saved: 'सहेज दिया', cancelled: 'रद्द', closed: 'चुप', error: 'गड़बड़' },
     wakeHint: '“मेघना” कहिए — या बटन दबाइए.',
     wakeListening: 'सुन रहे हैं — अब बोलिए.',
     wakeAwaiting: 'कुछ और चाहिए? बोलिए, या “नहीं” कहिए.',
@@ -176,10 +184,13 @@ export const copy: Record<Language, Copy> = {
     yourWords: 'आपने कहा',
     tryLabel: 'ऐसे भी कह सकते हैं',
     tries: ['दो किलो चीनी बेच दी', 'शर्मा जी के लिए पाँच किलो चावल का ऑर्डर', 'सप्लायर को कितना देना है'],
-    invoiceLabel: 'बिल की फ़ोटो भेजिए',
-    invoiceHint: 'सप्लायर का बिल खींचिए. मेघना पढ़कर सुनाएगा — "हाँ" पर ही स्टॉक बढ़ेगा.',
-    invoiceReading: 'बिल पढ़ रहे हैं…',
-    invoiceFailed: 'बिल नहीं पढ़ा गया. साफ़ फ़ोटो दोबारा भेजिए.',
+    inboxTitle: 'दुकान की खबरें',
+    inboxEmpty: 'अभी कोई नई खबर नहीं.',
+    inboxApprove: 'हाँ, कर दो',
+    inboxDismiss: 'अभी नहीं',
+    inboxApproved: 'हो गया.',
+    inboxDismissed: 'ठीक है, छोड़ दिया.',
+    inboxFailed: 'अभी नहीं हो पाया. फिर कोशिश करें.',
     windowsLabel: 'दुकान की खिड़कियाँ',
     tabs: { hisaab: 'हिसाब', aaj: 'आज', models: 'मॉडल' },
     ledgerTitle: 'आज का हिसाब',
@@ -250,6 +261,8 @@ export const copy: Record<Language, Copy> = {
     micIdle: 'दाबा आणि बोला',
     micRecording: 'ऐकत आहोत — थांबवण्यासाठी दाबा',
     micDenied: 'माइकची परवानगी मिळाली नाही. ब्राउझरमध्ये माइक सुरू करा.',
+    orbName: 'मेघना',
+    toastWaiting: '{n} गोष्टी तुमच्या उत्तराची वाट पाहत आहेत',
     orbHint: 'बटण दाबा — कॅमेरा उघडेल आणि मेघना ऐकू लागेल.',
     micHint: 'माइक नाही? खाली "लिहून पाठवा" दाबा.',
     micUnsupported: 'या ब्राउझरमध्ये आवाज रेकॉर्ड होत नाही — कॅमेरा उघडा राहील, मग दाबून फोटो पाठवा.',
@@ -265,7 +278,7 @@ export const copy: Record<Language, Copy> = {
     seesWhat: 'फोनला दिसत आहे',
     seesNothing: 'कॅमेरा पाहत आहे — समोर धरा',
     seesUnavailable: 'कॅमेरा सुरू आहे, पण ओळखणारे यंत्र चालले नाही — फोटो तरीही पाठवेल.',
-    status: { idle: 'तयार', listening: 'ऐकत आहोत', thinking: 'समजून घेत आहोत', speaking: 'बोलत आहे', answer: 'उत्तर', needs_confirmation: 'हो ची वाट', saved: 'नोंद झाली', cancelled: 'रद्द', closed: 'शांत', error: 'अडचण' },
+    status: { idle: 'तयार', listening: 'ऐकत आहोत', thinking: 'समजून घेत आहोत', speaking: 'बोलत आहे', followup: 'आणखी काही?', answer: 'उत्तर', needs_confirmation: 'हो ची वाट', saved: 'नोंद झाली', cancelled: 'रद्द', closed: 'शांत', error: 'अडचण' },
     wakeHint: '“मेघना” म्हणा — किंवा बटण दाबा.',
     wakeListening: 'ऐकत आहोत — आता बोला.',
     wakeAwaiting: 'अजून काही हवं? बोला, किंवा “नाही” म्हणा.',
@@ -280,10 +293,13 @@ export const copy: Record<Language, Copy> = {
     yourWords: 'तुम्ही म्हणालात',
     tryLabel: 'असेही म्हणू शकता',
     tries: ['दोन किलो साखर विकली', 'शर्मा यांच्यासाठी पाच किलो तांदूळाची ऑर्डर', 'सप्लायरला किती द्यायचे'],
-    invoiceLabel: 'बिलाचा फोटो पाठवा',
-    invoiceHint: 'पुरवठादाराचे बिल काढा. मेघना वाचून दाखवेल — "हो" म्हटल्यावरच साठा वाढेल.',
-    invoiceReading: 'बिल वाचत आहोत…',
-    invoiceFailed: 'बिल वाचता आले नाही. स्पष्ट फोटो पुन्हा पाठवा.',
+    inboxTitle: 'दुकानच्या बातम्या',
+    inboxEmpty: 'आत्ता नवीन काही नाही.',
+    inboxApprove: 'हो, करा',
+    inboxDismiss: 'आत्ता नको',
+    inboxApproved: 'झाले.',
+    inboxDismissed: 'ठीक आहे, सोडले.',
+    inboxFailed: 'आत्ता झाले नाही. पुन्हा प्रयत्न करा.',
     windowsLabel: 'दुकानाच्या खिडक्या',
     tabs: { hisaab: 'हिशोब', aaj: 'आज', models: 'मॉडेल' },
     ledgerTitle: 'आजचा हिशोब',
@@ -354,6 +370,8 @@ export const copy: Record<Language, Copy> = {
     micIdle: 'Tap and speak',
     micRecording: 'Listening — tap to finish',
     micDenied: 'Microphone permission was refused. Allow the mic in your browser.',
+    orbName: 'Meghna',
+    toastWaiting: '{n} waiting for your yes',
     orbHint: 'One button: the camera opens and Meghna starts listening.',
     micHint: 'No microphone? Tap “Type it instead” below.',
     micUnsupported: 'This browser cannot record audio — the camera stays on, tap again to send the photo.',
@@ -384,10 +402,13 @@ export const copy: Record<Language, Copy> = {
     yourWords: 'You said',
     tryLabel: 'You can also say',
     tries: ['sold two kilos of sugar', 'order five kilos of rice for Sharma ji', 'how much do I owe the supplier'],
-    invoiceLabel: 'Send a bill photo',
-    invoiceHint: 'Photograph a supplier bill. Meghna reads it back — stock changes only after you say yes.',
-    invoiceReading: 'Reading the bill…',
-    invoiceFailed: 'That bill could not be read. Send a clearer photo.',
+    inboxTitle: 'Shop notices',
+    inboxEmpty: 'Nothing needs you right now.',
+    inboxApprove: 'Yes, do it',
+    inboxDismiss: 'Not now',
+    inboxApproved: 'Done.',
+    inboxDismissed: 'Left it for later.',
+    inboxFailed: 'That did not go through. Try again.',
     windowsLabel: 'The shop windows',
     tabs: { hisaab: 'Accounts', aaj: 'Today', models: 'Models' },
     ledgerTitle: "Today's accounts",

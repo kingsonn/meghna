@@ -240,6 +240,23 @@ _GREETINGS = {
 }
 
 
+def says(text: str, phrases: tuple[str, ...] | list[str]) -> bool:
+    """Whether the owner said one of these, on word boundaries.
+
+    "ho" must not fire on "hoga", "ha" must not fire on "sujhav", and the phrase "kar do" must not
+    fire on "kar doge": a phrase matches only its exact run of whole words.
+    """
+    tokens = _tokens(_norm(text or ""))
+    if not tokens:
+        return False
+    said = f" {' '.join(tokens)} "
+    for phrase in phrases:
+        parts = _tokens(_norm(phrase))
+        if parts and f" {' '.join(parts)} " in said:
+            return True
+    return False
+
+
 def detect_small_talk(text: str) -> str | None:
     """Whether a turn is just conversation ("namaste", "kaise ho"), so the answer can be human.
 

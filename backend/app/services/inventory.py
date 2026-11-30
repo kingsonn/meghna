@@ -1,13 +1,19 @@
 """Inventory service: product lookup and stock reads. All matching is deterministic."""
 
+import difflib
 import re
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import Inventory, Product, StockMovement
+from app.models import Inventory, Product, ProductAlias, StockMovement
 from app.schemas import ProductOut
-from app.services.errors import InsufficientStock, InvalidQuantity, ProductNotFound
+from app.services.errors import AmbiguousProduct, InsufficientStock, InvalidQuantity, ProductNotFound
+
+# How close a spoken word must be to a word in a product's name before it counts as the same word
+# ("biscut" -> "biscuits"). Every spoken word must land somewhere: a phrase that only half matches
+# a product is not that product, which is what stops "gold biscuit" becoming Parle-G.
+WORD_MATCH_RATIO = 0.8
 
 # Spelling expansions for the romanised Hindi/Marathi a shop worker actually types or says.
 # Phase 2 replaces this with model-side entity resolution against the product list.
@@ -44,27 +50,32 @@ def normalise(text: str) -> str:
     return " ".join(_WORD_RE.findall(text.lower()))
 
 
-def _query_terms(query: str) -> set[str]:
-    terms: set[str] = set()
-    for word in normalise(query).split():
-        terms.add(word)
-        terms.update(SPELLING_ALIASES.get(word, ()))
-    return terms
+def _query_words(query: str) -> list[str]:
+    return normalise(query).split()
 
 
-def _score(product: Product, query: str, terms: set[str]) -> int:
-    haystacks = (normalise(product.name), normalise(product.name_hi), normalise(product.name_mr))
-    if any(normalise(query) in hay for hay in haystacks if hay):
-        return 100
-    score = 0
-    for hay in haystacks:
-        hay_words = set(hay.split())
-        for term in terms:
-            if term in hay_words:
-                score += 10
-            elif term and term in hay:
-                score += 5
-    return score
+def _word_options(word: str) -> tuple[str, ...]:
+    """The word itself plus the romanised/Hindi spellings that mean the same thing."""
+    return (word,) + SPELLING_ALIASES.get(word, ())
+
+
+def _same_word(spoken: str, written: str) -> bool:
+    if spoken == written:
+        return True
+    if min(len(spoken), len(written)) < 4 or abs(len(spoken) - len(written)) > 2:
+        return False
+    return difflib.SequenceMatcher(None, spoken, written).ratio() >= WORD_MATCH_RATIO
+
+
+def _covers(words: list[str], key: str) -> bool:
+    """True when every spoken word has a home among the words of this name or alias."""
+    key_words = normalise(key).split()
+    if not key_words:
+        return False
+    return all(
+        any(_same_word(option, written) for option in _word_options(word) for written in key_words)
+        for word in words
+    )
 
 
 def get_product(db: Session, shop_id: int, product_id: int) -> Product:
@@ -74,21 +85,88 @@ def get_product(db: Session, shop_id: int, product_id: int) -> Product:
     return product
 
 
+def _exact_matches(db: Session, shop_id: int, query: str, products: list[Product]) -> list[Product]:
+    """A name, a Hindi/Marathi name or a stored alias that is exactly what the owner said."""
+    wanted = normalise(query)
+    if not wanted:
+        return []
+    found = [
+        product
+        for product in products
+        if wanted in {normalise(product.name), normalise(product.name_hi), normalise(product.name_mr)}
+    ]
+    if found:
+        return found
+    aliases = db.execute(
+        select(ProductAlias.product_id).where(
+            ProductAlias.shop_id == shop_id, func.lower(func.btrim(ProductAlias.alias)) == wanted
+        )
+    ).scalars()
+    alias_ids = set(aliases)
+    return [product for product in products if product.id in alias_ids]
+
+
+def _aliases(db: Session, shop_id: int) -> dict[int, list[str]]:
+    """Every stored alias, grouped by the product it belongs to."""
+    grouped: dict[int, list[str]] = {}
+    for product_id, alias in db.execute(
+        select(ProductAlias.product_id, ProductAlias.alias).where(ProductAlias.shop_id == shop_id)
+    ).all():
+        if alias and alias.strip():
+            grouped.setdefault(product_id, []).append(alias)
+    return grouped
+
+
+def _specificity(product: Product, words: list[str], aliases: list[str]) -> int | None:
+    """How tightly a product answers the spoken words: None if it does not answer all of them.
+
+    Higher is better. Covering the words with the fewest extra words in the name wins, so "chawal"
+    picks Rice over Basmati Rice, while "basmati chawal" can only be Basmati Rice.
+    """
+    best: int | None = None
+    for key in (product.name, product.name_hi, product.name_mr, *aliases):
+        if not key or not _covers(words, key):
+            continue
+        # One point per spoken word covered, minus the extra words in the key.
+        score = len(words) * 100 - len(normalise(key).split())
+        best = score if best is None else max(best, score)
+    return best
+
+
 def find_product(db: Session, shop_id: int, query: str, *, active_only: bool = True) -> Product:
-    """Resolve a spoken product phrase to one product. Raises ProductNotFound if nothing matches."""
+    """Resolve a spoken product phrase to one product.
+
+    Exact name or alias first, then the product whose name or alias accounts for every spoken word
+    (spelling expansions and one-letter slips allowed), preferring the tightest name. When two
+    products answer equally well it asks (AmbiguousProduct) rather than guessing, and a phrase that
+    only partly names a product raises ProductNotFound instead of picking the nearest shelf.
+    """
     statement = select(Product).where(Product.shop_id == shop_id)
     if active_only:
         statement = statement.where(Product.is_active.is_(True))
     products = list(db.scalars(statement))
-    terms = _query_terms(query)
-    scored = [(_score(product, query, terms), product) for product in products]
-    best_score = max((score for score, _ in scored), default=0)
-    if best_score <= 0:
+    if not products:
         raise ProductNotFound(f"No product matched '{query}'")
-    winners = [product for score, product in scored if score == best_score]
+
+    exact = _exact_matches(db, shop_id, query, products)
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        raise AmbiguousProduct(query, sorted(product.name for product in exact))
+
+    words = _query_words(query)
+    aliases = _aliases(db, shop_id)
+    scored = [
+        (score, product)
+        for product in products
+        if (score := _specificity(product, words, aliases.get(product.id, []))) is not None
+    ]
+    if not scored:
+        raise ProductNotFound(f"No product matched '{query}'")
+    best = max(score for score, _ in scored)
+    winners = [product for score, product in scored if score == best]
     if len(winners) > 1:
-        names = ", ".join(sorted(product.name for product in winners))
-        raise ProductNotFound(f"'{query}' is ambiguous between: {names}")
+        raise AmbiguousProduct(query, sorted(product.name for product in winners))
     return winners[0]
 
 

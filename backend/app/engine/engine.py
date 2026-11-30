@@ -43,9 +43,10 @@ class Engine:
         return modes.permitted(mode, tool)
 
     def release(self, session: SessionState) -> None:
-        """A turn ended without a pending question: the working mode lets go back to IDLE, while a
-        supplier thread keeps its mode so the delivery and payment stay in the same conversation."""
-        if session.pending is None and session.mode not in (modes.Mode.IDLE, modes.Mode.SUPPLIER_ORDER):
+        """A turn does not silently change the mode: the owner steps out with back_to_idle (or a
+        confirmed write, which closes the job it belonged to). An open bill keeps its mode so the
+        next "aur do kilo" still lands in the cart."""
+        if session.pending is None and session.mode == modes.Mode.SETUP.value:
             session.mode = modes.Mode.IDLE.value
 
     def begin(
@@ -104,7 +105,7 @@ class Engine:
     ) -> tuple[ToolResult, bool]:
         """Run the confirmed call once. The key is the proposal, so a repeated "yes" is a replay."""
         key = proposal_id or f"{session.id}:{spec.name}:{datetime.now(timezone.utc).isoformat()}"
-        context = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript)
+        context = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
         result, replayed = run_once(
             db,
             shop_id=shop.id,

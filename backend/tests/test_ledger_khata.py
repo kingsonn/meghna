@@ -14,7 +14,12 @@ from tests.conftest import turn
 
 
 def _sale_and_confirm(client, session_id, text: str) -> dict:
+    """Walk the mode machine to the read-back, then say yes: a write only lands on confirmation."""
     proposal = turn(client, session_id, text).json()
+    if proposal["tool"] == "start_sale":
+        proposal = turn(client, session_id, "cash").json()
+    if proposal["tool"] == "open_khata":
+        proposal = turn(client, session_id, text).json()
     assert proposal["status"] == "needs_confirmation", proposal
     return turn(client, session_id, "haan").json()
 
@@ -50,7 +55,7 @@ def test_a_cash_sale_posts_a_balanced_pair_from_the_till_to_sales(client, sessio
     sugar = _product("Sugar")
     confirmed = _sale_and_confirm(client, session_id, "2 किलो चीनी बेच दो")
     assert confirmed["status"] == "saved"
-    total = confirmed["data"]["sale"]["total_paise"]
+    total = confirmed["data"]["basket"]["total_paise"]
 
     rows = _ledger()
     assert len(rows) == 2
@@ -149,3 +154,24 @@ def test_the_ledger_refuses_an_update_but_goes_with_its_shop(client, session_id)
         db.delete(shop)
         db.commit()
         assert db.scalar(select(func.count(LedgerEntry.id)).where(LedgerEntry.shop_id == shop.id)) == 0
+
+
+def test_every_table_denies_the_public_keys_by_default():
+    # Supabase's anon/authenticated keys reach Postgres through PostgREST, so a table without RLS
+    # is readable by anyone holding the public key. schema_migrations is our own bookkeeping.
+    with SessionLocal() as db:
+        open_tables = db.execute(
+            text(
+                """
+                select c.relname
+                  from pg_class c
+                  join pg_namespace n on n.oid = c.relnamespace
+                 where n.nspname = 'public'
+                   and c.relkind = 'r'
+                   and not c.relrowsecurity
+                   and c.relname <> 'schema_migrations'
+                 order by c.relname
+                """
+            )
+        ).scalars().all()
+    assert open_tables == []

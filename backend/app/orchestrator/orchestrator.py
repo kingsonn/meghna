@@ -13,16 +13,19 @@ No model ever gets a database handle. Every write goes through app/services.
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import messages, spoken
+from app.backoffice import inbox
 from app.config import Settings
 from app.engine import Engine, modes
 from app.engine.idempotency import WriteInFlight, emit
 from app.memory import working_memory
-from app.models import Shop
+from app.models import Event, Shop
 from app.orchestrator import tools
 from app.orchestrator.session_manager import PendingIntent, SessionState
 from app.orchestrator.tools import ToolContext, ToolResult
@@ -31,6 +34,7 @@ from app.routing import router as model_router
 from app.schemas import Language, NextAction, TurnResponse, TurnStatus
 from app.services import audit, setup, shops
 from app.services.errors import (
+    AmbiguousProduct,
     CreditOverpaid,
     CustomerNotFound,
     CustomerRequired,
@@ -96,9 +100,9 @@ def detect_confirmation(text: str) -> str | None:
     # Speech-to-text writes Hindi sentences with a danda ("हाँ।") and often a comma; strip punctuation
     # as separate characters so "हाँ।" still counts as the yes word "हाँ".
     words = set(cleaned.translate(_PUNCTUATION).split())
-    if any(word in NO_WORDS for word in words) or any(word in cleaned for word in ("नहीं करो", "नको")):
+    if any(word in NO_WORDS for word in words) or spoken.says(cleaned, ("नहीं करो", "नको")):
         return "no"
-    if any(word in YES_WORDS for word in words) or any(phrase in cleaned for phrase in ("kar do", "हाँ जी")):
+    if any(word in YES_WORDS for word in words) or spoken.says(cleaned, ("kar do", "हाँ जी")):
         return "yes"
     return None
 
@@ -119,9 +123,27 @@ class Orchestrator:
         transcript: str,
         scene: str | None = None,
     ) -> TurnResponse:
+        """One spoken turn, with the back office folded in when the shop is idle."""
+        response = self._handle_turn(db=db, shop=shop, session=session, transcript=transcript, scene=scene)
+        session.cart_at = time.time() if session.cart else None
+        return self._mention_inbox(db=db, shop=shop, session=session, response=response)
+
+    def _handle_turn(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        transcript: str,
+        scene: str | None = None,
+    ) -> TurnResponse:
         cleaned = strip_wake_word(" ".join(transcript.split()))
         if not cleaned:
             return self._respond(session, "answer", messages.empty_transcript(session.language), cleaned)
+
+        # A bill left open when the owner walked away must not swallow the next customer's order:
+        # after the TTL the cart and any unconfirmed read-back are dropped before this turn is read.
+        self._expire_cart(session)
 
         session.remember("user", cleaned, self.settings.max_turn_history)
 
@@ -136,6 +158,10 @@ class Orchestrator:
         # normal bookkeeping brain answer.
         if setup.needs_setup(db, shop):
             return self._setup_turn(db=db, shop=shop, session=session, transcript=cleaned, scene=scene)
+
+        brief = self._first_brief(db=db, shop=shop, session=session, transcript=cleaned)
+        if brief is not None:
+            return brief
 
         verdict = detect_confirmation(cleaned)
         words = len(cleaned.split())
@@ -152,6 +178,111 @@ class Orchestrator:
         return self._plan_turn(db=db, shop=shop, session=session, transcript=cleaned, scene=scene)
 
     # ---- internal ---------------------------------------------------------
+    def _mention_inbox(self, *, db: Session, shop: Shop, session: SessionState, response: TurnResponse) -> TurnResponse:
+        """IDLE answers nod at what waits in the inbox: at most two, the oldest first."""
+        if str(session.mode).upper() != "IDLE" or response.status != "answer":
+            return response
+        items = inbox.list_inbox(db, shop.id, limit=20)
+        if not items:
+            return response
+        mention = messages.inbox_waiting(total=len(items), first=items[0]["prompt"], language=session.language)
+        return response.model_copy(
+            update={
+                "reply": f"{response.reply} {mention}".strip(),
+                "data": {**(response.data or {}), "inbox": items[:2]},
+            }
+        )
+
+    def _first_brief(
+        self, *, db: Session, shop: Shop, session: SessionState, transcript: str
+    ) -> TurnResponse | None:
+        """The first hello of the day is answered with the day's brief, once."""
+        if str(session.mode).upper() != "IDLE":
+            return None
+        if spoken.detect_small_talk(transcript) != "greeting":
+            return None
+        day_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        spoken_already = db.scalar(
+            select(Event.id).where(
+                Event.shop_id == shop.id,
+                Event.event_type == "daily_brief",
+                Event.created_at >= day_start,
+            )
+        )
+        if spoken_already is not None:
+            return None
+        spec = tools.TOOLS["morning_brief"]
+        result = spec.run(
+            ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session),
+            spec.args_model(),
+        )
+        db.add(
+            Event(
+                shop_id=shop.id,
+                event_type="daily_brief",
+                payload={"spoken": True},
+                published_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
+        return self._respond(session, "answer", result.reply, transcript, tool="morning_brief", data=result.data)
+
+    # A bill idles in the cart this long before it is dropped as abandoned.
+    CART_TTL_SECONDS = 10 * 60
+
+    # What the owner's own words say about the money, so the model can never invent a payment mode.
+    PAYMENT_WORDS: dict[str, tuple[str, ...]] = {
+        "cash": ("cash", "nakad", "नकद", "नगद", "रोख"),
+        "upi": ("upi", "gpay", "google pay", "phonepe", "paytm", "online", "card", "यूपीआई"),
+        "credit": ("credit", "udhaar", "udhar", "उधार", "उधारी", "khata", "खाता", "बाकी", "baaki"),
+    }
+
+    def _expire_cart(self, session: SessionState) -> None:
+        """An abandoned bill must not grow the next customer's order, so it is dropped, not resumed."""
+        if not session.cart:
+            session.cart_at = None
+            return
+        last = session.cart_at or session.updated_at
+        if time.time() - last < self.CART_TTL_SECONDS:
+            return
+        logger.info(
+            "cart expired after %.0f min with %d line(s); next turn starts a fresh bill",
+            (time.time() - last) / 60,
+            len(session.cart),
+        )
+        session.cart = []
+        session.cart_at = None
+        if session.pending is not None and session.pending.tool in {"start_sale", "add_item", "take_payment"}:
+            session.pending = None
+            session.proposal_id = None
+        if session.mode == "SALE":
+            session.mode = "IDLE"
+
+    def _heard_payment(self, session: SessionState) -> str | None:
+        """The payment method the owner actually said in this bill, most recent first."""
+        for turn in reversed(session.history):
+            if turn.role != "user":
+                continue
+            words = turn.text.lower()
+            for mode, cues in self.PAYMENT_WORDS.items():
+                if any(cue in words for cue in cues):
+                    return mode
+        return None
+
+    PAYMENT_TOOLS = frozenset({"take_payment", "record_sale", "record_basket_sale"})
+
+    def _missing_payment_details(self, session: SessionState, tool_name: str, args: Any) -> str | None:
+        """Money is never guessed: the mode, and the name for credit, must be heard before saving."""
+        if tool_name not in self.PAYMENT_TOOLS:
+            return None
+        heard = self._heard_payment(session)
+        if heard is None:
+            return messages.ask_payment_mode(session.language)
+        if heard == "credit" and not (getattr(args, "customer_name", None) or "").strip():
+            return messages.ask_customer_name(session.language)
+        args.payment_mode = heard
+        return None
+
     def _setup_turn(
         self,
         *,
@@ -179,21 +310,15 @@ class Orchestrator:
             )
 
         # Opening line of the whole product: deterministic so it is instant and always worded right.
-        if state["items_count"] == 0 and len(session.history) <= 1:
-            return self._respond(
-                session,
-                "answer",
-                state["opening_question"],
-                transcript,
-                data={"setup": state},
-                next_action="command",
-            )
+        # It is a fallback, not a replacement: the owner's first sentence is often the stock
+        # listing itself ("cheeni bees kilo chalees rupaye"), so it must still reach the planner.
+        opening = state["opening_question"] if state["items_count"] == 0 and len(session.history) <= 1 else None
 
         # "bas, shuru karo" is a fixed phrase in a fixed moment: skip the model call and ask for the
         # one confirmation that opens the shop. Anything longer is the owner still listing items.
         if state["items_count"] > 0 and setup.detect_finish(transcript):
             spec = tools.resolve("setup_finish")
-            ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript)
+            ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
             args = tools.SetupFinishArgs()
             try:
                 proposal = spec.preflight(ctx, args) if spec.preflight else messages.confirmation_not_understood(session.language)
@@ -214,7 +339,13 @@ class Orchestrator:
             )
 
         return self._plan_turn(
-            db=db, shop=shop, session=session, transcript=transcript, scene=scene, setup_state=state
+            db=db,
+            shop=shop,
+            session=session,
+            transcript=transcript,
+            scene=scene,
+            setup_state=state,
+            opening=opening,
         )
 
     def _plan_turn(
@@ -226,6 +357,7 @@ class Orchestrator:
         transcript: str,
         scene: str | None = None,
         setup_state: dict[str, Any] | None = None,
+        opening: str | None = None,
     ) -> TurnResponse:
         mode = modes.Mode.SETUP if setup_state is not None else self.engine.mode(session)
         offered = modes.tools_for(mode, [doc["name"] for doc in tools.tool_docs()])
@@ -255,8 +387,8 @@ class Orchestrator:
         self._record_usage(db, shop, transcript, plan, started)
 
         if plan.tool is None:
-            reply = plan.reply or messages.empty_transcript(session.language)
-            return self._respond(session, "answer", reply, transcript)
+            reply = plan.reply or opening or messages.empty_transcript(session.language)
+            return self._respond(session, "answer", reply, transcript, data={"setup": setup_state} if opening else None)
 
         spec = tools.resolve(plan.tool)
         if spec is None:
@@ -272,6 +404,11 @@ class Orchestrator:
                 session, "answer", self.engine.blocked_reply(mode, session.language), transcript, "mode_blocked", tool=spec.name
             )
 
+        # confirm / reject / help / back_to_idle are not domain tools: they steer the conversation.
+        handled = self._global_tool(db=db, shop=shop, session=session, spec=spec, transcript=transcript)
+        if handled is not None:
+            return handled
+
         try:
             args = spec.args_model.model_validate(plan.arguments)
         except Exception as exc:  # pydantic ValidationError
@@ -280,8 +417,11 @@ class Orchestrator:
                 session, "error", messages.unclear_arguments(session.language), transcript, "invalid_arguments", next_action="command"
             )
 
-        ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript)
+        ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
         try:
+            missing = self._missing_payment_details(session, spec.name, args)
+            if missing is not None:
+                return self._respond(session, "answer", missing, transcript, tool=spec.name)
             if spec.requires_confirmation:
                 proposal = spec.preflight(ctx, args) if spec.preflight else messages.confirmation_not_understood(session.language)
                 row = self.engine.begin(
@@ -296,6 +436,11 @@ class Orchestrator:
                 )
                 return self._respond(session, "needs_confirmation", proposal, transcript, tool=spec.name)
             result = spec.run(ctx, args)
+            chained = self._sale_ready_to_confirm(
+                db=db, shop=shop, session=session, spec=spec, result=result, transcript=transcript
+            )
+            if chained is not None:
+                return chained
         except MeghnaError as exc:
             return self._error(session, exc, transcript, tool=spec.name)
         except Exception:
@@ -303,6 +448,42 @@ class Orchestrator:
             return self._respond(session, "error", messages.generic_failure(session.language), transcript, "internal_error", tool=spec.name)
 
         return self._result(db, shop, session, result, transcript, tool=spec.name)
+
+    def _sale_ready_to_confirm(
+        self, *, db: Session, shop: Shop, session: SessionState, spec: Any, result: ToolResult, transcript: str
+    ) -> TurnResponse | None:
+        """Items and payment method said in one breath: park the bill and read it back, so the owner
+        only has to say "haan". Nothing is written before that confirmation."""
+        if spec.name != "start_sale" or not isinstance(result.data, dict):
+            return None
+        payment_mode = result.data.get("payment_mode")
+        if not result.data.get("cart") or not payment_mode:
+            return None
+        payment = tools.TOOLS["take_payment"]
+        try:
+            args = tools.TakePaymentArgs(
+                payment_mode=payment_mode, customer_name=result.data.get("customer_name")
+            )
+            if self._missing_payment_details(session, "take_payment", args) is not None:
+                return None
+            ctx = ToolContext(
+                db=db, shop=shop, language=session.language, transcript=transcript, session=session
+            )
+            readback = payment.preflight(ctx, args) if payment.preflight else ""
+        except MeghnaError:
+            # Credit needs a customer name: fall back to the sale reply and ask for the method.
+            return None
+        row = self.engine.begin(
+            db, shop=shop, session=session, spec=payment, arguments=args.model_dump(), readback=readback
+        )
+        session.pending = PendingIntent(
+            tool=payment.name,
+            arguments=args.model_dump(),
+            proposal=readback,
+            transcript=transcript,
+            proposal_id=row.id,
+        )
+        return self._respond(session, "needs_confirmation", f"{result.reply} {readback}", transcript, tool=payment.name)
 
     def _resolve_pending(self, *, db: Session, shop: Shop, session: SessionState, transcript: str) -> TurnResponse:
         pending = session.pending
@@ -320,6 +501,8 @@ class Orchestrator:
                 session, "cancelled", messages.proposal_expired(session.language), transcript, tool=pending.tool
             )
 
+        if verdict is None:
+            verdict = self._llm_verdict(db=db, shop=shop, session=session, transcript=transcript)
         if verdict is None:
             session.pending = pending
             return self._respond(session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool)
@@ -371,8 +554,88 @@ class Orchestrator:
         self.engine.finish(db, session, row, pending.tool, result)
         return self._result(db, shop, session, result, transcript, tool=pending.tool, replayed=replayed)
 
+    def _global_tool(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        spec: tools.ToolSpec,
+        transcript: str,
+    ) -> TurnResponse | None:
+        """The four tools every mode offers. They steer the conversation rather than write."""
+        if spec.name == "confirm":
+            if session.pending is not None:
+                return self._resolve_pending(db=db, shop=shop, session=session, transcript=transcript)
+            if session.mode == modes.Mode.SALE.value and session.cart:
+                read = tools.resolve("read_total")
+                if read is not None:
+                    result = read.run(
+                        tools.ToolContext(
+                            db=db, shop=shop, language=session.language, transcript=transcript, session=session
+                        ),
+                        tools.NoArgs(),
+                    )
+                    return self._result(db, shop, session, result, transcript, tool="read_total")
+            return self._respond(
+                session, "answer", messages.confirmation_not_understood(session.language), transcript, tool="confirm"
+            )
+        if spec.name == "reject":
+            if session.mode == modes.Mode.INBOX.value:
+                result = spec.run(
+                    tools.ToolContext(
+                        db=db, shop=shop, language=session.language, transcript=transcript, session=session
+                    ),
+                    tools.InboxItemArgs(),
+                )
+                return self._result(db, shop, session, result, transcript, tool="reject")
+            if session.cart:
+                cancelled = tools.resolve("cancel_sale")
+                if cancelled is not None:
+                    result = cancelled.run(
+                        tools.ToolContext(
+                            db=db, shop=shop, language=session.language, transcript=transcript, session=session
+                        ),
+                        tools.NoArgs(),
+                    )
+                    return self._result(db, shop, session, result, transcript, tool="cancel_sale")
+            return self._respond(
+                session, "answer", messages.sale_cancelled(session.language), transcript, tool="reject"
+            )
+        return None
+
+    def _llm_verdict(self, *, db: Session, shop: Shop, session: SessionState, transcript: str) -> str | None:
+        """The word lists did not settle a yes or no; ask the model once, and only for that."""
+        docs = [
+            ToolDoc(name="confirm", description="The owner agrees to what was just read back.", parameters={}),
+            ToolDoc(name="reject", description="The owner does not agree, or wants to drop it.", parameters={}),
+        ]
+        started = time.monotonic()
+        try:
+            plan = self.reasoning.plan(
+                transcript=f"{transcript}\n\n[the assistant just read back: {session.pending.proposal}]"
+                if session.pending
+                else transcript,
+                language=session.language,
+                tools=docs,
+                shop_context=shops.to_context(shop).model_dump(),
+                history=session.history[-2:-1],
+            )
+        except ProviderError as exc:
+            logger.warning("confirmation fallback failed: %s", exc.message)
+            self._record_usage(db, shop, transcript, None, started, error_code="provider_error")
+            return None
+        self._record_usage(db, shop, transcript, plan, started)
+        if plan.tool in {"confirm", "reject"}:
+            return "yes" if plan.tool == "confirm" else "no"
+        return None
+
     def _error(self, session: SessionState, exc: MeghnaError, transcript: str, *, tool: str | None) -> TurnResponse:
         language = session.language
+        if isinstance(exc, AmbiguousProduct):
+            return self._respond(
+                session, "answer", messages.ambiguous_product(names=exc.names, language=language), transcript, exc.code, tool=tool
+            )
         if isinstance(exc, ProductNotFound):
             return self._respond(session, "error", messages.product_not_found(exc.message, language), transcript, exc.code, tool=tool)
         if isinstance(exc, InsufficientStock):
@@ -440,6 +703,8 @@ class Orchestrator:
                     db.rollback()
         # Setup turns carry their own next question ("what else is on the shelf?"), so the generic
         # "anything else?" would talk over the onboarding script.
+        if tool in modes.MODE_ENTRY_TOOLS:
+            session.mode = modes.after_tool(self.engine.mode(session), tool).value
         next_action = "command" if (result.data or {}).get("setup") else None
         return self._respond(session, result.status, result.reply, transcript, tool=tool, data=result.data, next_action=next_action)
 

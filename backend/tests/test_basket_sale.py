@@ -21,6 +21,7 @@ def test_two_products_and_a_khata_charge_in_one_transaction():
         oil = inventory.find_product(db, shop.id, "Sunflower Oil")
         rice_before, oil_before = rice.stock_qty, oil.stock_qty
         customer = customers.get_or_create_customer(db, shop.id, "Ramesh")
+        credit_before = customer.credit_paise
 
         rows = sales.record_basket(
             db,
@@ -39,7 +40,7 @@ def test_two_products_and_a_khata_charge_in_one_transaction():
         db.refresh(oil)
         db.refresh(customer)
         assert (rice.stock_qty, oil.stock_qty) == (rice_before - 2, oil_before - 3)
-        assert customer.credit_paise == expected + 20000
+        assert customer.credit_paise == credit_before + expected + 20000
 
         saved = db.scalars(select(Sale).where(Sale.transcript == "Ramesh ne do packet chawal aur teen litre tel liya")).all()
         assert len(saved) == 2
