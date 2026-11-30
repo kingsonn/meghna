@@ -1,0 +1,33 @@
+# Fly.io deploy of the Meghna API — private app, reached only by meghna-web over 6PN.
+#   fly apps create meghna-api
+#   fly secrets set -a meghna-api DATABASE_URL='<your Supabase DSN>'
+#   fly deploy -c fly.api.toml --remote-only
+# Keep the app name in sync with API_UPSTREAM in fly.web.toml.
+
+app = "meghna-api"
+primary_region = "bom"
+
+[build]
+  dockerfile = "backend/Dockerfile"
+
+[env]
+  PORT = "8000"
+  BACKOFFICE_WORKER = "true"
+  REASONING_PROVIDER = "auto"
+  SPEECH_PROVIDER = "auto"
+  VOICE_PIPELINE = "pipecat"
+  MEMORY_BACKEND = "supabase"
+  DEMO_SHOP_SLUG = "meghna-kirana"
+  SEED_DEMO = "false"
+
+[checks.health]
+  type = "http"
+  port = 8000
+  path = "/api/health"
+  interval = "15s"
+  timeout = "5s"
+  grace_period = "60s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"

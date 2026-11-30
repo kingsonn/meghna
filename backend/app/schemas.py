@@ -1,5 +1,7 @@
 """API contracts shared by the backend and mirrored in the frontend's TypeScript types."""
 
+from __future__ import annotations
+
 from datetime import datetime
 from typing import Any, Literal
 

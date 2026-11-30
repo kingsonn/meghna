@@ -50,6 +50,67 @@ the validated call on the session; only a "yes" turn executes it.
 Money is integer paise everywhere. Totals are computed in `services/sales.py`, prices come from the
 database, and the client only formats.
 
+## Run it with Docker (whole app, one command)
+
+Requirements: Docker with the compose plugin. Nothing else — no Python, Node or Postgres, and no
+API keys.
+
+```bash
+git clone https://github.com/kingsonn/meghna.git && cd meghna
+cp .env.example .env          # optional; the stack also runs without it
+docker compose up --build     # first build ~5 min, then http://localhost:3000
+```
+
+That starts three containers:
+
+| Service | Image | What it does |
+|---|---|---|
+| `web` | nginx + the built Vite app | serves the app on port `WEB_PORT` (3000) and proxies `/api`, including the voice websocket |
+| `api` | Python 3.12 / uvicorn | FastAPI, applies `supabase/migrations/*.sql` on start, runs the back-office worker |
+| `db` | Postgres 16 | the shop's database, in the `db_data` volume; not reachable from outside the compose network |
+
+With no keys in `.env` the app still opens and works: the reasoning provider falls back to the
+deterministic mock parser, so typed turns, the setup flow, the ledger, the dashboard and the
+back-office notices all run. Add `GEMINI_API_KEY` / `GROQ_API_KEY` / `SARVAM_API_KEY` to `.env` and
+run `docker compose up -d api` to get live planning, the Sarvam ear and the female voice.
+
+Every setting the API reads is listed in `.env.example` with its default. To use Supabase instead of
+the bundled database, set `DATABASE_URL` to your Supabase DSN and `docker compose up -d api`.
+
+Useful commands:
+
+```bash
+docker compose logs -f api            # what the agent is doing
+docker compose up -d --build api      # rebuild one service after a code change
+docker compose down                   # stop; the db_data volume (the books) is kept
+docker compose down -v                # stop and DELETE the database volume
+```
+
+Rollback: `docker compose down`, `git checkout <previous-commit>`, `docker compose up --build`. The
+database volume is untouched, so no sale or khata entry is lost.
+
+To publish it for real users, two Fly configs are ready at the repo root — `fly.api.toml` (private
+app, only reachable by the web app) and `fly.web.toml` (public, TLS and the domain). The browser
+only ever talks to the `web` origin, so no CORS or absolute backend URL changes.
+
+```bash
+fly auth login                                  # the one step only you can do
+fly apps create meghna-api && fly apps create meghna-web
+fly secrets set -a meghna-api DATABASE_URL='<your Supabase DSN>'
+fly secrets set -a meghna-api GEMINI_API_KEY=... SARVAM_API_KEY=...   # optional
+fly deploy -c fly.api.toml --remote-only        # the API first: the web app needs it
+fly deploy -c fly.web.toml --remote-only        # https://meghna-web.fly.dev
+```
+
+`fly.api.toml` runs the API with the back-office worker on and a `/api/health` check;
+`fly.web.toml` sets `API_UPSTREAM=meghna-api.internal:8000`, which is the only value the web image
+needs to point at a different API. Any other Docker host works the same way: build both images from
+the repo root and set `API_UPSTREAM` to wherever the API is reachable.
+
+Two things the browser insists on and compose cannot fix by itself: the microphone (and the camera)
+only work on `https://` or `localhost`. Serving the stack over plain `http://<lan-ip>:3000` gives a
+working screen and typed turns but no mic; Fly terminates HTTPS for you.
+
 ## Run it locally
 
 Requirements: Python 3.12+, Node 20+, PostgreSQL 14+.
@@ -72,7 +133,7 @@ npm run dev                # Vite on :3000
 Open http://localhost:3000. Type `do kilo cheeni bech di`, press Send, hear and read the read-back,
 then type `haan`. The entry appears in the ledger and survives a reload.
 
-Configuration is read from `backend/.env` (see `.env.example`).
+Configuration is read from `backend/.env` (see `.env.example` at the repo root for the full list).
 
 ### Mock mode (default, no keys)
 

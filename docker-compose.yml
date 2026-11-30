@@ -1,0 +1,96 @@
+# Meghna — one command brings up the whole app.
+#
+#   cp .env.example .env        (optional: the stack also runs with no .env, keyless and mocked)
+#   docker compose up --build   → http://localhost:3000
+#
+# Services: db (Postgres 16) → api (FastAPI + Pipecat; applies the migrations on start) → web
+# (nginx serving the built Vite app and proxying /api, including the voice websocket).
+# Every setting has a working default, so a fresh clone starts with no API keys at all.
+#
+# The bundled database is not published to the host; it is reachable only by `api` on the private
+# compose network, so it uses trust auth. To use Supabase instead, set DATABASE_URL in .env.
+#
+# Rollback: `docker compose down`, check out the previous commit, `docker compose up --build`.
+# The db_data volume survives both, so the books are kept.
+
+name: meghna
+
+services:
+  db:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meghna
+      POSTGRES_DB: meghna
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meghna -d meghna"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg2://meghna@db:5432/meghna}
+      DEMO_SHOP_SLUG: ${DEMO_SHOP_SLUG:-meghna-kirana}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      REASONING_PROVIDER: ${REASONING_PROVIDER:-auto}
+      SPEECH_PROVIDER: ${SPEECH_PROVIDER:-auto}
+      INFERENCE_PROVIDER: ${INFERENCE_PROVIDER:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_TEXT_MODEL: ${GEMINI_TEXT_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-gemini-3.5-flash-lite}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_TEXT_MODEL: ${GROQ_TEXT_MODEL:-openai/gpt-oss-120b}
+      GROQ_SPEECH_MODEL: ${GROQ_SPEECH_MODEL:-whisper-large-v3-turbo}
+      CEREBRAS_API_KEY: ${CEREBRAS_API_KEY:-}
+      CEREBRAS_TEXT_MODEL: ${CEREBRAS_TEXT_MODEL:-llama-3.3-70b}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_SPEECH_MODEL: ${SARVAM_SPEECH_MODEL:-saaras:v4}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-priya}
+      VOICE_PIPELINE: ${VOICE_PIPELINE:-pipecat}
+      VOICE_LATENCY_TARGET_MS: ${VOICE_LATENCY_TARGET_MS:-1200}
+      PROVIDER_TIMEOUT_SECONDS: ${PROVIDER_TIMEOUT_SECONDS:-10}
+      PROVIDER_MAX_ATTEMPTS: ${PROVIDER_MAX_ATTEMPTS:-3}
+      PROVIDER_RETRY_BACKOFF_SECONDS: ${PROVIDER_RETRY_BACKOFF_SECONDS:-0.5}
+      SESSION_TTL_MINUTES: ${SESSION_TTL_MINUTES:-60}
+      MAX_TURN_HISTORY: ${MAX_TURN_HISTORY:-12}
+      MEMORY_BACKEND: ${MEMORY_BACKEND:-supabase}
+      MEMORY_TTL_MINUTES: ${MEMORY_TTL_MINUTES:-180}
+      SETUP_BATCH_MAX: ${SETUP_BATCH_MAX:-20}
+      SUPPLIER_REPLY_DELAY_SECONDS: ${SUPPLIER_REPLY_DELAY_SECONDS:-30}
+      BACKOFFICE_WORKER: ${BACKOFFICE_WORKER:-true}
+      BACKOFFICE_TICK_SECONDS: ${BACKOFFICE_TICK_SECONDS:-15}
+      BRIEF_HOUR_IST: ${BRIEF_HOUR_IST:-8}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    expose:
+      - "8000"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      # Where nginx sends /api. Change it to point the web container at a remote API.
+      API_UPSTREAM: ${API_UPSTREAM:-api:8000}
+    ports:
+      - "${WEB_PORT:-3000}:80"
+
+volumes:
+  db_data:

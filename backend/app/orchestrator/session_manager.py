@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
+from app.language import assess, next_language
 from app.models import VoiceSession
 from app.providers.base import HistoryTurn
 from app.schemas import Language
@@ -45,12 +46,33 @@ class SessionState:
     proposal_id: str | None = None
     cart: list = field(default_factory=list)
     cart_at: float | None = None
+    language_candidate: Language | None = None
+    language_streak: int = 0
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
     def remember(self, role: str, text: str, limit: int) -> None:
         self.history.append(HistoryTurn(role=role, text=text))
         del self.history[: max(0, len(self.history) - limit)]
+
+    def hear(self, text: str, *, reported: Language | None = None) -> None:
+        """Follow the language actually spoken; strong evidence switches, weak evidence waits."""
+        spoken = assess(text, hint=reported or self.language)
+        before = self.language
+        self.language, self.language_candidate, self.language_streak = next_language(
+            self.language,
+            spoken,
+            candidate=self.language_candidate,
+            streak=self.language_streak,
+        )
+        if self.language != before:
+            logger.info("session %s switched language %s -> %s", self.id, before, self.language)
+
+    def speak_language(self, language: Language) -> None:
+        """An explicit choice by the owner: it wins and clears any evidence built up so far."""
+        self.language = language
+        self.language_candidate = None
+        self.language_streak = 0
 
 
 class SessionNotFound(MeghnaError):
@@ -97,6 +119,8 @@ class SessionStore:
             proposal_id=row.proposal_id,
             cart=list(row.cart or []),
             cart_at=_epoch(row.cart_at) if row.cart_at else None,
+            language_candidate=cast(Language | None, (row.context or {}).get("language_candidate")),
+            language_streak=int((row.context or {}).get("language_streak") or 0),
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
         )
@@ -119,6 +143,11 @@ class SessionStore:
             datetime.fromtimestamp(state.cart_at, tz=timezone.utc) if state.cart_at and state.cart else None
         )
         row.history = [turn.model_dump() for turn in state.history]
+        row.context = {
+            **(row.context or {}),
+            "language_candidate": state.language_candidate,
+            "language_streak": state.language_streak,
+        }
         row.updated_at = datetime.now(timezone.utc)
         db.commit()
 

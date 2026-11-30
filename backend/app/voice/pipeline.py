@@ -75,6 +75,7 @@ class MeghnaProcessor(FrameProcessor):
         orchestrator_factory,
         clock: TurnClock,
         control: ControlChannel,
+        tts=None,
     ):
         super().__init__()
         self._settings = settings
@@ -84,6 +85,7 @@ class MeghnaProcessor(FrameProcessor):
         self._orchestrator_factory = orchestrator_factory
         self._clock = clock
         self._control = control
+        self._tts = tts
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -95,6 +97,9 @@ class MeghnaProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
     async def _answer(self, text: str) -> None:
+        # The transcript is what Sarvam heard, so it is also the evidence for which language to
+        # answer in: cheap, local, and settled before the model is called.
+        self._session.hear(text)
         language = self._session.language
         self._clock.start()
         trace: dict = {}
@@ -113,10 +118,25 @@ class MeghnaProcessor(FrameProcessor):
             pcm, rate = audio
             await self.push_frame(OutputAudioRawFrame(audio=pcm, sample_rate=rate, num_channels=1))
         else:
+            # The reply may be in a language the owner only started speaking a moment ago: the TTS
+            # service was configured at session start, so it is told again before it speaks.
+            await self._speak_in(language)
             # TTSSpeakFrame, never a bare TextFrame: the TTS service aggregates text into sentences
             # and holds the last one until it is told the response has ended, so a lone TextFrame
             # stopped the voice before the final words.
             await self.push_frame(TTSSpeakFrame(text=reply))
+
+    async def _speak_in(self, language: str) -> None:
+        """Point the live Sarvam TTS socket at the language the reply is actually written in."""
+        if self._tts is None:
+            return
+        code = LANGUAGE_CODES.get(language, "hi-IN")
+        if getattr(self._tts._settings, "language", None) == code:  # noqa: SLF001 - Pipecat has no public setter
+            return
+        try:
+            await self._tts._update_settings(self._tts.Settings(language=code))  # noqa: SLF001
+        except Exception:  # noqa: BLE001 - the old voice is better than a silent turn
+            logger.exception("could not switch the TTS language to %s", code)
 
     def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict]:
         db = SessionLocal()
@@ -206,6 +226,7 @@ def build_pipeline(
         orchestrator_factory=orchestrator_factory,
         clock=clock,
         control=control,
+        tts=tts,
     )
     pipeline = Pipeline(
         [

@@ -1,4 +1,4 @@
-# Meghna backend — Python 3.14
+# Meghna backend — Python 3.12+ (the container runs 3.12)
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.9
@@ -6,7 +6,7 @@ pydantic-settings>=2.4
 SQLAlchemy>=2.0
 psycopg2-binary>=2.9
 psycopg[binary]>=3.2
-pipecat-ai[silero]>=1.17
+pipecat-ai[silero,sarvam]>=1.17
 langgraph>=1.2
 langgraph-checkpoint-postgres>=2.0
 python-multipart>=0.0.9

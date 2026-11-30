@@ -191,7 +191,11 @@ async def turn(
         raise HTTPException(status_code=404, detail=exc.message) from exc
 
     if language:
-        state.language = language_of(language, state.language)
+        # The screen sends its own language with every turn. Only a real change of it is a choice
+        # by the owner; the echo of what we last spoke must not wipe the spoken-language evidence.
+        asked = language_of(language, state.language)
+        if asked != state.language:
+            state.speak_language(asked)
 
     transcript = (text or "").strip()
     if audio is not None:
@@ -208,9 +212,8 @@ async def turn(
                 if not transcript and heard.text:
                     transcript = heard.text
                     # Answer in the language actually spoken, not the one the screen was left in.
-                    if heard.language and heard.language != state.language:
-                        logger.info("spoken language %s replaces session language %s", heard.language, state.language)
-                        state.language = heard.language
+                    # One odd word is not enough to flip the reply (app/language.next_language).
+                    state.hear(transcript, reported=heard.language)
             except ProviderError as exc:
                 logger.warning("speech provider failed: %s", exc.message)
                 _store().save(db, state)
@@ -268,7 +271,9 @@ async def camera_frame(
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc
     if language:
-        state.language = language_of(language, state.language)
+        asked = language_of(language, state.language)
+        if asked != state.language:
+            state.speak_language(asked)
     if purpose not in ("catalog", "cash"):
         raise HTTPException(status_code=400, detail="Unknown camera purpose")
 
@@ -442,6 +447,9 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
     store = sessions
     engine = orchestrator
     if settings.voice_pipeline != "pipecat" or not settings.sarvam_api_key or store is None or engine is None:
+        # Accept first: closing an unaccepted socket fails the HTTP handshake (403) instead of
+        # delivering the 1013 close the browser uses as its "no live voice" signal.
+        await websocket.accept()
         await websocket.close(code=1013)
         return
 
@@ -452,6 +460,7 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
         state = store.get(db, session_id)
         shop_id = shop.id
     except MeghnaError:
+        await websocket.accept()
         await websocket.close(code=1008)
         return
     finally:
