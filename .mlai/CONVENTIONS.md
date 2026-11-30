@@ -23,3 +23,4 @@
 ## Tests
 - A new write path ships with a test that reads the rows back (service-level for paths the mock planner cannot phrase, API-level otherwise).
 - `tests/` run against `meghna_test`; `apply_schema()` applies any new migration there before the suite runs.
+- Report a test, build or fix as passing only after running it in the same task; quote the command and its result, and write "Not verified:" otherwise.

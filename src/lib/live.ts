@@ -16,14 +16,20 @@ import { deviceId } from './device';
 
 export type LiveMessage =
   | { type: 'transcript'; text: string }
-  | { type: 'reply'; text: string }
+  | { type: 'reply'; text: string; language?: string; camera?: CameraPurpose | null }
   | { type: 'latency'; first_audio_ms: number }
   | { type: 'trace'; trace: TraceInfo }
   | { type: 'closed' };
 
+/** Which still the server wants: the shelf, or the notes at the till. */
+export type CameraPurpose = 'catalog' | 'cash';
+
+/** What came with the words: the language just spoken, and any photo the turn asks the phone for. */
+export type ReplyInfo = { language?: string; camera?: CameraPurpose | null };
+
 export type LiveHandlers = {
   onTranscript?: (text: string) => void;
-  onReply?: (text: string) => void;
+  onReply?: (text: string, info: ReplyInfo) => void;
   onLatency?: (ms: number) => void;
   /** The model, tool and latency of the turn the socket just ran, for the thinking panel. */
   onTrace?: (trace: TraceInfo) => void;
@@ -170,7 +176,8 @@ export class LiveVoice {
           return;
         }
         if (message.type === 'transcript') this.handlers.onTranscript?.(message.text);
-        else if (message.type === 'reply') this.handlers.onReply?.(message.text);
+        else if (message.type === 'reply')
+          this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera });
         else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
         else if (message.type === 'trace') this.handlers.onTrace?.(message.trace);
         else if (message.type === 'closed') this.handlers.onDrop?.('server closed');

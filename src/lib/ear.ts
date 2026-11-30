@@ -37,7 +37,7 @@ export type EarOptions = {
   /** A finished sentence arrived while in 'listen' mode. */
   onUtterance: (text: string) => void;
   /** Words as they are being recognised, for the on-screen transcript. */
-  onHearing: (text: string) => void;
+  onHearing?: (text: string) => void;
   /** The browser refused the microphone or speech service, so only the button is left. */
   onBlocked: () => void;
 };

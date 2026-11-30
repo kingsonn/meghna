@@ -239,6 +239,12 @@ _GREETINGS = {
     "सलाम", "ram", "राम", "jai", "जय", "good", "morning", "evening", "afternoon", "gud",
 }
 
+# Words that may sit around a greeting in a pure hello ("namaste ji", "arre namaste", "hi there").
+_GREETING_FILLERS = {
+    "ji", "जी", "bhai", "भाई", "sir", "madam", "meghna", "मेघना", "there", "yaar", "यार",
+    "are", "arre", "अरे", "oye", "oy", "to", "तो", "na", "ना",
+}
+
 
 def says(text: str, phrases: tuple[str, ...] | list[str]) -> bool:
     """Whether the owner said one of these, on word boundaries.
@@ -261,16 +267,19 @@ def detect_small_talk(text: str) -> str | None:
     """Whether a turn is just conversation ("namaste", "kaise ho"), so the answer can be human.
 
     Returns 'greeting', 'howareyou' or None. A turn with numbers in it is a shop statement, never
-    small talk, even when it opens with a greeting.
+    small talk, even when it opens with a greeting. A greeting counts only when the whole turn is
+    hello talk (plus fillers like "ji"): "bas itna hi" is a shelf statement, because "hi" there is
+    the Hindi particle, not the English hello, and answering it with the intro strands a Hinglish
+    owner in setup for ever.
     """
     if not text or not text.strip() or parse_stock_lines(text):
         return None
-    tokens = set(_tokens(_norm(text)))
-    if tokens & {"kaise", "कैसे", "कैसी", "haal", "हाल", "halchal", "how"}:
+    tokens = _tokens(_norm(text))
+    if set(tokens) & {"kaise", "कैसे", "कैसी", "haal", "हाल", "halchal", "how"}:
         return "howareyou"
-    if tokens & _GREETINGS:
-        return "greeting"
-    return None
+    if not tokens or not set(tokens) <= (_GREETINGS | _GREETING_FILLERS):
+        return None
+    return "greeting" if set(tokens) & _GREETINGS else None
 
 
 def _same_name(left: str, right: str) -> bool:

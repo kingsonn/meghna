@@ -197,5 +197,5 @@ def supplier_by_name(db: Session, shop_id: int, name: str) -> Supplier:
         select(Supplier).where(Supplier.shop_id == shop_id, Supplier.name.ilike(name.strip()))
     ).scalar_one_or_none()
     if supplier is None:
-        raise SupplierNotFound(name)
+        raise SupplierNotFound(name, name=name)
     return supplier

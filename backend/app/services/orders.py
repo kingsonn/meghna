@@ -93,7 +93,7 @@ def find_open(db: Session, shop_id: int, *, customer_name: str = "", order_id: i
     rows = open_orders(db, shop_id, limit=50)
     matches = [order for order in rows if clean.lower() in order.customer_name.lower()]
     if not matches:
-        raise OrderNotFound(f"No open order for {clean}")
+        raise OrderNotFound(f"No open order for {clean}", name=clean)
     return matches[0]
 
 
@@ -154,7 +154,7 @@ def pay_supplier(db: Session, shop: Shop, *, supplier_name: str, amount_paise: i
     dues = {row["supplier"].lower(): row for row in supplier_dues(db, shop.id)}
     match = next((row for key, row in dues.items() if clean.lower() and (clean.lower() in key or key in clean.lower())), None)
     if match is None:
-        raise SupplierNotFound(f"No bill from {clean}")
+        raise SupplierNotFound(f"No bill from {clean}", name=clean)
     due = match["due_paise"]
     if due <= 0:
         raise SupplierOverpaid(f"{match['supplier']} is already settled", supplier=match["supplier"], due_paise=0)

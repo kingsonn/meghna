@@ -10,6 +10,8 @@ Anything variable ("Rice ka stock 12 kilo hai") still goes through TTS.
 from __future__ import annotations
 
 import io
+import logging
+import time
 import wave
 
 import httpx
@@ -18,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.models import ReplyTemplate
+
+logger = logging.getLogger(__name__)
 
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 TEMPLATE_SAMPLE_RATE = 22050
@@ -152,8 +156,12 @@ def synthesize(text: str, language: str, settings: Settings) -> tuple[bytes, int
     return pcm_from_wav(base64.b64decode(audios[0]))
 
 
-def warm(db: Session, settings: Settings, keys: list[str] | None = None) -> int:
-    """Synthesize every hot line that has no audio yet. Returns how many were made."""
+def warm(db: Session, settings: Settings, keys: list[str] | None = None, *, pause: float = 0.7) -> int:
+    """Synthesize every hot line that has no audio yet. Returns how many were made.
+
+    One request at a time, a beat apart, committed per line: Sarvam's REST endpoint answers a burst
+    with 429, and a shop that restarts mid-warm should resume rather than start over.
+    """
     wanted = set(keys) if keys is not None else set(HOT_LINES)
     made = 0
     rows = db.execute(
@@ -162,14 +170,27 @@ def warm(db: Session, settings: Settings, keys: list[str] | None = None) -> int:
     for row in rows:
         if row.template_key not in wanted:
             continue
-        audio, rate = synthesize(row.body, row.language, settings)
+        audio = None
+        for attempt in range(3):
+            try:
+                audio, rate = synthesize(row.body, row.language, settings)
+                break
+            except Exception:  # noqa: BLE001 - a rate limit or a dropped call, retried below
+                if attempt == 2:
+                    logger.warning("hot line %s/%s not synthesized", row.template_key, row.language, exc_info=True)
+                    rate = 0
+                else:
+                    time.sleep(2.0 * (attempt + 1))
+        if audio is None:
+            continue
         row.audio = audio
         row.sample_rate = rate
         row.voice = f"{settings.sarvam_tts_model}:{settings.sarvam_tts_speaker}"
         from datetime import datetime, timezone
 
         row.synthesized_at = datetime.now(timezone.utc)
-        made += 1
-    if made:
         db.commit()
+        made += 1
+        if pause:
+            time.sleep(pause)
     return made

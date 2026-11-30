@@ -122,28 +122,32 @@ def shop_info_reply(*, info: dict, language: Language) -> str:
     )
 
 
-def product_not_found(product_name: str, language: Language) -> str:
+def product_not_found(product_name: str | None, language: Language) -> str:
+    """The owner's own words for the item. Never an exception's text: it is English internals."""
+    name = product_name or {"hi": "यह सामान", "mr": "हा माल", "en": "that item"}[language]
     if language == "hi":
-        return f"'{product_name}' सूची में नहीं मिला। नाम दोबारा बोलिए, या दुकान का मालिक जोड़ देगा।"
+        return f"'{name}' सूची में नहीं मिला। नाम दोबारा बोलिए, या दुकान का मालिक जोड़ देगा।"
     if language == "mr":
-        return f"'{product_name}' यादीत सापडला नाही. नाव पुन्हा सांगा."
-    return f"I could not find '{product_name}' in the shop list. Please say the name again."
+        return f"'{name}' यादीत सापडला नाही. नाव पुन्हा सांगा."
+    return f"I could not find '{name}' in the shop list. Please say the name again."
 
 
-def insufficient_stock(message: str, language: Language) -> str:
+def insufficient_stock(item: str, have: int, want: int, unit: str, language: Language) -> str:
+    """Short by a known amount, said in the owner's language — no English sentence read aloud."""
     if language == "hi":
-        return f"स्टॉक कम है। {message}।"
+        return f"स्टॉक कम है। {item} सिर्फ़ {have} {unit} बचा है, {want} {unit} नहीं निकाल सकती।"
     if language == "mr":
-        return f"साठा कमी आहे. {message}."
-    return f"Not enough stock. {message}."
+        return f"साठा कमी आहे. {item} फक्त {have} {unit} शिल्लक आहे, {want} {unit} काढू शकत नाही."
+    return f"Not enough stock. Only {have} {unit} of {item} is left, so I cannot take {want} {unit}."
 
 
-def invalid_input(message: str, language: Language) -> str:
+def invalid_input(language: Language, detail: str | None = None) -> str:
+    """`detail` is only passed when it is already in the owner's language; never internal text."""
     if language == "hi":
-        return f"जानकारी ठीक नहीं है: {message}।"
+        return f"जानकारी ठीक नहीं है: {detail}।" if detail else "जानकारी ठीक नहीं है। फिर से बताइए।"
     if language == "mr":
-        return f"माहिती बरोबर नाही: {message}."
-    return f"That does not look right: {message}."
+        return f"माहिती बरोबर नाही: {detail}." if detail else "माहिती बरोबर नाही. पुन्हा सांगा."
+    return f"That does not look right: {detail}." if detail else "That does not look right. Please say it again."
 
 
 def unclear_arguments(language: Language) -> str:
@@ -290,12 +294,13 @@ def credit_overpaid(*, customer: str, outstanding_paise: int, language: Language
     return f"That is more than owed. {customer} owes only {outstanding}, so nothing was recorded."
 
 
-def customer_not_found(customer_name: str, language: Language) -> str:
+def customer_not_found(customer_name: str | None, language: Language) -> str:
+    name = customer_name or {"hi": "यह ग्राहक", "mr": "हा ग्राहक", "en": "that customer"}[language]
     if language == "hi":
-        return f"'{customer_name}' नाम का ग्राहक नहीं मिला। नाम दोबारा बोलिए।"
+        return f"'{name}' नाम का ग्राहक नहीं मिला। नाम दोबारा बोलिए।"
     if language == "mr":
-        return f"'{customer_name}' नावाचा ग्राहक सापडला नाही. नाव पुन्हा सांगा."
-    return f"I could not find a customer called '{customer_name}'. Please say the name again."
+        return f"'{name}' नावाचा ग्राहक सापडला नाही. नाव पुन्हा सांगा."
+    return f"I could not find a customer called '{name}'. Please say the name again."
 
 
 def credit_needs_customer(language: Language) -> str:
@@ -393,12 +398,13 @@ def delivery_saved(*, customer: str, product: str, quantity: int, unit: str, lan
     return f"Marked delivered: {qty} {unit} of {product} to {customer}, taken out of stock."
 
 
-def order_not_found(message: str, language: Language) -> str:
+def order_not_found(name: str | None, language: Language) -> str:
+    """`name` is the owner's words for the order; the English internals stay in the log."""
     if language == "hi":
-        return f"ऑर्डर नहीं मिला। {message}।"
+        return f"ऑर्डर नहीं मिला: {name or 'यह ऑर्डर'}।"
     if language == "mr":
-        return f"ऑर्डर सापडली नाही. {message}."
-    return f"I could not find that order. {message}."
+        return f"ऑर्डर सापडली नाही: {name or 'ही ऑर्डर'}."
+    return f"I could not find {name or 'that order'}."
 
 
 def order_needs_customer(language: Language) -> str:
@@ -449,12 +455,12 @@ def supplier_paid(*, supplier: str, amount_paise: int, remaining_paise: int, lan
     return f"Payment saved: {amount} to {supplier}, {remaining} still due."
 
 
-def supplier_not_found(message: str, language: Language) -> str:
+def supplier_not_found(name: str | None, language: Language) -> str:
     if language == "hi":
-        return f"सप्लायर नहीं मिला। {message}।"
+        return f"सप्लायर नहीं मिला: {name or 'यह सप्लायर'}।"
     if language == "mr":
-        return f"सप्लायर सापडला नाही. {message}."
-    return f"I could not find that supplier. {message}."
+        return f"सप्लायर सापडला नाही: {name or 'हा सप्लायर'}."
+    return f"I could not find {name or 'that supplier'}."
 
 
 def supplier_overpaid(supplier: str, due_paise: int, language: Language) -> str:
@@ -968,8 +974,51 @@ def supplier_confirmed(*, supplier: str, language: Language) -> str:
     )
 
 
+def morning_brief(
+    *,
+    sales_count: int,
+    total_paise: int,
+    low_products: list[str],
+    owed_paise: int,
+    language: Language,
+) -> str:
+    """The first thing the owner hears. Composed here so it speaks the shop's own language."""
+    sales = (
+        _t(
+            language,
+            f"आज {spoken_count(sales_count, language)} बिक्री, {spoken_rupees(total_paise, language)}",
+            f"{spoken_count(sales_count, language)} sales today, {spoken_rupees(total_paise, language)}",
+            f"आज {spoken_count(sales_count, language)} विक्री, {spoken_rupees(total_paise, language)}",
+        )
+        if sales_count
+        else _t(language, "आज अभी कोई बिक्री नहीं", "No sales yet today", "आज अजून विक्री नाही")
+    )
+    parts = [sales]
+    if low_products:
+        parts.append(
+            _t(
+                language,
+                "स्टॉक कम: " + ", ".join(low_products),
+                "running low: " + ", ".join(low_products),
+                "साठा कमी: " + ", ".join(low_products),
+            )
+        )
+    if owed_paise:
+        parts.append(
+            _t(
+                language,
+                f"उधार बाकी {spoken_rupees(owed_paise, language)}",
+                f"credit out {spoken_rupees(owed_paise, language)}",
+                f"उधार बाकी {spoken_rupees(owed_paise, language)}",
+            )
+        )
+    joiner = _t(language, "। ", ". ", ". ")
+    end = _t(language, "।", ".", ".")
+    return joiner.join(parts) + end
+
+
 def inbox_waiting(*, total: int, first: str, language: Language) -> str:
-    more = f" और {total - 1} और" if total > 1 else ""
+    more = _t(language, f" और {total - 1} और", f" and {total - 1} more", f" आणि {total - 1} अजून")
     return _t(
         language,
         f"वैसे {total} बातें आपके जवाब का इंतज़ार कर रही हैं: {first}{more}।",

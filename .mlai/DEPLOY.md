@@ -1,7 +1,9 @@
 # Deploy
 
-Docker compose is the only deployment path in the repo. Fly and Vercel configs were removed; Azure
-will host the same images (compose / container app with the three services below).
+Two paths, same images: docker compose for local/any compose host, Azure Container Apps for the
+public deployment (live at https://meghna-web.calmbay-9cc88429.centralindia.azurecontainerapps.io,
+resource group `meghna-rg`, centralindia, registry `meghnacr1.azurecr.io`). Fly and Vercel configs
+were removed.
 
 ## One-command stack (local / any compose host)
 
@@ -23,12 +25,34 @@ origin is fixed there: same-origin `/api`, no CORS, 20 MB body limit for camera 
 for the voice socket — that timeout exists only when nginx is in front (compose); a plain uvicorn
 container has no app-level socket timeout and relies on uvicorn's ping keepalive.
 
-## Hosting the same images elsewhere
+## Azure Container Apps (`infra/main.bicep`)
 
-Both images build from the repo root and the browser only talks to the `web` origin, so a host needs:
-`web` with `API_UPSTREAM=<api host:port>`, `api` with the env from `.env.example` (`DATABASE_URL`,
-provider keys, `BACKOFFICE_WORKER=true` if the worker should tick), and TLS in front of `web` —
-microphone and camera need `https://` or `localhost`.
+One resource group: ACR, a Container Apps environment, `meghna-api` (internal ingress, targetPort
+8000, one warm replica so the back-office worker ticks) and `meghna-web` (public, nginx). Postgres is
+Supabase, not a container. Provider keys and the pooler DSN are Container App secrets, never build args.
+
+```bash
+az acr login -n meghnacr1
+docker build -f backend/Dockerfile -t meghnacr1.azurecr.io/meghna-api:<tag> .
+docker build -t meghnacr1.azurecr.io/meghna-web:<tag> .
+docker push meghnacr1.azurecr.io/meghna-api:<tag> && docker push meghnacr1.azurecr.io/meghna-web:<tag>
+az deployment group create -g meghna-rg -n <deploy-name> \
+  --template-file infra/main.bicep --parameters <params.json>   # webImage / apiImage + secrets
+```
+
+`web` takes `API_UPSTREAM=<api fqdn>` only; the browser never talks to the api app directly.
+
+Three ingress rules that cost hours, all fixed in the committed template:
+- The environment's internal ingress listens on **:80**, not the container's targetPort. `API_UPSTREAM`
+  with `:8000` opens a socket that never answers, so `/api` hangs and nginx logs 499.
+- It routes on `Host`, so nginx sends `Host $proxy_host` (the upstream name), not the browser's host;
+  otherwise the api ingress answers 404.
+- With `allowInsecure` unset, the internal api ingress 301s HTTP→HTTPS to `<internal fqdn>`, which no
+  browser can follow. The api app is internal-only, so it sets `allowInsecure: true`.
+
+Rollback: redeploy the previous image tags (or `az deployment group create` with the previous
+deployment's parameters). The database is Supabase, untouched by a rollback. `docker compose down -v`
+deletes the local books — never on a shop with data.
 
 ## Environment contract
 
@@ -46,12 +70,6 @@ Base images pinned by minor version. No secrets in build args or layers; keys ar
 The runtime images install nothing from apt (Debian mirrors are blocked in this sandbox), so new
 dependencies must come from a wheel or be copied from a builder stage.
 
-## Release and rollback
-
-Release: `docker compose up -d --build`. Rollback: `git checkout <previous-commit>` and re-run it.
-The `db_data` volume (or the Supabase database) is untouched, so no ledger or khata row is lost.
-`docker compose down -v` deletes the books — never on a shop with data.
-
 ## Gotchas found the hard way
 
 - `backend/app/schemas.py` needs `from __future__ import annotations`: class bodies reference models
@@ -62,3 +80,5 @@ The `db_data` volume (or the Supabase database) is untouched, so no ledger or kh
   raises ImportError inside the websocket handler.
 - Microphone and camera need HTTPS or `localhost`; plain `http://<lan-ip>:3000` gives typed turns only.
 - A web-only image deployed on its own crashes: nginx cannot resolve the `api` upstream.
+- `POST /api/sessions` needs an `X-Device-Id` header (one shop per device, no login); without it the
+  API answers 503 "Shop is not set up".

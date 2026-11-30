@@ -146,7 +146,7 @@ def find_product(db: Session, shop_id: int, query: str, *, active_only: bool = T
         statement = statement.where(Product.is_active.is_(True))
     products = list(db.scalars(statement))
     if not products:
-        raise ProductNotFound(f"No product matched '{query}'")
+        raise ProductNotFound(f"No product matched '{query}'", query=query)
 
     exact = _exact_matches(db, shop_id, query, products)
     if len(exact) == 1:
@@ -162,7 +162,7 @@ def find_product(db: Session, shop_id: int, query: str, *, active_only: bool = T
         if (score := _specificity(product, words, aliases.get(product.id, []))) is not None
     ]
     if not scored:
-        raise ProductNotFound(f"No product matched '{query}'")
+        raise ProductNotFound(f"No product matched '{query}'", query=query)
     best = max(score for score, _ in scored)
     winners = [product for score, product in scored if score == best]
     if len(winners) > 1:
@@ -220,7 +220,11 @@ def record_stock(
     new_level = row.qty_on_hand + delta
     if new_level < 0:
         raise InsufficientStock(
-            f"{product.name} has {row.qty_on_hand} {product.unit} in stock; cannot remove {abs(delta)}"
+            f"{product.name} has {row.qty_on_hand} {product.unit} in stock; cannot remove {abs(delta)}",
+            item=product.name,
+            have=row.qty_on_hand,
+            want=abs(delta),
+            unit=product.unit,
         )
     row.qty_on_hand = new_level
     movement = StockMovement(

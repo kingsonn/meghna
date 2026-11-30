@@ -66,6 +66,8 @@ def test_check_stock_unknown_product_is_a_spoken_error(client, session_id):
     assert body["status"] == "error"
     assert body["error_code"] == "product_not_found"
     assert "gold biscuit" in body["reply"].lower()
+    # The owner's words, never the English exception the service raised.
+    assert "no product matched" not in body["reply"].lower(), body["reply"]
 
 
 def test_ask_price_reads_the_shop_price(client, session_id):

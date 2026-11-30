@@ -18,6 +18,11 @@ class ShopNotFound(MeghnaError):
 class ProductNotFound(MeghnaError):
     code = "product_not_found"
 
+    def __init__(self, message: str, *, query: str | None = None) -> None:
+        super().__init__(message)
+        # The words the owner used, so the spoken error never repeats an English internal message.
+        self.query = query
+
 
 class AmbiguousProduct(ProductNotFound):
     """Two or more products fit what was said; the assistant asks which one instead of guessing."""
@@ -33,12 +38,26 @@ class AmbiguousProduct(ProductNotFound):
 class InsufficientStock(MeghnaError):
     code = "insufficient_stock"
 
+    def __init__(self, message: str, *, item: str = "", have: int = 0, want: int = 0, unit: str = "") -> None:
+        super().__init__(message)
+        # What the owner needs to hear, in numbers, not in an English sentence.
+        self.item, self.have, self.want, self.unit = item, have, want, unit
+
+
+class NamedError(MeghnaError):
+    """An error about one named thing, carrying the owner's words and any already-speakable copy."""
+
+    def __init__(self, message: str, *, name: str | None = None, spoken: str | None = None) -> None:
+        super().__init__(message)
+        self.name = name
+        self.spoken = spoken
+
 
 class InvalidQuantity(MeghnaError):
     code = "invalid_quantity"
 
 
-class CustomerNotFound(MeghnaError):
+class CustomerNotFound(NamedError):
     code = "customer_not_found"
 
 
@@ -82,7 +101,7 @@ class DuplicateProduct(MeghnaError):
     code = "duplicate_product"
 
 
-class SupplierNotFound(MeghnaError):
+class SupplierNotFound(NamedError):
     code = "supplier_not_found"
 
 
@@ -97,7 +116,7 @@ class SupplierOverpaid(MeghnaError):
         self.due_paise = due_paise
 
 
-class OrderNotFound(MeghnaError):
+class OrderNotFound(NamedError):
     code = "order_not_found"
 
 

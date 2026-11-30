@@ -1420,16 +1420,15 @@ img {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  /* "safe center" keeps the top of an overflowing column reachable on a short phone screen. */
   justify-content: safe center;
   overflow-y: auto;
-  gap: clamp(24px, 6vh, 48px);
   padding: 24px;
   text-align: center;
 }
 
 .orb {
-  width: min(62vw, 240px);
+  position: relative;
+  width: min(72vw, 280px);
   aspect-ratio: 1;
   border-radius: 50%;
   display: flex;
@@ -1438,12 +1437,30 @@ img {
   justify-content: center;
   gap: 12px;
   padding: 8px;
-  color: var(--paper);
-  background: var(--accent);
+  color: #fff7ef;
+  /* One lit orange ball: a top-left highlight, a warm core and a darker lower rim. */
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255 255 255 / 45%) 0%, rgba(255 255 255 / 0%) 34%),
+    radial-gradient(circle at 50% 42%, #e8662f 0%, var(--accent) 52%, var(--accent-deep) 100%);
   border: 0;
-  box-shadow: var(--shadow-2);
   cursor: pointer;
-  transition: transform 160ms ease, box-shadow 160ms ease;
+  box-shadow:
+    inset 0 -14px 28px rgb(90 26 6 / 42%),
+    inset 0 10px 22px rgb(255 255 255 / 22%),
+    0 26px 60px -22px rgb(180 68 31 / 55%),
+    0 0 0 0 rgb(180 68 31 / 0%);
+  transition: box-shadow var(--slow) var(--ease-out), opacity var(--slow) var(--ease-out);
+}
+
+/* A soft halo of the same light behind the ball, so the ball sits in the page, not on it. */
+.orb::before {
+  content: '';
+  position: absolute;
+  inset: -7%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(180 68 31 / 20%) 0%, rgb(180 68 31 / 0%) 68%);
+  z-index: -1;
+  pointer-events: none;
 }
 
 .orb svg {
@@ -1464,6 +1481,57 @@ img {
   font-weight: 600;
   line-height: 1.2;
   max-width: 86%;
+  color: rgb(255 247 239 / 88%);
+}
+
+/* Thinking: a tight pulse that reads as work; speaking: a slower glow with the voice. */
+.one-button[data-phase='thinking'] .orb {
+  animation: orb-think 1s ease-in-out infinite;
+}
+
+.one-button[data-phase='speaking'] .orb {
+  animation: orb-speak 1.1s ease-in-out infinite;
+  box-shadow:
+    inset 0 -14px 28px rgb(90 26 6 / 42%),
+    inset 0 10px 22px rgb(255 255 255 / 22%),
+    0 26px 60px -22px rgb(180 68 31 / 65%),
+    0 0 0 14px rgb(180 68 31 / 10%);
+}
+
+.orb[data-status='error'] {
+  background:
+    radial-gradient(circle at 32% 26%, rgb(255 255 255 / 38%) 0%, rgb(255 255 255 / 0%) 34%),
+    radial-gradient(circle at 50% 42%, #cf4a22 0%, #a63715 55%, #6f220c 100%);
+}
+
+@keyframes orb-think {
+  0%,
+  100% {
+    filter: brightness(1);
+    box-shadow:
+      inset 0 -14px 28px rgb(90 26 6 / 42%),
+      inset 0 10px 22px rgb(255 255 255 / 22%),
+      0 26px 60px -22px rgb(180 68 31 / 55%),
+      0 0 0 6px rgb(180 68 31 / 8%);
+  }
+  50% {
+    filter: brightness(1.1);
+    box-shadow:
+      inset 0 -14px 28px rgb(90 26 6 / 42%),
+      inset 0 10px 22px rgb(255 255 255 / 22%),
+      0 26px 60px -22px rgb(180 68 31 / 70%),
+      0 0 0 20px rgb(180 68 31 / 4%);
+  }
+}
+
+@keyframes orb-speak {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
 }
 
 .orb:hover {
@@ -1486,10 +1554,13 @@ img {
 
 .orb-say {
   margin: 0;
-  max-width: 34ch;
-  font-size: var(--step-0);
-  line-height: 1.5;
-  color: var(--muted);
+  max-width: 24ch;
+  font-family: var(--font-display, inherit);
+  font-size: clamp(1.35rem, 4.6vw, 1.9rem);
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  text-wrap: balance;
 }
 
 .orb-say[data-status='error'] {
@@ -1497,15 +1568,13 @@ img {
 }
 
 .orb.is-live {
-  animation: none;
-  box-shadow: var(--shadow-2), 0 0 0 6px var(--accent-wash);
+  animation: orb-breathe 1.7s ease-in-out infinite;
 }
 
-/* She sleeps between jobs: the orb dims down so "not listening" is visible at a glance. */
+/* She sleeps between jobs: the ball dims down so "not listening" is visible at a glance. */
 .one-button[data-phase='sleeping'] .orb {
-  opacity: 0.58;
-  filter: grayscale(0.55);
-  box-shadow: var(--shadow-1);
+  opacity: 0.6;
+  filter: saturate(0.45) brightness(0.96);
 }
 
 .one-button[data-phase='sleeping'] .orb-heard,
@@ -1515,7 +1584,11 @@ img {
 
 .one-button[data-phase='listening'] .orb,
 .one-button[data-phase='followup'] .orb {
-  box-shadow: var(--shadow-2), 0 0 0 10px var(--accent-wash), 0 0 42px 6px rgb(180 68 31 / 38%);
+  box-shadow:
+    inset 0 -14px 28px rgb(90 26 6 / 42%),
+    inset 0 10px 22px rgb(255 255 255 / 22%),
+    0 26px 60px -22px rgb(180 68 31 / 60%),
+    0 0 0 12px rgb(180 68 31 / 12%);
 }
 
 /* The live transcript: the owner sees their own words being taken down as they speak. */
@@ -1706,7 +1779,6 @@ img {
   position: relative;
   z-index: 2;
   width: min(40vw, 148px);
-  box-shadow: var(--shadow-2), 0 0 0 6px rgba(255, 209, 102, 0.22);
 }
 
 .one-button.is-camera .orb-say {
@@ -1743,15 +1815,29 @@ img {
 @keyframes orb-breathe {
   0%,
   100% {
-    box-shadow: var(--shadow-2), 0 0 0 6px var(--accent-wash);
+    transform: scale(1);
+    box-shadow:
+      inset 0 -14px 28px rgb(90 26 6 / 42%),
+      inset 0 10px 22px rgb(255 255 255 / 22%),
+      0 26px 60px -22px rgb(180 68 31 / 55%),
+      0 0 0 8px rgb(180 68 31 / 10%);
   }
   50% {
-    box-shadow: var(--shadow-2), 0 0 0 16px rgba(255, 209, 102, 0.08);
+    transform: scale(1.025);
+    box-shadow:
+      inset 0 -14px 28px rgb(90 26 6 / 42%),
+      inset 0 10px 22px rgb(255 255 255 / 22%),
+      0 30px 66px -20px rgb(180 68 31 / 62%),
+      0 0 0 18px rgb(180 68 31 / 7%);
   }
 }
 
 .one-button[data-phase='followup'] .orb {
-  box-shadow: var(--shadow-2), 0 0 0 10px rgba(255, 209, 102, 0.16);
+  box-shadow:
+    inset 0 -14px 28px rgb(90 26 6 / 42%),
+    inset 0 10px 22px rgb(255 255 255 / 22%),
+    0 26px 60px -22px rgb(180 68 31 / 55%),
+    0 0 0 10px rgb(180 68 31 / 9%);
 }
 
 .one-button[data-phase='sleeping'] .orb {

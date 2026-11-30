@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     sarvam_tts_model: str = "bulbul:v3"
     sarvam_tts_speaker: str = "priya"
     voice_pipeline: str = "pipecat"
+    # Silero's stop window: how much silence ends a turn. Lower is snappier and cuts a slow talker.
+    voice_stop_secs: float = 0.4
+    # A turn still unanswered after this long says "ठीक है।" from disk; 0 turns the ack off.
+    voice_ack_delay_secs: float = 0.35
     voice_latency_target_ms: int = 1200
 
     provider_timeout_seconds: float = 10.0

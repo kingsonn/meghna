@@ -74,7 +74,7 @@ def require_customer(db: Session, shop_id: int, name: str) -> Customer:
         ).all()
         if len(matches) == 1:
             return matches[0]
-    raise CustomerNotFound(cleaned)
+    raise CustomerNotFound(cleaned, name=cleaned or None)
 
 
 def _balance_expr():

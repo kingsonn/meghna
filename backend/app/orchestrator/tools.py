@@ -706,7 +706,7 @@ def _match_supplier(ctx: ToolContext, supplier_name: str) -> dict:
     for row in order_service.supplier_dues(ctx.db, ctx.shop.id):
         if clean and (clean in row["supplier"].lower() or row["supplier"].lower() in clean):
             return row
-    raise SupplierNotFound(f"'{supplier_name}' has no bill on record")
+    raise SupplierNotFound(f"'{supplier_name}' has no bill on record", name=supplier_name)
 
 
 def _preflight_supplier_payment(ctx: ToolContext, args: PaySupplierArgs) -> str:
@@ -1341,7 +1341,7 @@ def _catalog_matches(ctx: ToolContext, args: AddCatalogBatchArgs) -> tuple[list[
 def _preflight_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> str:
     matches, unknown = _catalog_matches(ctx, args)
     if not matches:
-        raise ProductNotFound(", ".join(unknown))
+        raise ProductNotFound(", ".join(unknown), query=", ".join(unknown))
     known = [f"{product.name} {quantity} {_spoken_unit(product, ctx.language)}" for product, quantity in matches]
     return messages.catalog_batch(
         known=known,
@@ -1354,7 +1354,7 @@ def _preflight_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> str
 def _add_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> ToolResult:
     matches, unknown = _catalog_matches(ctx, args)
     if not matches:
-        raise ProductNotFound(", ".join(unknown))
+        raise ProductNotFound(", ".join(unknown), query=", ".join(unknown))
     for product, quantity in matches:
         inventory.receive_stock(ctx.db, product, quantity=quantity, note=ctx.transcript[:200])
     ctx.db.commit()
@@ -1634,7 +1634,7 @@ def _find_supplier(ctx: ToolContext, name: str) -> Supplier:
     for supplier in ctx.db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop.id)):
         if supplier.name.strip().lower() == wanted:
             return supplier
-    raise SupplierNotFound(f"No supplier named '{name}'")
+    raise SupplierNotFound(f"No supplier named '{name}'", name=name)
 
 
 def _add_supplier(ctx: ToolContext, args: AddSupplierArgs) -> ToolResult:
@@ -1878,7 +1878,10 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
     by_supplier: dict[int, list[tuple[Any, int, int]]] = {}
     for line in cart:
         if not line.get("supplier_id"):
-            raise SupplierNotFound(messages.draft_needs_supplier(language=ctx.language))
+            raise SupplierNotFound(
+                messages.draft_needs_supplier(language=ctx.language),
+                spoken=messages.draft_needs_supplier(language=ctx.language),
+            )
         product = inventory.find_product(ctx.db, ctx.shop.id, line["product_name"], active_only=False)
         by_supplier.setdefault(int(line["supplier_id"]), []).append(
             (product, int(line["quantity"]), int(line["unit_price_paise"]))

@@ -746,13 +746,24 @@ class Orchestrator:
                 session, "answer", messages.ambiguous_product(names=exc.names, language=language), transcript, exc.code, tool=tool
             )
         if isinstance(exc, ProductNotFound):
-            return self._respond(session, "error", messages.product_not_found(exc.message, language), transcript, exc.code, tool=tool)
+            return self._respond(
+                session, "error", messages.product_not_found(exc.query, language), transcript, exc.code, tool=tool
+            )
         if isinstance(exc, InsufficientStock):
-            return self._respond(session, "error", messages.insufficient_stock(exc.message, language), transcript, exc.code, tool=tool)
+            return self._respond(
+                session,
+                "error",
+                messages.insufficient_stock(exc.item, exc.have, exc.want, exc.unit, language),
+                transcript,
+                exc.code,
+                tool=tool,
+            )
         if isinstance(exc, InvalidQuantity):
-            return self._respond(session, "error", messages.invalid_input(exc.message, language), transcript, exc.code, tool=tool)
+            return self._respond(session, "error", messages.invalid_input(language), transcript, exc.code, tool=tool)
         if isinstance(exc, CustomerNotFound):
-            return self._respond(session, "error", messages.customer_not_found(exc.message, language), transcript, exc.code, tool=tool)
+            return self._respond(
+                session, "error", messages.customer_not_found(exc.name, language), transcript, exc.code, tool=tool
+            )
         if isinstance(exc, CreditOverpaid):
             return self._respond(
                 session,
@@ -781,9 +792,11 @@ class Orchestrator:
                 tool=tool,
             )
         if isinstance(exc, OrderNotFound):
-            return self._respond(session, "error", messages.order_not_found(exc.message, session.language), transcript, exc.code, tool=tool)
+            spoken = exc.spoken or messages.order_not_found(exc.name, language)
+            return self._respond(session, "error", spoken, transcript, exc.code, tool=tool)
         if isinstance(exc, SupplierNotFound):
-            return self._respond(session, "error", messages.supplier_not_found(exc.message, session.language), transcript, exc.code, tool=tool)
+            spoken = exc.spoken or messages.supplier_not_found(exc.name, language)
+            return self._respond(session, "error", spoken, transcript, exc.code, tool=tool)
         if isinstance(exc, SetupNeedsStock):
             return self._respond(session, "answer", messages.setup_needs_stock(language), transcript, exc.code, tool=tool)
         if isinstance(exc, SupplierOverpaid):

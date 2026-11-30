@@ -20,6 +20,8 @@ from pipecat.frames.frames import (
     TranscriptionFrame,
 )
 from pipecat.pipeline.pipeline import Pipeline
+from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.pipeline.runner import PipelineRunner
 from pipecat.pipeline.task import PipelineParams, PipelineTask
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -103,15 +105,26 @@ class MeghnaProcessor(FrameProcessor):
         language = self._session.language
         self._clock.start()
         trace: dict = {}
+        # The model needs the better part of a second. Its task starts now, and if it is still
+        # thinking after the ack delay, the owner hears one warm word from disk instead of silence.
+        turn = asyncio.create_task(asyncio.to_thread(self._turn, text))
+        ack = await asyncio.to_thread(self._ack_audio, language)
+        if ack is not None and self._settings.voice_ack_delay_secs > 0:
+            await asyncio.wait({turn}, timeout=self._settings.voice_ack_delay_secs)
+            if not turn.done():
+                await self.push_frame(OutputAudioRawFrame(audio=ack[0], sample_rate=ack[1], num_channels=1))
         try:
-            reply, audio, trace = await asyncio.to_thread(self._turn, text)
+            reply, audio, trace, camera = await turn
         except Exception:  # noqa: BLE001 - a broken turn must still leave a voice in the room
             logger.exception("voice turn failed")
-            reply, audio = messages.anything_else(language), None
+            reply, audio, camera = messages.anything_else(language), None, None
 
         # The words always go out as text: the screen shows them, and a line with no hot recording
-        # is spoken from this same text by the TTS service.
-        await self._control.send({"type": "reply", "text": reply})
+        # is spoken from this same text by the TTS service. The language rides along so the screen's
+        # own copy follows what was just spoken, and `camera` asks the phone for a still.
+        await self._control.send(
+            {"type": "reply", "text": reply, "language": language, "camera": camera}
+        )
         if trace:
             await self._control.send({"type": "trace", "trace": trace})
         if audio is not None:
@@ -126,6 +139,17 @@ class MeghnaProcessor(FrameProcessor):
             # stopped the voice before the final words.
             await self.push_frame(TTSSpeakFrame(text=reply))
 
+    def _ack_audio(self, language: str) -> tuple[bytes, int] | None:
+        """The short "ठीक है।" from the warmed table, or None when even that is not on disk."""
+        from app.db import SessionLocal
+        from app.services import reply_templates
+
+        body = reply_templates.spoken_for("ack", language)
+        if not body:
+            return None
+        with SessionLocal() as db:
+            return reply_templates.audio_for_text(db, body, language)
+
     async def _speak_in(self, language: str) -> None:
         """Point the live Sarvam TTS socket at the language the reply is actually written in."""
         if self._tts is None:
@@ -138,7 +162,7 @@ class MeghnaProcessor(FrameProcessor):
         except Exception:  # noqa: BLE001 - the old voice is better than a silent turn
             logger.exception("could not switch the TTS language to %s", code)
 
-    def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict]:
+    def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict, str | None]:
         db = SessionLocal()
         try:
             shop = db.get(Shop, self._shop_id)
@@ -154,7 +178,7 @@ class MeghnaProcessor(FrameProcessor):
                 self._clock.since_start_ms(),
                 text,
             )
-            return response.reply, audio, dict(response.trace or {})
+            return response.reply, audio, dict(response.trace or {}), response.camera
         finally:
             db.close()
 
@@ -200,6 +224,9 @@ def build_pipeline(
             audio_in_sample_rate=SAMPLE_RATE,
             audio_out_sample_rate=SAMPLE_RATE,
             serializer=serializer,
+            # A turn ends on this much silence, locally and at once. Without it the socket waits for
+            # Sarvam's server-side endpointing, which holds the reply back about a second.
+            vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=settings.voice_stop_secs)),
         ),
     )
     stt = SarvamSTTService(

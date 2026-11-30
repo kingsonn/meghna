@@ -27,6 +27,24 @@ def configure_logging(level: str) -> None:
     )
 
 
+def _warm_hot_lines(settings) -> None:
+    """Synthesize the standing lines once per boot, so a short reply never waits for a TTS call."""
+    from app.db import SessionLocal
+    from app.services import reply_templates
+
+    if not settings.sarvam_api_key:
+        return
+    db = SessionLocal()
+    try:
+        made = reply_templates.warm(db, settings)
+        if made:
+            logger.info("voice templates: synthesized %s hot lines", made)
+    except Exception:  # noqa: BLE001 - a cold cache is slow, not broken
+        logger.exception("could not pre-synthesize the hot lines")
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
@@ -38,6 +56,7 @@ async def lifespan(app: FastAPI):
         apply_schema()
     except Exception:
         logger.exception("could not apply schema; run `python -m app.seed` once PostgreSQL is reachable")
+    threading.Thread(target=_warm_hot_lines, args=(settings,), name="voice-templates", daemon=True).start()
     stop_backoffice = threading.Event()
     backoffice_thread = None
     if settings.backoffice_worker:

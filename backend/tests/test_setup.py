@@ -228,3 +228,18 @@ def test_worked_examples_only_name_tools_the_planner_has():
     }
     assert named
     assert named <= set(TOOLS)
+
+
+def test_hinglish_itna_hi_is_not_taken_for_a_greeting(client, empty_shop, scratchpad):
+    """A Hinglish owner says "bas itna hi, shuru karo": the particle "hi" is not the English greeting,
+    so the shelf must close and the shop open instead of the intro being repeated for ever."""
+    session = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+    _turn(client, session, "नमस्ते")
+    _turn(client, session, "चीनी 20 किलो 44 रुपये")
+    _turn(client, session, "हाँ")
+
+    asked = _turn(client, session, "bas itna hi, dukan shuru karo").json()
+
+    assert asked["status"] == "needs_confirmation"
+    assert asked["tool"] == "setup_finish"
+    assert "नमस्ते" not in asked["reply"]

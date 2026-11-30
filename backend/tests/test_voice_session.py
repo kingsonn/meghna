@@ -246,3 +246,55 @@ def test_idle_answers_mention_at_most_two_waiting_items(client, session_id):
     assert body["status"] == "answer", body
     assert "इंतज़ार" in body["reply"], body["reply"]
     assert len(body["data"]["inbox"]) == 2, body["data"]
+
+
+def test_live_reply_frame_carries_the_language_and_the_camera_request(monkeypatch):
+    """WhatsApp-free phone clients act on this frame alone: it has to name the language just spoken
+    and any still the turn wants, or the screen keeps its old copy and no photo is ever taken."""
+    import asyncio
+
+    from app.config import Settings
+    from app.voice.pipeline import MeghnaProcessor
+
+    sent: list[dict] = []
+    pushed: list = []
+
+    class Control:
+        async def send(self, payload):
+            sent.append(payload)
+
+    class Clock:
+        started_at = None
+        first_audio_ms = None
+
+        def start(self):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.language = "hi"
+
+        def hear(self, text):
+            self.language = "en"
+
+    processor = MeghnaProcessor(
+        settings=Settings(voice_ack_delay_secs=0),
+        session=Session(),
+        shop_id=1,
+        store=None,
+        orchestrator_factory=None,
+        clock=Clock(),
+        control=Control(),
+        tts=None,
+    )
+    monkeypatch.setattr(processor, "_turn", lambda text: ("Show me the shelf, please.", None, {}, "catalog"))
+
+    async def fake_push(frame, direction=None):
+        pushed.append(frame)
+
+    monkeypatch.setattr(processor, "push_frame", fake_push)
+    asyncio.run(processor._answer("show me the shelf"))
+
+    reply = next(message for message in sent if message["type"] == "reply")
+    assert reply["language"] == "en", "the frame must carry the language the owner just spoke"
+    assert reply["camera"] == "catalog", "the phone only takes the still if the frame asks for it"

@@ -246,16 +246,14 @@ def morning_brief(ctx: WorkflowContext) -> None:
     today = analytics.today_summary(db, shop.id)
     low = insights.reorder_report(db, shop.id, limit=3)
     owed = analytics.customer_credit_total(db, shop.id)
-    parts = []
-    if today.count:
-        parts.append(f"आज {today.count} बिक्री, {spoken_rupees(today.total_paise, 'hi')}")
-    else:
-        parts.append("आज अभी कोई बिक्री नहीं")
-    if low:
-        parts.append("स्टॉक कम: " + ", ".join(row["product"] for row in low))
-    if owed:
-        parts.append(f"उधार बाकी {spoken_rupees(owed, 'hi')}")
-    reply = "। ".join(parts) + "।"
+    brief_language = getattr(shop, "preferred_language", "hi")
+    reply = messages.morning_brief(
+        sales_count=today.count,
+        total_paise=today.total_paise,
+        low_products=[row["product"] for row in low],
+        owed_paise=owed,
+        language=brief_language if brief_language in ("hi", "mr", "en") else "hi",
+    )
     proposal = proposal_store.create(
         db,
         shop_id=shop.id,

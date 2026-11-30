@@ -1,0 +1,234 @@
+// Meghna on Azure Container Apps.
+// One resource group holds the registry, the environment and two apps: `web` (nginx + built SPA,
+// public) and `api` (uvicorn, internal only). The web image proxies /api to the api app over the
+// environment's internal DNS, so the browser sees one origin. Postgres stays on Supabase.
+//
+//   az deployment group create -g meghna-rg -f infra/main.bicep -p @<params file>
+
+targetScope = 'resourceGroup'
+
+@description('Region for every resource in this template.')
+param location string = 'centralindia'
+
+@description('Globally unique registry name, lowercase alphanumeric.')
+param acrName string = 'meghnacr1'
+
+@description('Image the web app runs (nginx serving dist/, proxying /api).')
+param webImage string
+
+@description('Image the api app runs (FastAPI + pipecat).')
+param apiImage string
+
+@description('SQLAlchemy DSN. Use the Supabase pooler host, not the direct db.<ref> host.')
+@secure()
+param databaseUrl string
+
+@secure()
+param geminiApiKey string = ''
+
+@secure()
+param groqApiKey string = ''
+
+@secure()
+param cerebrasApiKey string = ''
+
+@secure()
+param sarvamApiKey string = ''
+
+param demoShopSlug string = 'meghna-kirana'
+param apiCpu string = '0.5'
+param apiMemory string = '1Gi'
+param webCpu string = '0.25'
+param webMemory string = '0.5Gi'
+
+resource acr 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+  name: acrName
+  location: location
+  sku: {
+    name: 'Basic'
+  }
+  properties: {
+    adminUserEnabled: true
+  }
+}
+
+resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
+  name: 'meghna-env'
+  location: location
+  properties: {}
+}
+
+resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'meghna-api'
+  location: location
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: false
+        targetPort: 8000
+        transport: 'auto'
+        // nginx reaches this app over http:// on the env's internal ingress. Without this the
+        // ingress 301s to https://<internal fqdn>, which no browser can follow (and the app is
+        // not public anyway).
+        allowInsecure: true
+      }
+      secrets: [
+        {
+          name: 'registry-password'
+          value: acr.listCredentials().passwords[0].value
+        }
+        {
+          name: 'database-url'
+          value: databaseUrl
+        }
+        {
+          name: 'gemini-api-key'
+          value: geminiApiKey
+        }
+        {
+          name: 'groq-api-key'
+          value: groqApiKey
+        }
+        {
+          name: 'cerebras-api-key'
+          value: cerebrasApiKey
+        }
+        {
+          name: 'sarvam-api-key'
+          value: sarvamApiKey
+        }
+      ]
+      registries: [
+        {
+          server: '${acrName}.azurecr.io'
+          username: acr.listCredentials().username
+          passwordSecretRef: 'registry-password'
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'api'
+          image: apiImage
+          resources: {
+            cpu: json(apiCpu)
+            memory: apiMemory
+          }
+          env: [
+            { name: 'PORT', value: '8000' }
+            { name: 'DATABASE_URL', secretRef: 'database-url' }
+            { name: 'GEMINI_API_KEY', secretRef: 'gemini-api-key' }
+            { name: 'GROQ_API_KEY', secretRef: 'groq-api-key' }
+            { name: 'CEREBRAS_API_KEY', secretRef: 'cerebras-api-key' }
+            { name: 'SARVAM_API_KEY', secretRef: 'sarvam-api-key' }
+            { name: 'BACKOFFICE_WORKER', value: 'true' }
+            { name: 'BACKOFFICE_TICK_SECONDS', value: '15' }
+            { name: 'REASONING_PROVIDER', value: 'auto' }
+            { name: 'SPEECH_PROVIDER', value: 'auto' }
+            { name: 'INFERENCE_PROVIDER', value: 'auto' }
+            { name: 'VOICE_PIPELINE', value: 'pipecat' }
+            { name: 'MEMORY_BACKEND', value: 'supabase' }
+            { name: 'DEMO_SHOP_SLUG', value: demoShopSlug }
+            { name: 'SEED_DEMO', value: 'false' }
+            { name: 'LOG_LEVEL', value: 'INFO' }
+          ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: { path: '/api/health', port: 8000 }
+              initialDelaySeconds: 30
+              periodSeconds: 30
+              failureThreshold: 3
+            }
+            {
+              type: 'Readiness'
+              httpGet: { path: '/api/health', port: 8000 }
+              initialDelaySeconds: 10
+              periodSeconds: 10
+              failureThreshold: 3
+            }
+          ]
+        }
+      ]
+      scale: {
+        // The back office worker ticks inside this process, so exactly one replica stays warm.
+        minReplicas: 1
+        maxReplicas: 1
+      }
+    }
+  }
+}
+
+resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
+  name: 'meghna-web'
+  location: location
+  properties: {
+    managedEnvironmentId: environment.id
+    configuration: {
+      activeRevisionsMode: 'Single'
+      ingress: {
+        external: true
+        targetPort: 80
+        transport: 'auto'
+        allowInsecure: true
+      }
+      secrets: [
+        {
+          name: 'registry-password'
+          value: acr.listCredentials().passwords[0].value
+        }
+      ]
+      registries: [
+        {
+          server: '${acrName}.azurecr.io'
+          username: acr.listCredentials().username
+          passwordSecretRef: 'registry-password'
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'web'
+          image: webImage
+          resources: {
+            cpu: json(webCpu)
+            memory: webMemory
+          }
+          env: [
+            // nginx renders this into proxy_pass and the voice websocket upgrade.
+            // No port: Container Apps routes to the api's targetPort (8000) from the env's
+            // internal ingress, which only listens on :80. Asking for :8000 opens a socket
+            // that never answers, so every /api call hangs and nginx logs 499.
+            { name: 'API_UPSTREAM', value: apiApp.properties.configuration.ingress.fqdn }
+          ]
+          probes: [
+            {
+              type: 'Liveness'
+              httpGet: { path: '/', port: 80 }
+              initialDelaySeconds: 10
+              periodSeconds: 30
+            }
+            {
+              type: 'Readiness'
+              httpGet: { path: '/', port: 80 }
+              initialDelaySeconds: 5
+              periodSeconds: 10
+            }
+          ]
+        }
+      ]
+      scale: {
+        minReplicas: 1
+        maxReplicas: 2
+      }
+    }
+  }
+}
+
+output registryLoginServer string = acr.properties.loginServer
+output apiFqdn string = apiApp.properties.configuration.ingress.fqdn
+output webUrl string = 'https://${webApp.properties.configuration.ingress.fqdn}'
