@@ -1,40 +1,40 @@
-# Fly.io deploy of the whole app as one machine: the built SPA is served by the API process, so the
-# browser, /api and the voice websocket all share one origin. Build: Dockerfile.fly.
-#   fly deploy -c fly.toml --remote-only
-# Secrets (DATABASE_URL and the provider keys) live in `fly secrets`, never in this file.
+# fly.toml app configuration file generated for meghna on 2026-11-30T11:07:30Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
 
-app = "meghna"
-primary_region = "bom"
+app = 'meghna'
+primary_region = 'iad'
 
 [build]
-  dockerfile = "Dockerfile.fly"
+  dockerfile = 'Dockerfile.fly'
 
 [env]
-  PORT = "8000"
-  BACKOFFICE_WORKER = "true"
-  REASONING_PROVIDER = "auto"
-  SPEECH_PROVIDER = "auto"
-  INFERENCE_PROVIDER = "auto"
-  VOICE_PIPELINE = "pipecat"
-  MEMORY_BACKEND = "supabase"
-  DEMO_SHOP_SLUG = "meghna-kirana"
-  SEED_DEMO = "false"
-  CORS_ORIGINS = "https://meghna.fly.dev"
+  BACKOFFICE_WORKER = 'true'
+  CORS_ORIGINS = 'https://meghna.fly.dev'
+  DEMO_SHOP_SLUG = 'meghna-kirana'
+  INFERENCE_PROVIDER = 'auto'
+  MEMORY_BACKEND = 'supabase'
+  PORT = '8000'
+  REASONING_PROVIDER = 'auto'
+  SEED_DEMO = 'false'
+  SPEECH_PROVIDER = 'auto'
+  VOICE_PIPELINE = 'pipecat'
 
 [http_service]
-  internal_port = 8000
+  internal_port = 8080
   force_https = true
-  auto_stop_machines = "off"
+  auto_stop_machines = 'off'
   auto_start_machines = true
   min_machines_running = 1
 
   [[http_service.checks]]
-    interval = "15s"
-    timeout = "5s"
-    grace_period = "60s"
-    method = "GET"
-    path = "/api/health"
+    interval = '15s'
+    timeout = '5s'
+    grace_period = '1m0s'
+    method = 'GET'
+    path = '/api/health'
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "1gb"
+  size = 'shared-cpu-1x'
+  memory = '1gb'
