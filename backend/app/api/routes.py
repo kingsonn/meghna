@@ -180,12 +180,7 @@ async def turn(
     language: Annotated[str | None, Form()] = None,
     audio: Annotated[UploadFile | None, File()] = None,
 ) -> TurnResponse:
-    """One spoken turn. Voice only: the camera-to-vision path is parked until its new blueprint.
-
-    Frames and detector labels used to ride along here for a flash vision model. They are gone: the
-    on-device MediaPipe detector stays in the browser, but nothing is sent to a vision model until
-    that design is back.
-    """
+    """One spoken turn. Voice or typed text; the camera has its own endpoint (`/camera`)."""
     started = time.monotonic()
     timings: dict[str, int] = {}
     settings = get_settings()
@@ -248,6 +243,58 @@ async def turn(
         timings.get("speech"),
         timings["total"],
         transcript,
+    )
+    return response
+
+
+@router.post("/sessions/{session_id}/camera", response_model=TurnResponse)
+async def camera_frame(
+    session_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    image: Annotated[UploadFile, File()],
+    purpose: Annotated[str, Form()] = "catalog",
+    language: Annotated[str | None, Form()] = None,
+) -> TurnResponse:
+    """A frame for a reply that asked for one (`camera: "catalog"` or `"cash"`).
+
+    Read only: the scan is turned into a parked proposal and spoken back. Nothing reaches the
+    database until the owner says yes, exactly like a sale.
+    """
+    started = time.monotonic()
+    settings = get_settings()
+    shop = current_shop(db, settings)
+    try:
+        state = _store().get(db, session_id)
+    except SessionNotFound as exc:
+        raise HTTPException(status_code=404, detail=exc.message) from exc
+    if language:
+        state.language = language_of(language, state.language)
+    if purpose not in ("catalog", "cash"):
+        raise HTTPException(status_code=400, detail="Unknown camera purpose")
+
+    payload = await image.read()
+    if not payload:
+        raise HTTPException(status_code=400, detail="The camera frame was empty")
+    if len(payload) > 8 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Camera photos are limited to 8 MB")
+
+    response = _engine_orchestrator().handle_camera(
+        db=db,
+        shop=shop,
+        session=state,
+        purpose=purpose,
+        image=payload,
+        mime_type=image.content_type or "image/jpeg",
+    )
+    _store().save(db, state)
+    response.timings = {"vision": int((time.monotonic() - started) * 1000)}
+    logger.info(
+        "camera session=%s purpose=%s status=%s tool=%s vision_ms=%s",
+        state.id,
+        purpose,
+        response.status,
+        response.tool,
+        response.timings["vision"],
     )
     return response
 

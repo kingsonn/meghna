@@ -55,6 +55,19 @@ MODELS: tuple[ModelSpec, ...] = (
         note="Fastest first token; first choice for short yes/no turns and speech.",
     ),
     ModelSpec(
+        key="groq-qwen-vision",
+        provider="groq",
+        model="qwen/qwen3.8-27b",
+        label="Groq Qwen 3.8 27B (vision)",
+        tasks=("vision",),
+        weight=0.5,
+        calls_per_day=800,
+        tokens_per_day=200_000,
+        credit_budget=120,
+        typical_latency_ms=700,
+        note="Camera fallback: reads shelves and cash when Gemini's free tier is spent.",
+    ),
+    ModelSpec(
         key="cerebras-llama",
         provider="cerebras",
         model="llama-3.3-70b",
@@ -74,7 +87,7 @@ MODELS_BY_KEY = {spec.key: spec for spec in MODELS}
 TASK_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("plan", "New instruction (needs a tool)", ("gemini-flash-lite", "groq-gpt-oss", "cerebras-llama")),
     ("quick", "Short yes / no / confirm", ("groq-gpt-oss", "cerebras-llama", "gemini-flash-lite")),
-    ("vision", "Invoice and label photos", ("gemini-flash-lite",)),
+    ("vision", "Camera: shelf and cash scans", ("gemini-flash-lite", "groq-qwen-vision")),
     ("speech", "Speech to text", ("groq-gpt-oss",)),
 )
 

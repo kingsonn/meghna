@@ -35,6 +35,7 @@ from app.schemas import Language, NextAction, TurnResponse, TurnStatus
 from app.services import audit, setup, shops
 from app.services.errors import (
     AmbiguousProduct,
+    CashShort,
     CreditOverpaid,
     CustomerNotFound,
     CustomerRequired,
@@ -127,6 +128,114 @@ class Orchestrator:
         response = self._handle_turn(db=db, shop=shop, session=session, transcript=transcript, scene=scene)
         session.cart_at = time.time() if session.cart else None
         return self._mention_inbox(db=db, shop=shop, session=session, response=response)
+
+    def handle_camera(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        purpose: str,
+        image: bytes,
+        mime_type: str,
+    ) -> TurnResponse:
+        """A photo the previous reply asked for: read it, park a proposal, never write."""
+        from app.services import vision
+
+        transcript = f"camera {purpose}"
+        try:
+            scan = vision.scan(db, purpose=purpose, image=image, mime_type=mime_type, shop_id=shop.id)
+        except ProviderError as exc:
+            logger.warning("camera %s failed: %s", purpose, exc.message)
+            return self._respond(
+                session, "error", messages.camera_unclear(purpose, session.language), transcript, exc.code
+            )
+
+        ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
+        if purpose == "cash":
+            return self._park_cash(db=db, shop=shop, session=session, ctx=ctx, scan=scan, transcript=transcript)
+        return self._park_catalog(db=db, shop=shop, session=session, ctx=ctx, scan=scan, transcript=transcript)
+
+    def _park_cash(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        ctx: ToolContext,
+        scan,
+        transcript: str,
+    ) -> TurnResponse:
+        from app.orchestrator.tools import TOOLS
+        from app.orchestrator.session_manager import PendingIntent
+
+        total = sum(int(line["unit_price_paise"]) * int(line["quantity"]) for line in session.cart)
+        args = TOOLS["take_payment"].args_model(payment_mode="cash", cash_received_paise=scan.total_paise)
+        spec = TOOLS["take_payment"]
+        try:
+            readback = spec.preflight(ctx, args) if spec.preflight else ""
+        except MeghnaError as exc:
+            return self._error(session, exc, transcript, tool="take_payment")
+        row = self.engine.begin(db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=readback)
+        session.pending = PendingIntent(
+            tool="take_payment",
+            arguments=args.model_dump(),
+            proposal=readback,
+            transcript=transcript,
+            proposal_id=row.id,
+        )
+        return self._respond(
+            session,
+            "needs_confirmation",
+            readback,
+            transcript,
+            tool="take_payment",
+            data={
+                "cash": scan.model_dump(),
+                "cash_total_paise": scan.total_paise,
+                "bill_total_paise": total,
+                "change_paise": max(0, scan.total_paise - total),
+            },
+        )
+
+    def _park_catalog(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        ctx: ToolContext,
+        scan,
+        transcript: str,
+    ) -> TurnResponse:
+        from app.orchestrator.tools import TOOLS
+        from app.orchestrator.session_manager import PendingIntent
+
+        spec = TOOLS["add_catalog_batch"]
+        args = spec.args_model(
+            supplier_name=scan.supplier_name,
+            items=[line.model_dump() for line in scan.items],
+        )
+        try:
+            readback = spec.preflight(ctx, args) if spec.preflight else ""
+        except MeghnaError as exc:
+            return self._error(session, exc, transcript, tool=spec.name)
+        row = self.engine.begin(db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=readback)
+        session.pending = PendingIntent(
+            tool=spec.name,
+            arguments=args.model_dump(),
+            proposal=readback,
+            transcript=transcript,
+            proposal_id=row.id,
+        )
+        return self._respond(
+            session,
+            "needs_confirmation",
+            readback,
+            transcript,
+            tool=spec.name,
+            data={"catalog_scan": scan.model_dump()},
+        )
 
     def _handle_turn(
         self,
@@ -657,6 +766,20 @@ class Orchestrator:
             )
         if isinstance(exc, CustomerRequired):
             return self._respond(session, "error", messages.credit_needs_customer(language), transcript, exc.code, tool=tool)
+        if isinstance(exc, CashShort):
+            return self._respond(
+                session,
+                "answer",
+                messages.cash_short(
+                    total_paise=exc.total_paise,
+                    received_paise=exc.received_paise,
+                    short_paise=exc.total_paise - exc.received_paise,
+                    language=language,
+                ),
+                transcript,
+                exc.code,
+                tool=tool,
+            )
         if isinstance(exc, OrderNotFound):
             return self._respond(session, "error", messages.order_not_found(exc.message, session.language), transcript, exc.code, tool=tool)
         if isinstance(exc, SupplierNotFound):
@@ -760,7 +883,9 @@ class Orchestrator:
         # that already told the worker to speak next does not need a second question.
         followup = (
             messages.anything_else(session.language)
-            if status in ("answer", "saved", "cancelled", "error") and next_action != "command"
+            if status in ("answer", "saved", "cancelled", "error")
+            and next_action != "command"
+            and not (data or {}).get("camera")
             else None
         )
         if next_action is None:
@@ -776,6 +901,7 @@ class Orchestrator:
             error_code=error_code,
             followup=followup,
             next=next_action,
+            camera=(data or {}).get("camera"),
             trace=self._trace(session, tool=tool, status=status),
         )
 

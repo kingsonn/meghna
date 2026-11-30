@@ -37,6 +37,14 @@ SALE_WORDS = (
     "bech", "becha", "bechi", "bech diya", "bech do", "bechli", "sold", "sale", "sold out",
     "बेच", "बेचा", "बेची", "बेच दिया", "बिक्री", "विकले", "विकली", "विकला", "विकल्या", "विक्री", "bikri", "vikle", "vikli",
 )
+SCAN_SHELF_WORDS = (
+    "shelf", "shelf dikhao", "scan shelf", "scan catalog", "camera se dekho", "photo lo",
+    "शेल्फ", "शेल्फ दिखाओ", "कैमरा से देखो", "फोटो लो", "शेल्फ दाखवा",
+)
+CHECK_CASH_WORDS = (
+    "note gino", "cash gino", "paisa gino", "notes dekho", "cash dekho",
+    "नोट गिनो", "नोट देखो", "कैश गिनो", "पैसे गिनो", "नोटा मोजा",
+)
 SHOP_WORDS = (
     "shop", "dukan", "dukaan", "hisaab", "hisab", "report", "summary", "kaise chal",
     "kitni sale", "aaj", "today", "how was",
@@ -526,6 +534,8 @@ class MockInferenceProvider(InferenceProvider):
 
 
 def _sale_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    if any(word in text for word in CHECK_CASH_WORDS):
+        return Plan(tool="check_cash", arguments={})
     if any(word in text for word in CANCEL_WORDS):
         return Plan(tool="cancel_sale", arguments={})
     if any(word in text for word in TOTAL_WORDS):
@@ -579,6 +589,8 @@ def _stock_plan(text: str, tokens: list[str], language: Language) -> Plan | None
 
 
 def _catalog_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
+    if any(word in text for word in SCAN_SHELF_WORDS):
+        return Plan(tool="scan_catalog", arguments={})
     phrase = _product_phrase(tokens)
     wants_price = any(word in text for word in PRICE_CHANGE_WORDS) or any(
         word in text for word in PRICE_WORDS

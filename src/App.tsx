@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { answerInbox, fetchInbox, fetchMeta, resumeSession, sendTurn, startSession, type InboxItem, type TraceInfo, type Turn } from './api';
+import { answerInbox, fetchInbox, fetchMeta, resumeSession, sendCameraFrame, sendTurn, startSession, type InboxItem, type TraceInfo, type Turn } from './api';
 import { copy as COPY, htmlLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera } from './lib/camera';
 import { LiveVoice } from './lib/live';
@@ -236,6 +236,25 @@ export default function App() {
     );
   }, [goQuiet, refuseMic]);
 
+  /** One still from the live preview, for a reply that asked for a photo. */
+  const grabFrame = useCallback(async (): Promise<Blob | null> => {
+    let video = videoRef.current;
+    if (!video || !video.videoWidth) {
+      await startCamera();
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+      video = videoRef.current;
+    }
+    if (!video || !video.videoWidth) return null;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 900 / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82));
+  }, [startCamera]);
+
   /** One turn: say the answer, ask "anything else?", then do whatever the reply asked for. */
   const handleTurn = useCallback(
     async (producer: (sessionId: string) => Promise<Turn>) => {
@@ -271,6 +290,25 @@ export default function App() {
       const spoken = [body.reply, body.followup].filter(Boolean).join(' ');
       await speechRef.current.speakAsync(spoken, body.language);
 
+      // A camera reply is a request, not an answer: take the still now and let the read-back be spoken.
+      if (body.camera) {
+        const frame = await grabFrame();
+        if (frame) {
+          await turnRef.current((sessionId) =>
+            sendCameraFrame({
+              sessionId,
+              image: frame,
+              purpose: body.camera as 'catalog' | 'cash',
+              language: body.language,
+            }),
+          );
+          return;
+        }
+        setToast(COPY[languageRef.current].cameraOff);
+        goQuiet(false);
+        return;
+      }
+
       if (body.next === 'sleep') {
         goQuiet(true);
         return;
@@ -294,7 +332,7 @@ export default function App() {
         goQuiet(false);
       }, FOLLOWUP_WINDOW_MS);
     },
-    [earBlocked, earSupported, ensureSession, goQuiet, listenForCommand],
+    [earBlocked, earSupported, ensureSession, goQuiet, grabFrame, listenForCommand],
   );
   turnRef.current = handleTurn;
 

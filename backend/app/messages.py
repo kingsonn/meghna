@@ -783,6 +783,106 @@ def sale_mode(language: Language) -> str:
     return _t(language, "बिक्री शुरू। क्या-क्या बेचना है?", "Sale started. What are we selling?", "विक्री सुरू. काय विकायचे आहे?")
 
 
+def cash_change(*, total_paise: int, received_paise: int, change_paise: int, language: Language) -> str:
+    """The cash counted is more than the bill: the read-back ends with the change to hand back."""
+    total = spoken_rupees(total_paise, language)
+    received = spoken_rupees(received_paise, language)
+    change = spoken_rupees(change_paise, language)
+    return _t(
+        language,
+        f"{received} मिले, बिल {total}, {change} वापस देने हैं।",
+        f"{received} counted, bill {total}, give back {change}.",
+        f"{received} मिळाले, बिल {total}, {change} परत द्यायचे.",
+    )
+
+
+def cash_short(*, total_paise: int, received_paise: int, short_paise: int, language: Language) -> str:
+    """The cash counted is less than the bill: nothing is saved, and the gap is spoken."""
+    total = spoken_rupees(total_paise, language)
+    received = spoken_rupees(received_paise, language)
+    short = spoken_rupees(short_paise, language)
+    return _t(
+        language,
+        f"{received} मिले, बिल {total} — {short} कम है। पूरे पैसे लेकर फिर बताइए।",
+        f"{received} counted but the bill is {total} — {short} short. Take the rest and tell me again.",
+        f"{received} मिळाले, बिल {total} — {short} कमी आहे. पूरे पैसे घेऊन पुन्हा सांगा.",
+    )
+
+
+def cash_requested(language: Language) -> str:
+    """The bill is open in cash: the camera is about to count what the customer handed over."""
+    return _t(
+        language,
+        "नोटें कैमरे के सामने रखिए, मैं गिन लेता हूँ।",
+        "Hold the notes up to the camera and I will count them.",
+        "नोटा कॅमेऱ्यासमोर धरा, मी मोजतो.",
+    )
+
+
+def catalog_scan_requested(language: Language) -> str:
+    """Nothing is written until a shelf photo comes back and the owner approves the batch."""
+    return _t(
+        language,
+        "शेल्फ़ या सामान का डिब्बा कैमरे के सामने कीजिए, नाम और संख्या पढ़ लेता हूँ।",
+        "Show me the shelf or the carton on the camera — I will read the names and counts.",
+        "शेल्फ किंवा वस्तूचा बॉक्स कॅमेऱ्यासमोर धरा — नावे आणि संख्या वाचतो.",
+    )
+
+
+def camera_unclear(purpose: str, language: Language) -> str:
+    """The photo could not be read. Nothing is written; a steadier picture is asked for."""
+    if purpose == "cash":
+        return _t(
+            language,
+            "नोटें ठीक से नहीं दिखीं। थोड़ा पास और सीधा रखकर दोबारा दिखाइए।",
+            "I could not read the notes. Hold them closer and straighter, then show me again.",
+            "नोटा नीट दिसल्या नाहीत. जवळ आणि सरळ धरून पुन्हा दाखवा.",
+        )
+    return _t(
+        language,
+        "सामान ठीक से नहीं दिखा। साफ़ रोशनी में दोबारा दिखाइए, कुछ लिखा नहीं है।",
+        "I could not read the shelf. Show it again in better light — nothing has been changed.",
+        "वस्तू नीट दिसल्या नाहीत. चांगल्या प्रकाशात पुन्हा दाखवा — काहीही बदलले नाही.",
+    )
+
+
+def catalog_batch(
+    *,
+    known: list[str],
+    unknown: list[str],
+    supplier: str,
+    language: Language,
+) -> str:
+    """The batch read off the photo, waiting for one yes. Unknown names are never guessed."""
+    parts = known
+    spoken = ", ".join(parts[:8]) if parts else _t(language, "कुछ नहीं", "nothing", "काही नाही")
+    from_supplier = f" ({supplier})" if supplier else ""
+    if unknown:
+        missed = ", ".join(unknown[:6])
+        return _t(
+            language,
+            f"फ़ोटो से{from_supplier}: {spoken}। ये नहीं पहचाने: {missed} — इन्हें नहीं जोड़ूँगा। स्टॉक में जोड़ दूँ?",
+            f"From the photo{from_supplier}: {spoken}. Not in the catalogue, so skipped: {missed}. Add the rest to stock?",
+            f"फोटोमधून{from_supplier}: {spoken}. हे ओळखले नाहीत: {missed} — हे जोडणार नाही. उर्वरित साठ्यात जोडू?",
+        )
+    return _t(
+        language,
+        f"फ़ोटो से{from_supplier}: {spoken}। स्टॉक में जोड़ दूँ?",
+        f"From the photo{from_supplier}: {spoken}. Add all of that to stock?",
+        f"फोटोमधून{from_supplier}: {spoken}. साठ्यात जोडू?",
+    )
+
+
+def catalog_batch_saved(*, count: int, supplier: str, language: Language) -> str:
+    from_supplier = f" ({supplier})" if supplier else ""
+    return _t(
+        language,
+        f"{count} चीज़ें स्टॉक में जोड़ दीं{from_supplier}।",
+        f"Added {count} items to stock{from_supplier}.",
+        f"{count} वस्तू साठ्यात जोडल्या{from_supplier}.",
+    )
+
+
 def customer_added(*, customer: str, language: Language) -> str:
     return _t(language, f"{customer} को ग्राहक में जोड़ दिया।", f"Added {customer} as a customer.", f"{customer} ग्राहकात जोडला.")
 
@@ -991,11 +1091,11 @@ def ambiguous_product(*, names: list[str], language: Language) -> str:
 
 
 def ask_payment_mode(language: Language) -> str:
-    """No payment method was heard, and a bill cannot be saved without one."""
+    """No payment method was heard, and a bill cannot be saved without one. Cash asks the amount too."""
     return {
-        "hi": "पैसे कैसे मिले — नकद, UPI या उधार?",
-        "mr": "पैसे कसे मिळाले — रोख, UPI किंवा उधार?",
-        "en": "How was this paid — cash, UPI or credit?",
+        "hi": "पैसे कैसे मिले — नकद, UPI या उधार? नकद है तो कितने पैसे मिले, वह भी बताइए।",
+        "mr": "पैसे कसे मिळाले — रोख, UPI किंवा उधार? रोख असेल तर किती पैसे मिळाले ते सांगा.",
+        "en": "How was this paid — cash, UPI or credit? If cash, tell me how much was handed over.",
     }[language]
 
 

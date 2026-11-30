@@ -53,6 +53,17 @@ class CreditOverpaid(MeghnaError):
         self.outstanding_paise = outstanding_paise
 
 
+class CashShort(MeghnaError):
+    """The cash counted is less than the bill. Nothing is written; the shopkeeper is told the gap."""
+
+    code = "cash_short"
+
+    def __init__(self, *, total_paise: int, received_paise: int) -> None:
+        super().__init__("The cash received is less than the bill")
+        self.total_paise = total_paise
+        self.received_paise = received_paise
+
+
 class CustomerRequired(MeghnaError):
     """A credit sale without a customer name has nowhere to put the balance."""
 

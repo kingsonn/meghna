@@ -104,6 +104,25 @@ def plan_response_schema(tools: list[ToolDoc]) -> dict[str, Any]:
     }
 
 
+def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Gemini's responseSchema wants JSON-schema types in upper case ('OBJECT', 'INTEGER')."""
+
+    def walk(node: dict[str, Any]) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key == "type" and isinstance(value, str):
+                out[key] = value.upper()
+            elif isinstance(value, dict):
+                out[key] = walk(value)
+            elif isinstance(value, list):
+                out[key] = [walk(item) if isinstance(item, dict) else item for item in value]
+            else:
+                out[key] = value
+        return out
+
+    return walk(schema)
+
+
 class GeminiReasoningProvider:
     name = "gemini"
 
@@ -175,6 +194,57 @@ class GeminiVisionProvider(InferenceProvider):
         self.model = model
         self.timeout = timeout
         self.attempts = attempts
+
+    def read_structured(
+        self,
+        *,
+        image: bytes,
+        mime_type: str,
+        instruction: str,
+        schema: dict,
+    ) -> tuple[str, int, int]:
+        """One schema-bound read for the camera tools: raw JSON, tokens in, tokens out."""
+        if not self.api_key:
+            raise ProviderError("gemini_vision is selected but GEMINI_API_KEY is not set")
+        if not image:
+            raise ProviderError("The camera frame was empty")
+        payload = {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": instruction},
+                        {"inline_data": {"mime_type": mime_type, "data": base64.b64encode(image).decode("ascii")}},
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0,
+                "responseMimeType": "application/json",
+                "responseSchema": _gemini_schema(schema),
+            },
+        }
+        try:
+            with httpx.Client(timeout=self.timeout) as client:
+                body = request_json(
+                    client,
+                    "POST",
+                    f"{GEMINI_BASE}/models/{self.model}:generateContent",
+                    provider="gemini_vision",
+                    attempts=1,
+                    params={"key": self.api_key},
+                    json=payload,
+                )
+            raw = body["candidates"][0]["content"]["parts"][0]["text"]
+            meta = body.get("usageMetadata") or {}
+        except ProviderError:
+            raise
+        except httpx.HTTPError as exc:
+            logger.warning("gemini vision request failed: %s", exc)
+            raise ProviderError("The camera reader could not be reached") from exc
+        except (KeyError, IndexError, ValueError) as exc:
+            logger.warning("gemini vision returned an unusable payload: %s", exc)
+            raise ProviderError("The camera could not be read") from exc
+        return raw, int(meta.get("promptTokenCount") or 0), int(meta.get("candidatesTokenCount") or 0)
 
     def read_scene(
         self,

@@ -51,17 +51,20 @@ MODE_TOOLS: dict[Mode, frozenset[str]] = {
             "go_catalog",
             "go_suppliers",
             "go_stock",
+            "check_cash",
         }
     ),
     # Setup keeps two extras beyond the spec's create_shop/set_language: the first-run onboarding
     # script asks for the shelf and reads it back (setup_add_stock / setup_finish).
     Mode.SETUP: frozenset({"create_shop", "set_language", "setup_add_stock", "setup_finish"}),
-    Mode.CATALOG: frozenset({"add_product", "update_product", "set_price", "add_alias", "disable_product"}),
+    Mode.CATALOG: frozenset(
+        {"add_product", "update_product", "set_price", "add_alias", "disable_product", "scan_catalog"}
+    ),
     Mode.SUPPLIERS: frozenset(
         {"add_supplier", "update_supplier", "link_product_supplier", "supplier_dues", "pay_supplier"}
     ),
     Mode.STOCK: frozenset({"receive_delivery", "adjust_stock", "check_stock", "expiry_check"}),
-    Mode.SALE: frozenset({"add_item", "remove_item", "read_total", "take_payment", "cancel_sale"}),
+    Mode.SALE: frozenset({"add_item", "remove_item", "read_total", "take_payment", "cancel_sale", "check_cash"}),
     Mode.KHATA: frozenset({"add_customer", "add_credit", "record_payment", "read_balance"}),
     Mode.SUPPLIER_ORDER: frozenset({"draft_order", "edit_order", "send_order", "reorder_suggest"}),
     Mode.INBOX: frozenset({"next_item", "approve", "reject"}),
@@ -92,6 +95,8 @@ TOOL_MODE: dict[str, Mode] = {
     "approve": Mode.INBOX,
     "reject": Mode.INBOX,
     "start_sale": Mode.SALE,
+    "scan_catalog": Mode.CATALOG,
+    "check_cash": Mode.SALE,
     "open_khata": Mode.KHATA,
     "open_inbox": Mode.INBOX,
     "order_from_supplier": Mode.SUPPLIER_ORDER,

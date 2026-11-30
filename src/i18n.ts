@@ -41,6 +41,7 @@ export type Copy = {
   cameraDenied: string;
   cameraMissing: string;
   cameraUnsupported: string;
+  cameraOff: string;
   micBlocked: string;
   typePlaceholder: string;
   typeSend: string;
@@ -162,6 +163,7 @@ export const copy: Record<Language, Copy> = {
     cameraDenied: 'कैमरे की अनुमति नहीं मिली — सिर्फ़ आवाज़ से काम चलेगा.',
     cameraMissing: 'इस फ़ोन में कैमरा नहीं मिला — सिर्फ़ आवाज़ से काम चलेगा.',
     cameraUnsupported: 'इस ब्राउज़र में कैमरा नहीं चलता — सिर्फ़ आवाज़ से काम चलेगा.',
+    cameraOff: 'कैमरा चालू नहीं है, तस्वीर नहीं ले सका. कैमरा चालू करके फिर कहिए.',
     micBlocked: 'सुनने के लिए माइक चाहिए — ब्राउज़र में माइक की अनुमति दीजिए, फिर बटन दबाइए.',
     typePlaceholder: 'माइक न हो तो यहाँ लिखिए…',
     typeSend: 'भेजें',
@@ -271,6 +273,7 @@ export const copy: Record<Language, Copy> = {
     cameraDenied: 'कॅमेर्‍याची परवानगी मिळाली नाही — फक्त आवाजाने काम चालेल.',
     cameraMissing: 'या फोनमध्ये कॅमेरा सापडला नाही — फक्त आवाजाने काम चालेल.',
     cameraUnsupported: 'या ब्राउझरमध्ये कॅमेरा चालत नाही — फक्त आवाजाने काम चालेल.',
+    cameraOff: 'कॅमेरा सुरू नाही, फोटो घेता आला नाही. कॅमेरा सुरू करून पुन्हा सांगा.',
     micBlocked: 'ऐकण्यासाठी माइक हवा — ब्राउझरमध्ये माइकची परवानगी द्या, मग बटण दाबा.',
     typePlaceholder: 'माइक नसेल तर इथे लिहा…',
     typeSend: 'पाठवा',
@@ -380,6 +383,7 @@ export const copy: Record<Language, Copy> = {
     cameraDenied: 'Camera permission was refused — voice alone still works.',
     cameraMissing: 'No camera on this phone — voice alone still works.',
     cameraUnsupported: 'This browser cannot open a camera — voice alone still works.',
+    cameraOff: 'The camera is not on, so I could not take the photo. Turn it on and ask again.',
     micBlocked: 'Listening needs the microphone — allow it in this browser, then tap again.',
     typePlaceholder: 'No microphone? Type here…',
     typeSend: 'Send',

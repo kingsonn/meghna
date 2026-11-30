@@ -27,6 +27,7 @@ from app.services import (
 )
 from app.services.errors import (
     AmbiguousProduct,
+    CashShort,
     CreditOverpaid,
     CustomerRequired,
     InvalidQuantity,
@@ -1286,10 +1287,102 @@ class CartRemoveArgs(BaseModel):
     quantity: int | None = Field(default=None, ge=1, le=999, description="Leave empty to remove the line")
 
 
+class CameraAskArgs(BaseModel):
+    """The camera tools take no arguments: the photo comes on its own request after the ask."""
+
+
+class CatalogBatchLine(BaseModel):
+    product_name: str = Field(min_length=1, max_length=80)
+    quantity: int = Field(default=1, ge=1, le=9999)
+
+
+class AddCatalogBatchArgs(BaseModel):
+    supplier_name: str = Field(default="", max_length=120)
+    items: list[CatalogBatchLine] = Field(min_length=1, max_length=60)
+
+
+def _cart_total_paise(ctx: ToolContext) -> int:
+    return sum(sales.compute_total_paise(product.price_paise, quantity) for product, quantity in _cart_pairs(ctx))
+
+
+def _scan_catalog(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """Ask for the photo. Nothing is read or written until the frame arrives."""
+    return ToolResult(
+        reply=messages.catalog_scan_requested(ctx.language),
+        status="answer",
+        data={"camera": "catalog"},
+    )
+
+
+def _check_cash(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """Ask for the notes. The frame endpoint counts them and parks the payment."""
+    if not _cart(ctx):
+        raise InvalidQuantity("The bill is empty")
+    return ToolResult(
+        reply=messages.cash_requested(ctx.language),
+        status="answer",
+        data={"camera": "cash"},
+    )
+
+
+def _catalog_matches(ctx: ToolContext, args: AddCatalogBatchArgs) -> tuple[list[tuple[Any, int]], list[str]]:
+    matches: list[tuple[Any, int]] = []
+    unknown: list[str] = []
+    for line in args.items:
+        try:
+            product = inventory.find_product(ctx.db, ctx.shop.id, line.product_name)
+        except ProductNotFound:
+            unknown.append(line.product_name)
+            continue
+        matches.append((product, line.quantity))
+    return matches, unknown
+
+
+def _preflight_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> str:
+    matches, unknown = _catalog_matches(ctx, args)
+    if not matches:
+        raise ProductNotFound(", ".join(unknown))
+    known = [f"{product.name} {quantity} {_spoken_unit(product, ctx.language)}" for product, quantity in matches]
+    return messages.catalog_batch(
+        known=known,
+        unknown=unknown,
+        supplier=args.supplier_name.strip(),
+        language=ctx.language,
+    )
+
+
+def _add_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> ToolResult:
+    matches, unknown = _catalog_matches(ctx, args)
+    if not matches:
+        raise ProductNotFound(", ".join(unknown))
+    for product, quantity in matches:
+        inventory.receive_stock(ctx.db, product, quantity=quantity, note=ctx.transcript[:200])
+    ctx.db.commit()
+    supplier = args.supplier_name.strip()
+    return ToolResult(
+        reply=messages.catalog_batch_saved(count=len(matches), supplier=supplier, language=ctx.language),
+        status="saved",
+        data={
+            "summary": f"catalog batch {len(matches)} items",
+            "catalog_batch": [
+                {"product_name": product.name, "quantity": quantity, "stock_qty": product.stock_qty}
+                for product, quantity in matches
+            ],
+            "unknown": unknown,
+        },
+    )
+
+
 class TakePaymentArgs(BaseModel):
     payment_mode: Literal["cash", "upi", "credit"] = Field(default="cash")
     customer_name: str | None = Field(default=None, max_length=80, description="Needed for credit")
     extra_credit_paise: int = Field(default=0, ge=0, le=10_000_000)
+    cash_received_paise: int | None = Field(
+        default=None,
+        ge=0,
+        le=100_000_000,
+        description="Cash counted or heard, e.g. 500 for a 500 rupee note. Change is worked out from it.",
+    )
 
 
 class AddCustomerArgs(BaseModel):
@@ -1442,12 +1535,29 @@ def _cart_basket_args(ctx: ToolContext, args: TakePaymentArgs) -> RecordBasketSa
 
 
 def _preflight_take_payment(ctx: ToolContext, args: TakePaymentArgs) -> str:
-    return _preflight_basket(ctx, _cart_basket_args(ctx, args))
+    readback = _preflight_basket(ctx, _cart_basket_args(ctx, args))
+    received = args.cash_received_paise
+    if args.payment_mode == "cash" and received is not None:
+        total = _cart_total_paise(ctx)
+        if received < total:
+            raise CashShort(total_paise=total, received_paise=received)
+        if received > total:
+            readback = f"{readback} {messages.cash_change(total_paise=total, received_paise=received, change_paise=received - total, language=ctx.language)}"
+    return readback
 
 
 def _take_payment(ctx: ToolContext, args: TakePaymentArgs) -> ToolResult:
+    total = _cart_total_paise(ctx)
     result = _record_basket(ctx, _cart_basket_args(ctx, args))
     _store_cart(ctx, [])
+    received = args.cash_received_paise
+    if args.payment_mode == "cash" and received is not None and received > total:
+        change = received - total
+        return ToolResult(
+            reply=f"{result.reply} {messages.cash_change(total_paise=total, received_paise=received, change_paise=change, language=ctx.language)}",
+            status=result.status,
+            data={**(result.data or {}), "cash_received_paise": received, "change_paise": change},
+        )
     return result
 
 
@@ -1972,6 +2082,26 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         args_model=TakePaymentArgs, run=_take_payment, requires_confirmation=True, preflight=_preflight_take_payment,
     ),
     "cancel_sale": ToolSpec(name="cancel_sale", description="Throw away the open bill.", args_model=NoArgs, run=_cancel_sale),
+    "scan_catalog": ToolSpec(
+        name="scan_catalog",
+        description="Read a shelf or carton through the camera, then offer the batch for one yes.",
+        args_model=NoArgs,
+        run=_scan_catalog,
+    ),
+    "check_cash": ToolSpec(
+        name="check_cash",
+        description="Count the notes the customer handed over on the camera, then read the change back.",
+        args_model=NoArgs,
+        run=_check_cash,
+    ),
+    "add_catalog_batch": ToolSpec(
+        name="add_catalog_batch",
+        description="Add every item read off a shelf photo to stock, after one read-back. Not offered to the planner.",
+        args_model=AddCatalogBatchArgs,
+        run=_add_catalog_batch,
+        requires_confirmation=True,
+        preflight=_preflight_catalog_batch,
+    ),
     "add_customer": ToolSpec(name="add_customer", description="Add a customer with a phone.", args_model=AddCustomerArgs, run=_add_customer),
     "add_credit": ToolSpec(
         name="add_credit",

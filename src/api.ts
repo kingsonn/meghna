@@ -157,6 +157,8 @@ export type Turn = {
   followup: string | null;
   /** What the app does once it has spoken: wait for an answer, wait for a command, or sleep. */
   next: NextAction;
+  /** Set when the reply asks for a photo: capture a frame and POST it to /camera. */
+  camera: 'catalog' | 'cash' | null;
   /** Milliseconds per stage of the turn: speech, vision, total. */
   timings: Record<string, number> | null;
   /** What the agent did this turn: model, task, tool, memory and timings, shown in the trace panel. */
@@ -223,6 +225,19 @@ export async function fetchAudit(limit = 6): Promise<AuditEntry[]> {
 
 export async function fetchRouting(): Promise<Routing> {
   return readJson<Routing>(await apiFetch('/api/routing'));
+}
+
+export async function sendCameraFrame(input: {
+  sessionId: string;
+  image: Blob;
+  purpose: 'catalog' | 'cash';
+  language: Language;
+}): Promise<Turn> {
+  const form = new FormData();
+  form.set('purpose', input.purpose);
+  form.set('language', input.language);
+  form.set('image', input.image, 'frame.jpg');
+  return readJson<Turn>(await apiFetch(`/api/sessions/${input.sessionId}/camera`, { method: 'POST', body: form }));
 }
 
 /** One thing the back office is waiting on: a supplier order, a khata reminder, the morning brief. */
