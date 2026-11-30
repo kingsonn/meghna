@@ -252,8 +252,8 @@ export type InboxItem = {
 };
 
 export async function fetchInbox(): Promise<InboxItem[]> {
-  // On hosts without a background worker (Vercel serverless) the inbox poll
-  // itself drives the back office; failures are non-fatal.
+  // On hosts without a background worker the inbox poll itself drives the back
+  // office; failures are non-fatal.
   try {
     await apiFetch('/api/backoffice/tick', { method: 'POST' });
   } catch {

@@ -89,27 +89,23 @@ docker compose down -v                # stop and DELETE the database volume
 Rollback: `docker compose down`, `git checkout <previous-commit>`, `docker compose up --build`. The
 database volume is untouched, so no sale or khata entry is lost.
 
-To publish it for real users, two Fly configs are ready at the repo root — `fly.api.toml` (private
-app, only reachable by the web app) and `fly.web.toml` (public, TLS and the domain). The browser
-only ever talks to the `web` origin, so no CORS or absolute backend URL changes.
+To publish it for real users, run the same two images on any Docker host. Both build from the repo
+root, and the browser only ever talks to the `web` origin, so no CORS or absolute backend URL
+changes are needed.
 
 ```bash
-fly auth login                                  # the one step only you can do
-fly apps create meghna-api && fly apps create meghna-web
-fly secrets set -a meghna-api DATABASE_URL='<your Supabase DSN>'
-fly secrets set -a meghna-api GEMINI_API_KEY=... SARVAM_API_KEY=...   # optional
-fly deploy -c fly.api.toml --remote-only        # the API first: the web app needs it
-fly deploy -c fly.web.toml --remote-only        # https://meghna-web.fly.dev
+docker build -t meghna-web .                    # nginx serving dist/, proxies /api to API_UPSTREAM
+docker build -f backend/Dockerfile -t meghna-api .
 ```
 
-`fly.api.toml` runs the API with the back-office worker on and a `/api/health` check;
-`fly.web.toml` sets `API_UPSTREAM=meghna-api.internal:8000`, which is the only value the web image
-needs to point at a different API. Any other Docker host works the same way: build both images from
-the repo root and set `API_UPSTREAM` to wherever the API is reachable.
+The web image needs one setting, `API_UPSTREAM` (compose uses `api:8000`), pointing at wherever the
+API container is reachable; `nginx/default.conf.template` is rendered with it at start. The API image
+takes the env from `.env.example`, with `DATABASE_URL` set to your Supabase DSN and
+`BACKOFFICE_WORKER=true` if the back office should tick.
 
 Two things the browser insists on and compose cannot fix by itself: the microphone (and the camera)
 only work on `https://` or `localhost`. Serving the stack over plain `http://<lan-ip>:3000` gives a
-working screen and typed turns but no mic; Fly terminates HTTPS for you.
+working screen and typed turns but no mic; terminate TLS in front of the web container.
 
 ## Run it locally
 

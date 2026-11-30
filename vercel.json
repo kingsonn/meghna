@@ -1,9 +1,0 @@
-{
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run build && rm -rf api/app && cp -r backend/app api/app",
-  "outputDirectory": "dist",
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index.py" }],
-  "functions": {
-    "api/index.py": { "maxDuration": 60 }
-  }
-}

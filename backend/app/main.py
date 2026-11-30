@@ -3,12 +3,10 @@
 import logging
 import threading
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 
 from app.api import routes
 from app.backoffice import worker as backoffice
@@ -86,19 +84,3 @@ async def bind_device(request: Request, call_next):
 async def meghna_error_handler(request: Request, exc: MeghnaError) -> JSONResponse:
     logger.warning("handled error %s on %s: %s", exc.code, request.url.path, exc.message)
     return JSONResponse(status_code=400, content={"detail": exc.message, "code": exc.code})
-
-
-WEB_DIST = Path(__file__).resolve().parents[1] / "dist"
-
-
-class SpaFiles(StaticFiles):
-    """The built SPA, so one container can serve the app and its API on one origin."""
-
-    async def get_response(self, path: str, scope):
-        if not (Path(self.directory) / path).is_file():
-            path = "index.html"
-        return await super().get_response(path, scope)
-
-
-if WEB_DIST.is_dir():
-    app.mount("/", SpaFiles(directory=str(WEB_DIST), html=True), name="web")
