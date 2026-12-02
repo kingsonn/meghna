@@ -28,7 +28,9 @@ COPY backend/entrypoint.sh ./entrypoint.sh
 # app/config.py resolves the schema directory as <repo root>/supabase/migrations.
 COPY supabase/migrations /supabase/migrations
 
-RUN chmod +x ./entrypoint.sh \
+# Windows checkouts save this script with CRLF; the shebang then points at /bin/sh\r.
+RUN sed -i 's/\r$//' ./entrypoint.sh \
+    && chmod +x ./entrypoint.sh \
     && useradd --create-home --uid 10001 meghna \
     && chown -R meghna:meghna /app
 
