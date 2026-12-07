@@ -16,6 +16,14 @@ class Settings(BaseSettings):
     demo_shop_slug: str = "meghna-kirana"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173"
 
+    # A pooled connection is cheap to keep and expensive to re-check (one round trip each). Recycle
+    # before the server idle timeout closes it server-side.
+    db_pool_recycle_seconds: int = 300
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    # How long a read-mostly answer (today's totals, setup state, hot audio) is reused in process.
+    turn_cache_seconds: int = 60
+
     # Provider selection. "auto" is the shipped default: the router picks a real free-tier model for
     # each task, and only falls back to the deterministic mock when no key is present at all.
     reasoning_provider: str = "auto"
@@ -48,9 +56,14 @@ class Settings(BaseSettings):
     voice_ack_delay_secs: float = 0.35
     voice_latency_target_ms: int = 1200
 
-    provider_timeout_seconds: float = 10.0
-    provider_max_attempts: int = 3
+    provider_timeout_seconds: float = 4.0
+    # One try per model, then the next model at once. A retry on the same model spends the owner's
+    # patience on a provider that has already answered slowly once; the fallback is usually faster.
+    provider_max_attempts: int = 1
     provider_retry_backoff_seconds: float = 0.5
+    # Wall clock for the whole plan stage (all models together). Past this the turn answers with an
+    # apology instead of stalling the voice.
+    plan_deadline_seconds: float = 6.0
     session_ttl_minutes: int = 60
     max_turn_history: int = 12
     # Redis is the agent's working memory (setup scratchpad, last exchange). Empty url = in-process.

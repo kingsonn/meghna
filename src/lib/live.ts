@@ -86,6 +86,8 @@ export class LiveVoice {
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private processor: ScriptProcessorNode | null = null;
+  private worklet: AudioWorkletNode | null = null;
+  private mute: GainNode | null = null;
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   private streaming = false;
@@ -93,6 +95,7 @@ export class LiveVoice {
   private playContext: AudioContext | null = null;
   private playHead = 0;
   private playing = 0;
+  private voices = new Set<AudioBufferSourceNode>();
 
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
@@ -212,25 +215,57 @@ export class LiveVoice {
     if (context.state === 'suspended') await context.resume();
 
     this.source = context.createMediaStreamSource(this.mic);
-    this.processor = context.createScriptProcessor(FRAME_SAMPLES, 1, 1);
     this.pending = [];
     this.pendingLength = 0;
-    this.processor.onaudioprocess = (event) => {
-      if (!this.streaming) return;
-      const chunk = new Float32Array(FRAME_SAMPLES);
-      chunk.set(event.inputBuffer.getChannelData(0).subarray(0, FRAME_SAMPLES));
-      this.pending.push(chunk);
-      this.pendingLength += chunk.length;
-      if (this.pendingLength >= FRAME_SAMPLES) this.flush(context.sampleRate);
-    };
-    this.source.connect(this.processor);
-    // A ScriptProcessor only runs while connected to a destination; a muted gain keeps it silent.
-    const mute = context.createGain();
-    mute.gain.value = 0;
-    this.processor.connect(mute);
-    mute.connect(context.destination);
+    // The worklet runs on the audio thread: a React render or a camera frame can no longer delay
+    // the microphone. ScriptProcessor stays only as the fallback for a browser without worklets.
+    this.worklet = await this.openWorklet(context);
+    if (this.worklet) {
+      this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (!this.streaming) return;
+        this.pending.push(event.data);
+        this.pendingLength += event.data.length;
+        if (this.pendingLength >= FRAME_SAMPLES) this.flush(context.sampleRate);
+      };
+      this.source.connect(this.worklet);
+      // A worklet node is only pulled while it is connected to a destination; a muted gain keeps it
+      // silent and keeps the graph alive.
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      this.worklet.connect(mute);
+      mute.connect(context.destination);
+      this.mute = mute;
+    } else {
+      this.processor = context.createScriptProcessor(FRAME_SAMPLES, 1, 1);
+      this.processor.onaudioprocess = (event) => {
+        if (!this.streaming) return;
+        const chunk = new Float32Array(FRAME_SAMPLES);
+        chunk.set(event.inputBuffer.getChannelData(0).subarray(0, FRAME_SAMPLES));
+        this.pending.push(chunk);
+        this.pendingLength += chunk.length;
+        if (this.pendingLength >= FRAME_SAMPLES) this.flush(context.sampleRate);
+      };
+      this.source.connect(this.processor);
+      // A ScriptProcessor only runs while connected to a destination; a muted gain keeps it silent.
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      this.processor.connect(mute);
+      mute.connect(context.destination);
+      this.mute = mute;
+    }
     this.streaming = true;
     return true;
+  }
+
+  private async openWorklet(context: AudioContext): Promise<AudioWorkletNode | null> {
+    if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') return null;
+    try {
+      await context.audioWorklet.addModule('/voice-capture-worklet.js');
+      return new AudioWorkletNode(context, 'voice-capture');
+    } catch (error) {
+      console.warn('capture worklet unavailable, using ScriptProcessor', error);
+      return null;
+    }
   }
 
   private flush(rate: number): void {
@@ -256,6 +291,13 @@ export class LiveVoice {
       this.processor.disconnect();
       this.processor = null;
     }
+    if (this.worklet) {
+      this.worklet.port.onmessage = null;
+      this.worklet.disconnect();
+      this.worklet = null;
+    }
+    this.mute?.disconnect();
+    this.mute = null;
     this.source?.disconnect();
     this.source = null;
   }
@@ -281,22 +323,48 @@ export class LiveVoice {
     node.start(startAt);
     this.playHead = startAt + audio.duration;
     this.playing += 1;
+    this.voices.add(node);
     node.onended = () => {
       this.playing -= 1;
+      this.voices.delete(node);
     };
   }
 
   /** Cuts the reply short — the owner talked over it. */
   hush(): void {
-    if (this.playContext) void this.playContext.close().catch(() => undefined);
-    this.playContext = null;
+    // Stop and drop every queued voice, but keep the context: closing it costs tens of ms and iOS
+    // may refuse to resume a new one inside the same gesture, which is exactly the barge-in moment.
+    for (const node of this.voices) {
+      try {
+        node.onended = null;
+        node.stop();
+        node.disconnect();
+      } catch {
+        // already finished
+      }
+    }
+    this.voices.clear();
     this.playHead = 0;
     this.playing = 0;
+  }
+
+  /** The owner started talking: silence the reply here and let the server drop what it queued. */
+  interrupt(): void {
+    this.hush();
+    if (this.connected && this.socket) {
+      try {
+        this.socket.send(JSON.stringify({ type: 'interrupt' }));
+      } catch {
+        // a socket closing under us is handled by onclose
+      }
+    }
   }
 
   close(): void {
     this.stopCapture();
     this.hush();
+    void this.playContext?.close().catch(() => undefined);
+    this.playContext = null;
     void this.context?.close().catch(() => undefined);
     this.context = null;
     this.mic?.getTracks().forEach((track) => track.stop());

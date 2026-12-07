@@ -124,9 +124,8 @@ class SessionStore:
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
         )
-        row.updated_at = datetime.now(timezone.utc)
-        db.commit()
-        state.updated_at = time.time()
+        # The row is not touched here: `save` writes updated_at at the end of the turn, which is
+        # also the only write that needs to happen. A touch per read was a second round trip.
         return state
 
     def save(self, db: Session, state: SessionState) -> None:

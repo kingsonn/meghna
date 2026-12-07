@@ -412,6 +412,11 @@ export default function App() {
         window.clearTimeout(followupTimer.current);
         void turnRef.current((sessionId) => sendTurn({ sessionId, text, language: languageRef.current }));
       },
+      onHearing: (text) => {
+        // She is still talking over the answer: cut it at once on both ends, so her first word is
+        // not buried under the reply's tail.
+        if (phaseRef.current === 'speaking' && text.trim().length > 1) liveRef.current?.interrupt();
+      },
       onBlocked: () => setEarBlocked(true),
     });
     earRef.current = ear;

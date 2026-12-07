@@ -77,6 +77,12 @@ class RawPcmSerializer(FrameSerializer):
         if not isinstance(message, dict):
             return None
         kind = message.get("type")
+        if kind == "interrupt":
+            # The owner talked over the reply: drop whatever is queued downstream right now, so the
+            # browser's own flush is not racing frames still in flight.
+            from pipecat.frames.frames import StartInterruptionFrame
+
+            return StartInterruptionFrame()
         if kind in {"text", "transcript"}:
             text = (message.get("text") or "").strip()
             if not text:

@@ -3,6 +3,12 @@
 // public) and `api` (uvicorn, internal only). The web image proxies /api to the api app over the
 // environment's internal DNS, so the browser sees one origin. Postgres stays on Supabase.
 //
+// Region policy: every hop of a voice turn stays in India. `centralindia` is close to the owner's
+// phone and to Sarvam's endpoints (api.sarvam.ai, India); Supabase should be an ap-south-1 project
+// so the database hop is short too. A project in another region is the single biggest cost in a
+// turn — measured at ~150 ms per round trip, ten per turn — so moving it is the first lever if the
+// voice ever feels slow again. Nothing in the app depends on the region name; it is this parameter.
+//
 //   az deployment group create -g meghna-rg -f infra/main.bicep -p @<params file>
 
 targetScope = 'resourceGroup'

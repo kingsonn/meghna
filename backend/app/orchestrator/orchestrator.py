@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from app import messages, spoken
 from app.backoffice import inbox
 from app.config import Settings
+from app.db import turn_scope
 from app.engine import Engine, modes
 from app.engine.idempotency import WriteInFlight, emit
 from app.memory import working_memory
@@ -125,9 +126,12 @@ class Orchestrator:
         scene: str | None = None,
     ) -> TurnResponse:
         """One spoken turn, with the back office folded in when the shop is idle."""
-        response = self._handle_turn(db=db, shop=shop, session=session, transcript=transcript, scene=scene)
-        session.cart_at = time.time() if session.cart else None
-        return self._mention_inbox(db=db, shop=shop, session=session, response=response)
+        with turn_scope(db):
+            response = self._handle_turn(
+                db=db, shop=shop, session=session, transcript=transcript, scene=scene
+            )
+            session.cart_at = time.time() if session.cart else None
+            return self._mention_inbox(db=db, shop=shop, session=session, response=response)
 
     def handle_camera(
         self,
@@ -256,8 +260,11 @@ class Orchestrator:
 
         session.remember("user", cleaned, self.settings.max_turn_history)
 
-        # A read-back nobody answered must never fire late, so stale proposals are retired here.
-        self.engine.sweep(db, shop.id)
+        # A read-back nobody answered must never fire late. Only a session that holds one can have a
+        # stale proposal, so the sweep is skipped on every other turn (it used to be an UPDATE per
+        # turn).
+        if session.pending is not None:
+            self.engine.sweep(db, shop.id)
 
         if session.pending is not None:
             return self._resolve_pending(db=db, shop=shop, session=session, transcript=cleaned)

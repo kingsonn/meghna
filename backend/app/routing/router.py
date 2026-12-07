@@ -3,13 +3,16 @@
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
 from datetime import datetime, time as clock, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app import cache
 from app.config import Settings, get_settings
-from app.db import SessionLocal
+from app.db import SessionLocal, current_session, session_scope
 from app.providers.base import HistoryTurn, Plan, ToolDoc
 from app.providers.gemini import GeminiReasoningProvider
 from app.providers.openai_compat import OpenAICompatibleReasoningProvider
@@ -30,6 +33,9 @@ from app.services import usage as usage_service
 from app.services.errors import ProviderError, RoutingUnavailable
 
 logger = logging.getLogger(__name__)
+
+# Long enough for one plan per connection, short enough that an abandoned hung call cannot pile up.
+_PLAN_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="plan")
 
 COOLDOWN_SECONDS = 45
 _cooldown: dict[str, datetime] = {}
@@ -75,10 +81,12 @@ def reset_state() -> None:
     """Tests use this so a cooldown from one case never leaks into the next."""
     _cooldown.clear()
     _provider_cache.clear()
+    cache.provider_spend.clear()
 
 
 def _today_totals(db: Session) -> dict[tuple[str, str], dict]:
-    return usage_service.today_totals(db)
+    """Today's spend per provider/model. One minute old is close enough for a budget gate."""
+    return cache.provider_spend.read("totals", lambda: usage_service.today_totals(db))
 
 
 def available(db: Session, task: str, settings: Settings | None = None) -> list[ModelSpec]:
@@ -129,8 +137,14 @@ class RoutedReasoningProvider:
         history: list[HistoryTurn],
     ) -> Plan:
         task = task_for_transcript(transcript)
-        db = self._db_factory()
+        db = current_session()
+        owned = db is None
+        if owned:
+            db = self._db_factory()
         errors: list[str] = []
+        # One wall clock for every model in this turn. Each attempt gets what is left of it, so a
+        # provider that hangs cannot eat the whole budget and the fallback still gets a turn.
+        deadline = time.monotonic() + self.settings.plan_deadline_seconds
         try:
             order = available(db, task, self.settings)
             if not order:
@@ -138,16 +152,15 @@ class RoutedReasoningProvider:
             prompt = build_system_prompt(language=language, tools=tools, shop_context=shop_context)
             tokens_in = _estimate_tokens(prompt, transcript, history)
             for spec in order:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.05:
+                    errors.append(f"{spec.key}: skipped, plan deadline reached")
+                    break
+                budget = min(self.settings.provider_timeout_seconds, remaining)
                 provider = _provider_for(spec, self.settings)
                 started = time.monotonic()
                 try:
-                    plan = provider.plan(
-                        transcript=transcript,
-                        language=language,
-                        tools=tools,
-                        shop_context=shop_context,
-                        history=history,
-                    )
+                    plan = _run_with_deadline(provider, budget, transcript, language, tools, shop_context, history)
                 except ProviderError as exc:
                     latency = int((time.monotonic() - started) * 1000)
                     _cooldown[spec.key] = datetime.now(timezone.utc) + timedelta(seconds=COOLDOWN_SECONDS)
@@ -165,6 +178,7 @@ class RoutedReasoningProvider:
                         error_code=getattr(exc, "code", "provider_error"),
                         shop_id=shop_context.get("shop_id"),
                     )
+                    logger.warning("%s failed in %sms (%s), trying the next model", spec.key, latency, exc)
                     continue
                 latency = int((time.monotonic() - started) * 1000)
                 tokens_out = max(8, len(json.dumps(plan.model_dump(mode="json"))) // 4)
@@ -192,7 +206,31 @@ class RoutedReasoningProvider:
             self.last = {"task": task, "provider": None, "model": None, "latency_ms": None, "fallbacks": errors}
             raise ProviderError("; ".join(errors) or "every model failed")
         finally:
-            db.close()
+            if owned:
+                db.close()
+
+
+def _run_with_deadline(
+    provider, budget: float, transcript: str, language: Language, tools: list[ToolDoc], shop_context: dict, history: list[HistoryTurn]
+) -> Plan:
+    """Call the provider, but stop waiting on it once `budget` seconds are gone.
+
+    The abandoned thread finishes on its own; the httpx timeout is set to the same budget so it
+    cannot outlive the turn by much.
+    """
+    future = _PLAN_POOL.submit(
+        provider.plan,
+        transcript=transcript,
+        language=language,
+        tools=tools,
+        shop_context=shop_context,
+        history=history,
+    )
+    try:
+        return future.result(timeout=budget)
+    except FuturesTimeout as exc:
+        future.cancel()
+        raise ProviderError(f"no answer within {budget:.1f}s") from exc
 
 
 def record_local_call(db: Session, *, provider: str, model: str, task: str, tokens_in: int, tokens_out: int, latency_ms: int, ok: bool, error_code: str | None = None, shop_id: int | None = None) -> None:

@@ -15,7 +15,9 @@ type Options = {
   maxMs?: number;
 };
 
-const DEFAULTS: Required<Options> = { startMs: 6000, silenceMs: 1000, maxMs: 15000 };
+// 700 ms of silence ends a sentence: the websocket path ends on 400 ms, and the fallback should not
+// feel twice as slow. 50 ms ticks so a pause is seen (and answered) within one tick of ending.
+const DEFAULTS: Required<Options> = { startMs: 6000, silenceMs: 700, maxMs: 15000 };
 
 export class Microphone {
   private stream: MediaStream | null = null;
@@ -126,7 +128,7 @@ export class Microphone {
 
         if (!spoken && now - startedAt > startMs) finish(true);
         if (now - startedAt > maxMs) finish(!spoken);
-      }, 70);
+      }, 50);
     });
   }
 

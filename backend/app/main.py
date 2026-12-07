@@ -32,13 +32,13 @@ def _warm_hot_lines(settings) -> None:
     from app.db import SessionLocal
     from app.services import reply_templates
 
-    if not settings.sarvam_api_key:
-        return
     db = SessionLocal()
     try:
-        made = reply_templates.warm(db, settings)
-        if made:
-            logger.info("voice templates: synthesized %s hot lines", made)
+        if settings.sarvam_api_key:
+            made = reply_templates.warm(db, settings)
+            if made:
+                logger.info("voice templates: synthesized %s hot lines", made)
+        reply_templates.load_cache(db)
     except Exception:  # noqa: BLE001 - a cold cache is slow, not broken
         logger.exception("could not pre-synthesize the hot lines")
     finally:

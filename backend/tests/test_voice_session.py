@@ -298,3 +298,25 @@ def test_live_reply_frame_carries_the_language_and_the_camera_request(monkeypatc
     reply = next(message for message in sent if message["type"] == "reply")
     assert reply["language"] == "en", "the frame must carry the language the owner just spoke"
     assert reply["camera"] == "catalog", "the phone only takes the still if the frame asks for it"
+
+
+def test_a_turn_opens_one_session_and_everything_under_it_reuses_it(client, session_id, monkeypatch):
+    """The turn used to check out a fresh pooled connection for the model, the setup gate and the
+    memory; each checkout costs a round trip, and over the pooler that was over half a turn."""
+    from app.db import current_session, session_scope
+    from app.orchestrator.orchestrator import Orchestrator
+
+    seen: dict[str, object] = {}
+    real = Orchestrator._handle_turn
+
+    def spy(self, **kwargs):
+        seen["bound"] = current_session()
+        with session_scope() as inner:
+            seen["inner"] = inner
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(Orchestrator, "_handle_turn", spy)
+    body = turn(client, session_id, "dukan ka naam kya hai", language="hi")
+    assert body.status_code == 200, body.text
+    assert seen["bound"] is not None, "handle_turn must bind its session for the whole turn"
+    assert seen["inner"] is seen["bound"], "a helper under the turn must reuse its connection"

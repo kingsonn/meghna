@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import messages
+from app import cache, messages
 from app.memory import working_memory
 from app.models import Product, Shop, ShopSetup
 from app.schemas import Language
@@ -104,7 +104,13 @@ def current(db: Session, shop: Shop) -> ShopSetup:
 
 
 def needs_setup(db: Session, shop: Shop) -> bool:
-    return current(db, shop).status != READY
+    """True while the shop is not ready. Cached for a minute; every setup write invalidates it."""
+    return cache.setup_state.read(shop.id, lambda: current(db, shop).status != READY)
+
+
+def invalidate(shop_id: int) -> None:
+    """Forget the cached setup gate for this shop after any write that can change it."""
+    cache.setup_state.invalidate(shop_id)
 
 
 def shelf(db: Session, shop_id: int, limit: int = 20) -> list[dict[str, Any]]:
@@ -206,6 +212,7 @@ def mark_collecting(db: Session, shop: Shop, lines: list[dict[str, Any]]) -> Sho
         row.status = COLLECTING
     db.commit()
     db.refresh(row)
+    invalidate(shop.id)
     return row
 
 
@@ -216,6 +223,7 @@ def finish(db: Session, shop: Shop, language: Language) -> ShopSetup:
         raise SetupNeedsStock(messages.setup_needs_stock(language))
     row.status = READY
     row.items_count = on_shelf
+    invalidate(shop.id)
     row.summary = "; ".join(f"{item['name']} {item['quantity']} {item['unit']}" for item in shelf(db, shop.id, 40))
     row.completed_at = datetime.now(timezone.utc)
     db.commit()

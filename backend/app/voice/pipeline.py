@@ -34,7 +34,7 @@ from pipecat.transports.websocket.fastapi import (
 
 from app import messages
 from app.config import Settings
-from app.db import SessionLocal
+from app.db import SessionLocal, turn_scope
 from app.models import Shop
 from app.services import reply_templates
 from app.services.reply_templates import LANGUAGE_CODES
@@ -106,18 +106,21 @@ class MeghnaProcessor(FrameProcessor):
         self._clock.start()
         trace: dict = {}
         # The model needs the better part of a second. Its task starts now, and if it is still
-        # thinking after the ack delay, the owner hears one warm word from disk instead of silence.
+        # thinking after the ack delay, the owner hears one warm word from memory instead of silence.
         turn = asyncio.create_task(asyncio.to_thread(self._turn, text))
-        ack = await asyncio.to_thread(self._ack_audio, language)
+        ack = self._ack_audio(language)
         if ack is not None and self._settings.voice_ack_delay_secs > 0:
             await asyncio.wait({turn}, timeout=self._settings.voice_ack_delay_secs)
             if not turn.done():
                 await self.push_frame(OutputAudioRawFrame(audio=ack[0], sample_rate=ack[1], num_channels=1))
+        db = None
         try:
             reply, audio, trace, camera = await turn
         except Exception:  # noqa: BLE001 - a broken turn must still leave a voice in the room
             logger.exception("voice turn failed")
             reply, audio, camera = messages.anything_else(language), None, None
+        finally:
+            db = getattr(self, "_turn_db", None)
 
         # The words always go out as text: the screen shows them, and a line with no hot recording
         # is spoken from this same text by the TTS service. The language rides along so the screen's
@@ -127,28 +130,50 @@ class MeghnaProcessor(FrameProcessor):
         )
         if trace:
             await self._control.send({"type": "trace", "trace": trace})
-        if audio is not None:
-            pcm, rate = audio
-            await self.push_frame(OutputAudioRawFrame(audio=pcm, sample_rate=rate, num_channels=1))
-        else:
-            # The reply may be in a language the owner only started speaking a moment ago: the TTS
-            # service was configured at session start, so it is told again before it speaks.
-            await self._speak_in(language)
-            # TTSSpeakFrame, never a bare TextFrame: the TTS service aggregates text into sentences
-            # and holds the last one until it is told the response has ended, so a lone TextFrame
-            # stopped the voice before the final words.
-            await self.push_frame(TTSSpeakFrame(text=reply))
+        try:
+            if audio is None:
+                audio = await self._reply_audio(db, reply, language)
+            if audio is not None:
+                pcm, rate = audio
+                await self.push_frame(OutputAudioRawFrame(audio=pcm, sample_rate=rate, num_channels=1))
+            else:
+                # The reply may be in a language the owner only started speaking a moment ago: the
+                # TTS service was configured at session start, so it is told again before it speaks.
+                await self._speak_in(language)
+                # TTSSpeakFrame, never a bare TextFrame: the TTS service aggregates text into
+                # sentences and holds the last one until it is told the response has ended, so a
+                # lone TextFrame stopped the voice before the final words.
+                await self.push_frame(TTSSpeakFrame(text=reply))
+        finally:
+            # The write is parked until after the sound is queued: a sale must not wait on a round
+            # trip to the pooler, and the state is saved before the next turn can read it.
+            if db is not None:
+                try:
+                    self._store.save(db, self._session)
+                except Exception:  # noqa: BLE001 - the next turn reloads from the last good row
+                    logger.exception("could not save the voice session")
+                finally:
+                    db.close()
+                    self._turn_db = None
 
     def _ack_audio(self, language: str) -> tuple[bytes, int] | None:
-        """The short "ठीक है।" from the warmed table, or None when even that is not on disk."""
-        from app.db import SessionLocal
+        """The short "ठीक है।" from process memory (loaded at boot), or None when it was never made."""
         from app.services import reply_templates
 
-        body = reply_templates.spoken_for("ack", language)
-        if not body:
+        return reply_templates.memory_audio_for("ack", language)
+
+    async def _reply_audio(self, db, reply: str, language: str) -> tuple[bytes, int] | None:
+        """PCM for a hot reply: memory first, the database only if this exact line was never cached."""
+        from app.services import reply_templates
+
+        cached = reply_templates.memory_audio_for_text(reply, language)
+        if cached is not None or db is None:
+            return cached
+        try:
+            return await asyncio.to_thread(reply_templates.audio_for_text, db, reply, language)
+        except Exception:  # noqa: BLE001 - a missing recording just means the TTS service speaks it
+            logger.warning("hot reply lookup failed", exc_info=True)
             return None
-        with SessionLocal() as db:
-            return reply_templates.audio_for_text(db, body, language)
 
     async def _speak_in(self, language: str) -> None:
         """Point the live Sarvam TTS socket at the language the reply is actually written in."""
@@ -163,14 +188,21 @@ class MeghnaProcessor(FrameProcessor):
             logger.exception("could not switch the TTS language to %s", code)
 
     def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict, str | None]:
+        """Run one turn on the turn's single session; `_answer` saves and closes it.
+
+        The session is parked on the processor rather than returned, so the caller can tell a real
+        turn from a test double and only ever closes a session this method opened.
+        """
+        from app.services import reply_templates
+
         db = SessionLocal()
+        self._turn_db = db
         try:
             shop = db.get(Shop, self._shop_id)
             response = self._orchestrator_factory().handle_turn(
                 db=db, shop=shop, session=self._session, transcript=text
             )
-            self._store.save(db, self._session)
-            audio = reply_templates.audio_for_text(db, response.reply, self._session.language)
+            audio = reply_templates.memory_audio_for_text(response.reply, self._session.language)
             logger.info(
                 "voice turn status=%s tool=%s turn_ms=%s text=%r",
                 response.status,
@@ -179,8 +211,10 @@ class MeghnaProcessor(FrameProcessor):
                 text,
             )
             return response.reply, audio, dict(response.trace or {}), response.camera
-        finally:
+        except BaseException:
             db.close()
+            self._turn_db = None
+            raise
 
 
 class LatencyTap(FrameProcessor):
