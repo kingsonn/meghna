@@ -865,8 +865,7 @@ class Orchestrator:
             return
         provider = self.reasoning.name
         model = {
-            "gemini": self.settings.gemini_text_model,
-            "groq": self.settings.groq_text_model,
+            "azure": self.settings.azure_text_deployment,
             "cerebras": self.settings.cerebras_text_model,
         }.get(provider, "local")
         tokens_in = max(24, (len(transcript) + 600) // 4)
@@ -948,7 +947,7 @@ class Orchestrator:
     def _speech_name(self) -> str:
         choice = self.settings.speech_provider
         if choice == "auto":
-            return "sarvam" if self.settings.sarvam_api_key else "groq_whisper" if self.settings.groq_api_key else "mock"
+            return "sarvam" if self.settings.sarvam_api_key else "mock"
         return choice
 
 

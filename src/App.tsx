@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchMeta, resumeSession, sendCameraFrame, sendTurn, startSession, type Turn } from './api';
-import { copy as COPY, htmlLang, type Language, type TurnStatus } from './i18n';
+import {
+  fetchAuthStatus,
+  fetchMeta,
+  resumeSession,
+  sendCameraFrame,
+  sendTurn,
+  startSession,
+  type AuthStatus,
+  type Turn,
+} from './api';
+import SignIn from './components/SignIn';
+import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera } from './lib/camera';
 import { LiveVoice } from './lib/live';
 import { Microphone } from './lib/capture';
@@ -22,7 +32,7 @@ const FOLLOWUP_WINDOW_MS = 9000;
 
 type Phase = 'sleeping' | 'listening' | 'thinking' | 'speaking' | 'followup';
 
-const SPEECH_LANG = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' } as const;
+const SPEECH_LANG = speechLang;
 
 function readLanguage(): Language {
   // The owner of a kirana shop starts in Hindi; the shop's own preferred_language (from /api/meta)
@@ -61,7 +71,7 @@ function paint(canvas: HTMLCanvasElement, video: HTMLVideoElement, scene: Scene)
   }
 }
 
-export default function App() {
+function Counter() {
   const [language, setLanguage] = useState<Language>(readLanguage);
   const [phase, setPhase] = useState<Phase>('sleeping');
   const [lastStatus, setLastStatus] = useState<TurnStatus>('idle');
@@ -534,4 +544,56 @@ export default function App() {
       </button>
     </main>
   );
+}
+
+/**
+ * The gate. A phone with a live session goes straight to the counter. Otherwise one full-page
+ * button opens the door: a phone this shop already signed in asks only for the PIN, an unknown
+ * phone asks for the number, and only a number with no owner goes on to language, name and a new
+ * PIN. Nothing below this line runs — no session, no socket, no camera — until the API says who
+ * is holding the phone.
+ */
+export default function App() {
+  const [status, setStatus] = useState<AuthStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const load = useCallback(() => {
+    setFailed(false);
+    setStatus(null);
+    fetchAuthStatus()
+      .then(setStatus)
+      .catch(() => setFailed(true));
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  if (failed) {
+    return (
+      <main className="gate">
+        <p className="gate-mark">मेघना</p>
+        <p className="gate-prompt" role="alert">
+          सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।
+        </p>
+        <button type="button" className="gate-choice" onClick={load}>
+          फिर कोशिश करें
+        </button>
+      </main>
+    );
+  }
+
+  if (!status) {
+    return (
+      <main className="gate" aria-busy="true">
+        <p className="gate-mark">मेघना</p>
+        <p className="gate-prompt" aria-live="polite">
+          …
+        </p>
+      </main>
+    );
+  }
+
+  if (!status.signed_in) return <SignIn status={status} onSignedIn={setStatus} />;
+  return <Counter />;
 }

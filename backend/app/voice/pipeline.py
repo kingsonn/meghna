@@ -38,7 +38,7 @@ from app.db import SessionLocal, turn_scope
 from app.models import Shop
 from app.services import reply_templates
 from app.services.reply_templates import LANGUAGE_CODES
-from app.voice.serializer import SAMPLE_RATE, ControlChannel, RawPcmSerializer
+from app.voice.serializer import SAMPLE_RATE, ControlChannel, RawPcmSerializer, keep_alive
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +104,9 @@ class MeghnaProcessor(FrameProcessor):
         self._session.hear(text)
         language = self._session.language
         self._clock.start()
+        # Claim the wire before any sound: the browser flushes the previous answer's audio and
+        # knows which turn every following frame belongs to.
+        await self._control.start_turn()
         trace: dict = {}
         # The model needs the better part of a second. Its task starts now, and if it is still
         # thinking after the ack delay, the owner hears one warm word from memory instead of silence.
@@ -245,11 +248,12 @@ def build_pipeline(
     shop_id: int,
     store,
     orchestrator_factory,
-) -> PipelineTask:
+) -> tuple[PipelineTask, ControlChannel]:
     if not settings.sarvam_api_key:
         raise RuntimeError("SARVAM_API_KEY is required for the realtime voice pipeline")
 
-    serializer = RawPcmSerializer()
+    control = ControlChannel(websocket)
+    serializer = RawPcmSerializer(on_frame=control.heard)
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
         params=FastAPIWebsocketParams(
@@ -272,13 +276,12 @@ def build_pipeline(
         api_key=settings.sarvam_api_key,
         settings=SarvamTTSService.Settings(
             model=settings.sarvam_tts_model,
-            voice=settings.sarvam_tts_speaker,
+            voice=settings.tts_speaker(session.language),
             language=LANGUAGE_CODES.get(session.language, "hi-IN"),
         ),
         sample_rate=SAMPLE_RATE,
     )
     clock = TurnClock()
-    control = ControlChannel(websocket)
     meghna = MeghnaProcessor(
         settings=settings,
         session=session,
@@ -299,13 +302,14 @@ def build_pipeline(
             transport.output(),
         ]
     )
-    return PipelineTask(
+    task = PipelineTask(
         pipeline,
         params=PipelineParams(
             audio_in_sample_rate=SAMPLE_RATE,
             audio_out_sample_rate=SAMPLE_RATE,
         ),
     )
+    return task, control
 
 
 async def run_voice_session(
@@ -317,7 +321,7 @@ async def run_voice_session(
     store,
     orchestrator_factory,
 ) -> None:
-    task = build_pipeline(
+    task, control = build_pipeline(
         websocket,
         settings=settings,
         session=session,
@@ -327,14 +331,16 @@ async def run_voice_session(
     )
     runner = PipelineRunner(handle_sigint=False)
     run = asyncio.create_task(runner.run(task))
+    pinger = asyncio.create_task(keep_alive(control, websocket))
     try:
-        while not run.done():
+        while not run.done() and not control.closed:
             await asyncio.sleep(0.5)
             # A closed tab leaves no frames behind; without this the pipeline outlives the socket
             # and blocks the server's shutdown.
             if websocket.client_state.name != "CONNECTED":
                 break
     finally:
+        pinger.cancel()
         if not run.done():
             await task.cancel()
             run.cancel()

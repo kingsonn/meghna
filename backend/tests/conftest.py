@@ -7,8 +7,8 @@ os.environ.setdefault("DATABASE_URL", "postgresql+psycopg2://postgres:postgres@l
 os.environ.setdefault("DEMO_SHOP_SLUG", "meghna-kirana")
 os.environ.setdefault("REASONING_PROVIDER", "mock")
 os.environ.setdefault("SPEECH_PROVIDER", "mock")
-# Pin vision to mock: with a GEMINI_API_KEY exported, inference would otherwise auto-select
-# gemini_vision and the suite would call the network for every invoice test.
+# Pin vision to mock: with an Azure or Cerebras key exported, inference would otherwise auto-select
+# that provider and the suite would call the network for every invoice test.
 os.environ.setdefault("INFERENCE_PROVIDER", "mock")
 # The API starts the Layer 3 worker thread; tests drive worker.tick themselves.
 os.environ.setdefault("BACKOFFICE_WORKER", "false")

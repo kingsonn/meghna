@@ -524,7 +524,7 @@ class MockInferenceProvider(InferenceProvider):
         """
         if not hints:
             raise ProviderError(
-                "Mock mode cannot see the camera. Set INFERENCE_PROVIDER=gemini_vision to read photos."
+                "Mock mode cannot see the camera. Set INFERENCE_PROVIDER=azure (or cerebras) to read photos."
             )
         return SceneRead(
             kind="other",

@@ -24,31 +24,39 @@ class Settings(BaseSettings):
     # How long a read-mostly answer (today's totals, setup state, hot audio) is reused in process.
     turn_cache_seconds: int = 60
 
-    # Provider selection. "auto" is the shipped default: the router picks a real free-tier model for
-    # each task, and only falls back to the deterministic mock when no key is present at all.
+    # Provider selection. "auto" is the shipped default: the router picks a real model for each task,
+    # and only falls back to the deterministic mock when no key is present at all.
     reasoning_provider: str = "auto"
     speech_provider: str = "auto"
-    # "" (auto) uses gemini_vision when a Gemini key is set, otherwise the offline mock reader.
+    # "" (auto) uses the Azure/cerebras vision model when its key is set, otherwise the mock reader.
     inference_provider: str = ""
 
-    gemini_api_key: str = ""
-    gemini_text_model: str = "gemini-3.5-flash-lite"
-    gemini_vision_model: str = "gemini-3.5-flash-lite"
+    # Which chat provider answers first. Both serve gpt-oss-120b for planning, so the two are swapped
+    # by editing this one value: "azure,cerebras" or "cerebras,azure". Measured on a real shop turn,
+    # Azure answers in ~2.2 s and Cerebras in ~0.4 s, so Cerebras first is the lower-latency choice.
+    llm_priority: str = "azure,cerebras"
 
-    groq_api_key: str = ""
-    groq_text_model: str = "openai/gpt-oss-120b"
-    groq_speech_model: str = "whisper-large-v3-turbo"
+    # Azure OpenAI / Foundry over its OpenAI-compatible v1 surface: {endpoint}/openai/v1/chat/completions.
+    azure_api_key: str = ""
+    azure_text_endpoint: str = ""
+    azure_text_deployment: str = "gpt-oss-120b"
+    # The camera model, addressed by deployment name. Leave the endpoint empty to reuse the text one.
+    azure_vision_endpoint: str = ""
+    azure_vision_deployment: str = "vision"
 
     cerebras_api_key: str = ""
-    cerebras_text_model: str = "llama-3.3-70b"
+    cerebras_text_model: str = "gpt-oss-120b"
+    cerebras_vision_model: str = "qwen-3.8-27b"
 
     # Sarvam Saarika reads Hinglish and Marathi as spoken; preferred over Whisper when the key is set.
     sarvam_api_key: str = ""
     sarvam_speech_model: str = "saaras:v4"
     # The reply voice, and whether the browser uses the Pipecat pipeline ("pipecat") or the old
     # in-browser Web Speech loop ("browser"). Pipecat is primary; the browser path is the fallback.
-    sarvam_tts_model: str = "bulbul:v3"
-    sarvam_tts_speaker: str = "priya"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    # bulbul v4 names its voices per language, so each language speaks in its own voice.
+    sarvam_tts_speaker: str = "kavya_hi_conversational"
+    sarvam_tts_speakers: str = "hi=kavya_hi_conversational,mr=ishita_mr_conversational,en=simran_enhi_customer"
     voice_pipeline: str = "pipecat"
     # Silero's stop window: how much silence ends a turn. Lower is snappier and cuts a slow talker.
     voice_stop_secs: float = 0.4
@@ -60,6 +68,11 @@ class Settings(BaseSettings):
     # One try per model, then the next model at once. A retry on the same model spends the owner's
     # patience on a provider that has already answered slowly once; the fallback is usually faster.
     provider_max_attempts: int = 1
+    # gpt-oss reasons before it answers, so a plan's cap covers reasoning tokens plus the JSON.
+    plan_max_tokens: int = 700
+    # A camera read is one image and one object; a shelf photo can be a longer list than a plan.
+    vision_max_tokens: int = 900
+    vision_timeout_seconds: float = 15.0
     provider_retry_backoff_seconds: float = 0.5
     # Wall clock for the whole plan stage (all models together). Past this the turn answers with an
     # apology instead of stalling the voice.
@@ -84,6 +97,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    def tts_speaker(self, language: str | None) -> str:
+        """The bulbul voice for a language, falling back to the single configured speaker."""
+        for pair in self.sarvam_tts_speakers.split(","):
+            code, _, speaker = pair.partition("=")
+            if speaker.strip() and code.strip() == (language or "").strip():
+                return speaker.strip()
+        return self.sarvam_tts_speaker
 
 
 @lru_cache

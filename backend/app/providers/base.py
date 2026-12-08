@@ -1,14 +1,18 @@
 """Provider abstractions. Everything the app calls a model goes through these two protocols.
 
-Swapping Gemini for Groq, Cerebras, or a Sarvam/Bhashini adapter later means adding one class and
+Swapping Azure for Cerebras, or a Sarvam/Bhashini adapter later, means adding one class and
 registering it — no orchestration or service code changes.
 """
 
+import json
+import logging
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas import Language
+
+logger = logging.getLogger(__name__)
 
 
 class ToolDoc(BaseModel):
@@ -91,7 +95,12 @@ class InferenceProvider(Protocol):
 
 
 def parse_plan_json(raw: str) -> Plan:
-    """Tolerate fenced or chatty JSON from a model, then validate strictly."""
+    """Tolerate fenced or chatty JSON from a model, then validate strictly.
+
+    Extra top-level keys are dropped rather than rejected: open models add a field of their own now
+    and then (`final`, `confidence`), and losing a whole turn — plus the fallback's time — over one
+    unknown key is not worth it. The three fields the contract names are still validated strictly.
+    """
     text = raw.strip()
     if text.startswith("```"):
         text = text.split("```")[1] if "```" in text[3:] else text.strip("`")
@@ -99,4 +108,20 @@ def parse_plan_json(raw: str) -> Plan:
     start, end = text.find("{"), text.rfind("}")
     if start >= 0 and end > start:
         text = text[start : end + 1]
-    return Plan.model_validate_json(text)
+    try:
+        payload = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"plan was not JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("plan was not a JSON object")
+    # gpt-oss on Azure wraps the whole plan as {"final": {...}}; any single wrapper object that holds
+    # the contract's fields is unwrapped rather than throwing the turn away.
+    if not set(payload) & set(Plan.model_fields):
+        wrapped = [value for value in payload.values() if isinstance(value, dict) and set(value) & set(Plan.model_fields)]
+        if len(wrapped) == 1:
+            logger.info("plan arrived wrapped in %r; unwrapped", next(iter(payload)))
+            payload = wrapped[0]
+    unexpected = sorted(set(payload) - set(Plan.model_fields))
+    if unexpected:
+        logger.info("plan had unexpected keys, dropped: %s", ", ".join(unexpected))
+    return Plan.model_validate({key: payload[key] for key in payload if key in Plan.model_fields})

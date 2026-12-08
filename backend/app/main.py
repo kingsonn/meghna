@@ -8,7 +8,8 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import routes
+from app import dbcheck
+from app.api import auth, routes
 from app.backoffice import worker as backoffice
 from app.config import get_settings
 from app.db import apply_schema
@@ -53,9 +54,19 @@ async def lifespan(app: FastAPI):
     routes.sessions = SessionStore(ttl_minutes=settings.session_ttl_minutes, max_history=settings.max_turn_history)
     routes.orchestrator = Orchestrator(reasoning=routes.providers.reasoning, settings=settings)
     try:
+        dbcheck.wait()
         apply_schema()
-    except Exception:
-        logger.exception("could not apply schema; run `python -m app.seed` once PostgreSQL is reachable")
+    except dbcheck.DatabaseUnavailable as exc:
+        logger.error("%s", exc)
+        raise
+    except Exception as exc:  # noqa: BLE001 - a schema that cannot apply is never a working API
+        logger.error(
+            "could not apply the schema at %s: %s\n  fix: %s",
+            dbcheck.target(settings.database_url),
+            dbcheck.first_line(exc),
+            dbcheck.hint(exc),
+        )
+        raise
     threading.Thread(target=_warm_hot_lines, args=(settings,), name="voice-templates", daemon=True).start()
     stop_backoffice = threading.Event()
     backoffice_thread = None
@@ -86,17 +97,24 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(routes.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")
 
 
 @app.middleware("http")
-async def bind_device(request: Request, call_next):
-    """One browser, one shop: hand the request's device id to current_shop and clear it after."""
+async def bind_identity(request: Request, call_next):
+    """Hand the request's device id and session cookie to current_shop, then clear them.
+
+    Neither is trusted here: `current_shop` checks the cookie against `auth_sessions` and the
+    device against the row a login wrote.
+    """
     device_id = request.headers.get("X-Device-Id") or None
-    token = routes.DEVICE_ID.set(device_id)
+    device_token = routes.DEVICE_ID.set(device_id)
+    session_token = routes.SESSION_TOKEN.set(request.cookies.get(auth.COOKIE_NAME))
     try:
         return await call_next(request)
     finally:
-        routes.DEVICE_ID.reset(token)
+        routes.DEVICE_ID.reset(device_token)
+        routes.SESSION_TOKEN.reset(session_token)
 
 
 @app.exception_handler(MeghnaError)

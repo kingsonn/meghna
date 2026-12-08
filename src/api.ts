@@ -1,5 +1,6 @@
 import type { Language, TurnStatus } from './i18n';
 import { deviceId } from './lib/device';
+import { localeFor as localeForLanguage } from './lib/languages';
 
 /** Every request carries this browser's id: the backend keeps one shop per device, no login. */
 function apiFetch(input: string, init?: RequestInit): Promise<Response> {
@@ -314,10 +315,8 @@ export async function sendTurn(input: {
   );
 }
 
-const LOCALES: Record<Language, string> = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' };
-
 export function localeFor(language: Language): string {
-  return LOCALES[language];
+  return localeForLanguage(language);
 }
 
 export function formatPaise(paise: number, language: Language = 'en'): string {
@@ -354,4 +353,153 @@ export function formatTime(iso: string, language: Language): string {
   if (sameDay) return time;
   const day = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' }).format(date);
   return `${day} · ${time}`;
+}
+
+/* ---------------------------------------------------------------------------------------------
+   Login. One phone, one owner, one long session.
+   ------------------------------------------------------------------------------------------- */
+
+export type AuthDevice = {
+  device_id: string;
+  label: string;
+  platform: string;
+  created_at: string;
+  last_seen_at: string;
+  revoked_at: string | null;
+};
+
+/** What the server says about this phone before the app draws the counter. */
+export type DeviceStatus = {
+  known: boolean;
+  revoked: boolean;
+  has_owner: boolean;
+  needs_choice: boolean;
+  needs_registration: boolean;
+  needs_login: boolean;
+  shop_name?: string;
+  owner_name?: string;
+  language?: Language;
+  secondary_language?: Language | null;
+};
+
+export type AuthStatus = {
+  ok: boolean;
+  device: DeviceStatus;
+  signed_in: boolean;
+  owner: { id: number; name: string; phone: string; role: string } | null;
+  shop: { id: number; slug: string; name: string; owner_name: string; language: Language } | null;
+  language: Language | null;
+  secondary_language: Language | null;
+  expires_at: string | null;
+  devices: AuthDevice[];
+};
+
+/** A refusal with a code the screen can act on (`weak_pin`, `invalid_credentials`, `locked`…). */
+export class AuthError extends Error {
+  code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+async function authJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  const error = response.ok ? null : body?.error ?? body?.detail?.error ?? null;
+  if (error || !response.ok) {
+    throw new AuthError(error?.code ?? 'error', error?.message ?? 'Something went wrong.');
+  }
+  if (body?.ok === false) {
+    throw new AuthError(body?.error?.code ?? 'error', body?.error?.message ?? 'Something went wrong.');
+  }
+  return body as T;
+}
+
+function postAuth(path: string, body: unknown = {}): Promise<Response> {
+  return apiFetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function fetchAuthStatus(): Promise<AuthStatus> {
+  return authJson<AuthStatus>(await apiFetch('/api/auth/status'));
+}
+
+export async function startSignUp(): Promise<{ token: string; step: string }> {
+  return authJson<{ token: string; step: string }>(await postAuth('/api/auth/register/start'));
+}
+
+export async function saveSignUpDetails(input: {
+  token: string;
+  name?: string;
+  phone?: string;
+  language?: Language;
+  secondary_language?: Language | null;
+}): Promise<{ step: string; phone_digits: string[] | null }> {
+  return authJson<{ step: string; phone_digits: string[] | null }>(
+    await postAuth('/api/auth/register/details', input),
+  );
+}
+
+export async function finishSignUp(input: {
+  token: string;
+  pin: string;
+  shop_name?: string;
+}): Promise<AuthStatus> {
+  await authJson<unknown>(await postAuth('/api/auth/register/finish', input));
+  return fetchAuthStatus();
+}
+
+export async function signIn(phone: string, pin: string): Promise<AuthStatus> {
+  await authJson<unknown>(await postAuth('/api/auth/login', { phone, pin }));
+  return fetchAuthStatus();
+}
+
+/** "Is this number already a shop?" — the door shows the PIN pad only when it is. */
+export type PhoneStatus = {
+  exists: boolean;
+  owner_name?: string | null;
+  shop_name?: string | null;
+  language?: Language | null;
+};
+
+export async function lookupPhone(phone: string): Promise<PhoneStatus> {
+  return authJson<PhoneStatus>(await postAuth('/api/auth/phone', { phone }));
+}
+
+/** The same question asked by ear: one recording in, the digits the owner said back. */
+export async function readPhoneByVoice(
+  audio: Blob,
+  language: Language,
+): Promise<{ digits: string; heard: string }> {
+  const form = new FormData();
+  form.set('language', language);
+  form.set('audio', audio, audio.type.includes('wav') ? 'number.wav' : 'number.webm');
+  const response = await apiFetch('/api/auth/phone/voice', { method: 'POST', body: form });
+  const body = await authJson<{ digits?: string; heard?: string }>(response);
+  return { digits: body.digits ?? '', heard: body.heard ?? '' };
+}
+
+export async function signOut(): Promise<void> {
+  await postAuth('/api/auth/logout').catch(() => undefined);
+}
+
+export async function changePin(currentPin: string, newPin: string): Promise<void> {
+  await authJson<unknown>(await postAuth('/api/auth/pin', { current_pin: currentPin, new_pin: newPin }));
+}
+
+export async function saveLanguage(
+  language: Language,
+  secondary: Language | null,
+): Promise<void> {
+  await authJson<unknown>(
+    await postAuth('/api/auth/language', { language, secondary_language: secondary }),
+  );
+}
+
+export async function revokeDevice(deviceIdToRevoke: string): Promise<void> {
+  await authJson<unknown>(await postAuth(`/api/auth/devices/${encodeURIComponent(deviceIdToRevoke)}/revoke`));
 }

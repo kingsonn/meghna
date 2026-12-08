@@ -1,4 +1,9 @@
-export type Language = 'hi' | 'mr' | 'en';
+import { LANGUAGES, htmlLangFor, localeFor } from './lib/languages';
+
+export type { Language } from './lib/languages';
+export type { Language as SpeechCode } from './lib/languages';
+
+import type { Language } from './lib/languages';
 
 export type TurnStatus =
   | 'idle'
@@ -472,5 +477,9 @@ export const copy: Record<Language, Copy> = {
   },
 };
 
-export const speechLang: Record<Language, string> = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' };
-export const htmlLang: Record<Language, string> = { hi: 'hi', mr: 'mr', en: 'en' };
+export const speechLang = Object.fromEntries(
+  LANGUAGES.map((entry) => [entry.code, localeFor(entry.code)]),
+) as Record<Language, string>;
+export const htmlLang = Object.fromEntries(
+  LANGUAGES.map((entry) => [entry.code, htmlLangFor(entry.code)]),
+) as Record<Language, string>;

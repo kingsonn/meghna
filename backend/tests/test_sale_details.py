@@ -33,15 +33,16 @@ def _session(client):
         return session, shop.id
 
 
-def test_device_gets_its_own_empty_shop(client):
-    """A new browser is a new shop: nothing is shared, and it walks the first-run setup."""
-    first = client.get("/api/meta", headers={"X-Device-Id": "test-device-alpha"}).json()["shop"]
-    second = client.get("/api/meta", headers={"X-Device-Id": "test-device-beta"}).json()["shop"]
+def test_an_unregistered_phone_gets_no_shop(client):
+    """Login replaced device provisioning: a phone nobody signed up on is refused, not given a shop.
 
-    assert first["id"] != second["id"]
-    assert first["slug"] != second["slug"]
-    again = client.get("/api/meta", headers={"X-Device-Id": "test-device-alpha"}).json()["shop"]
-    assert again["id"] == first["id"]
+    The registered case (two owners, two shops) lives in `test_auth_onboarding.py`, where the API
+    creates the shop through a real sign-up.
+    """
+    for device in ("test-device-alpha", "test-device-beta"):
+        response = client.get("/api/meta", headers={"X-Device-Id": device})
+        assert response.status_code == 401, response.text
+        assert response.json()["detail"]["error"]["code"] == "auth_required"
 
 
 def test_payment_mode_must_be_heard_before_a_bill_is_saved(client):

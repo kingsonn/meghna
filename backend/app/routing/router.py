@@ -13,15 +13,13 @@ from sqlalchemy.orm import Session
 from app import cache
 from app.config import Settings, get_settings
 from app.db import SessionLocal, current_session, session_scope
+from app.providers import azure
 from app.providers.base import HistoryTurn, Plan, ToolDoc
-from app.providers.gemini import GeminiReasoningProvider
-from app.providers.openai_compat import OpenAICompatibleReasoningProvider
 from app.providers.prompt import build_system_prompt
+from app.providers.registry import cerebras_reasoning
 from app.routing.catalog import (
     MODELS,
-    MODELS_BY_KEY,
     TASK_LABELS,
-    TASK_ORDER,
     TASK_RULES,
     ModelSpec,
     candidates,
@@ -46,31 +44,10 @@ def _provider_for(spec: ModelSpec, settings: Settings):
     if spec.key in _provider_cache:
         return _provider_cache[spec.key]
     provider: object
-    if spec.provider == "gemini":
-        provider = GeminiReasoningProvider(
-            api_key=settings.gemini_api_key,
-            model=settings.gemini_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
-    elif spec.provider == "groq":
-        provider = OpenAICompatibleReasoningProvider(
-            provider_name="groq",
-            base_url="https://api.groq.com/openai/v1",
-            api_key=settings.groq_api_key,
-            model=settings.groq_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
+    if spec.provider == "azure":
+        provider = azure.reasoning(settings)
     elif spec.provider == "cerebras":
-        provider = OpenAICompatibleReasoningProvider(
-            provider_name="cerebras",
-            base_url="https://api.cerebras.ai/v1",
-            api_key=settings.cerebras_api_key,
-            model=settings.cerebras_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
+        provider = cerebras_reasoning(settings)
     else:  # pragma: no cover - catalogue is closed
         raise ValueError(spec.provider)
     _provider_cache[spec.key] = provider
@@ -95,7 +72,7 @@ def available(db: Session, task: str, settings: Settings | None = None) -> list[
     totals = _today_totals(db)
     now = datetime.now(timezone.utc)
     picked = []
-    for spec in candidates(task):
+    for spec in candidates(task, settings):
         if not provider_key_configured(settings, spec.provider):
             continue
         if _cooldown.get(spec.key, now - timedelta(seconds=1)) > now:
@@ -250,6 +227,13 @@ def record_local_call(db: Session, *, provider: str, model: str, task: str, toke
     )
 
 
+def _mode(settings: Settings) -> str:
+    """`mock` when the shop is genuinely offline, `live` when a real provider will answer."""
+    if settings.reasoning_provider.lower() == "mock":
+        return "mock"
+    return "live" if any(provider_key_configured(settings, name) for name in ("azure", "cerebras")) else "mock"
+
+
 def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
     settings = settings or get_settings()
     totals = _today_totals(db)
@@ -313,7 +297,7 @@ def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
         ),
     )
     rules = [
-        RoutingRuleOut(task=TASK_LABELS[task], label=label, order=[MODELS_BY_KEY[key].label for key in TASK_ORDER[task]])
+        RoutingRuleOut(task=TASK_LABELS[task], label=label, order=[spec.label for spec in candidates(task, settings)])
         for task, label, _ in TASK_RULES
     ]
     recent = [
@@ -339,7 +323,7 @@ def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
     actual = sum(row.get("avg_latency_ms", 0) * row.get("calls", 0) for row in totals.values())
     resets = datetime.combine((now + timedelta(days=1)).date(), clock.min, tzinfo=timezone.utc)
     return RoutingResponse(
-        mode="live" if settings.reasoning_provider.lower() in ("auto", "routed") else "mock",
+        mode=_mode(settings),
         strategy="Task-aware free-tier routing: quality for plans, latency for confirmations, Gemini for photos, with automatic failover and per-model daily caps.",
         resets_at=resets,
         models=models,

@@ -29,11 +29,22 @@ param apiImage string
 @secure()
 param databaseUrl string
 
-@secure()
-param geminiApiKey string = ''
+param azureApiKey string = ''
 
-@secure()
-param groqApiKey string = ''
+@description('Azure AI Foundry endpoint, e.g. https://meghna-ai-in.services.ai.azure.com')
+param azureTextEndpoint string = ''
+
+@description('Deployment name on that endpoint, not the model family: gpt-oss-120b.')
+param azureTextDeployment string = 'gpt-oss-120b'
+
+@description('Leave empty to reuse the text endpoint.')
+param azureVisionEndpoint string = ''
+
+@description('The camera deployment (gpt-4.1-mini, deployed as "vision").')
+param azureVisionDeployment string = 'vision'
+
+@description('azure,cerebras makes Azure primary; cerebras,azure swaps them.')
+param llmPriority string = 'azure,cerebras'
 
 @secure()
 param cerebrasApiKey string = ''
@@ -90,12 +101,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           value: databaseUrl
         }
         {
-          name: 'gemini-api-key'
-          value: geminiApiKey
-        }
-        {
-          name: 'groq-api-key'
-          value: groqApiKey
+          name: 'azure-api-key'
+          value: azureApiKey
         }
         {
           name: 'cerebras-api-key'
@@ -126,8 +133,12 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'PORT', value: '8000' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
-            { name: 'GEMINI_API_KEY', secretRef: 'gemini-api-key' }
-            { name: 'GROQ_API_KEY', secretRef: 'groq-api-key' }
+            { name: 'AZURE_API_KEY', secretRef: 'azure-api-key' }
+            { name: 'AZURE_TEXT_ENDPOINT', value: azureTextEndpoint }
+            { name: 'AZURE_TEXT_DEPLOYMENT', value: azureTextDeployment }
+            { name: 'AZURE_VISION_ENDPOINT', value: empty(azureVisionEndpoint) ? azureTextEndpoint : azureVisionEndpoint }
+            { name: 'AZURE_VISION_DEPLOYMENT', value: azureVisionDeployment }
+            { name: 'LLM_PRIORITY', value: llmPriority }
             { name: 'CEREBRAS_API_KEY', secretRef: 'cerebras-api-key' }
             { name: 'SARVAM_API_KEY', secretRef: 'sarvam-api-key' }
             { name: 'BACKOFFICE_WORKER', value: 'true' }

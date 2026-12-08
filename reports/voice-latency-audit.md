@@ -111,6 +111,11 @@ unless `session.pending` is set.
 one attempt per provider, next model immediately, and only retry the chosen model afterwards.
 
 **F7 — Geography.** The app runs in Azure `centralindia`, Supabase is `aws-1-ap-northeast-1`
+
+**Update (2026-12-08):** the database has since moved to a Supabase project in `ap-south-1`
+(Mumbai), reached through `aws-0-ap-south-1.pooler.supabase.com:6543`. The numbers above were
+measured against Tokyo and are kept as the baseline; the statement round trip is expected to drop
+to roughly a fifth of what is recorded here.
 (Tokyo, per `.mlai/DEPLOY.md`), Sarvam is in India. Every statement is a cross-region hop through
 the Supabase pooler. Moving the database to `ap-south-1` (Mumbai) — or the app to Tokyo — cuts
 the per-statement cost roughly in half and is the single largest constant-factor win available.

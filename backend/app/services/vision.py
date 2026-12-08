@@ -105,19 +105,27 @@ PURPOSES = {
 }
 
 
-def _gemini(settings, spec):
-    from app.providers.gemini import GeminiVisionProvider
+def _azure(settings, spec):
+    from app.providers.azure import vision
 
-    return GeminiVisionProvider(api_key=settings.gemini_api_key or "", model=spec.model)
-
-
-def _groq(settings, spec):
-    from app.providers.groq_vision import GroqVisionProvider
-
-    return GroqVisionProvider(api_key=settings.groq_api_key or "", model=spec.model)
+    return vision(settings)
 
 
-_CLIENTS = {"gemini": _gemini, "groq": _groq}
+def _cerebras(settings, spec):
+    from app.providers.openai_compat import OpenAICompatibleVisionProvider
+
+    return OpenAICompatibleVisionProvider(
+        provider_name="cerebras",
+        base_url="https://api.cerebras.ai/v1",
+        api_key=settings.cerebras_api_key or "",
+        model=settings.cerebras_vision_model,
+        timeout=settings.vision_timeout_seconds,
+        attempts=settings.provider_max_attempts,
+        max_tokens=settings.vision_max_tokens,
+    )
+
+
+_CLIENTS = {"azure": _azure, "cerebras": _cerebras}
 
 
 def scan(

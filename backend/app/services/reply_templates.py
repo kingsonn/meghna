@@ -188,7 +188,7 @@ def synthesize(text: str, language: str, settings: Settings) -> tuple[bytes, int
         json={
             "text": text,
             "target_language_code": LANGUAGE_CODES.get(language, "hi-IN"),
-            "speaker": settings.sarvam_tts_speaker,
+            "speaker": settings.tts_speaker(language),
             "model": settings.sarvam_tts_model,
             "speech_sample_rate": TEMPLATE_SAMPLE_RATE,
         },
@@ -233,7 +233,7 @@ def warm(db: Session, settings: Settings, keys: list[str] | None = None, *, paus
             continue
         row.audio = audio
         row.sample_rate = rate
-        row.voice = f"{settings.sarvam_tts_model}:{settings.sarvam_tts_speaker}"
+        row.voice = f"{settings.sarvam_tts_model}:{settings.tts_speaker(row.language)}"
         from datetime import datetime, timezone
 
         row.synthesized_at = datetime.now(timezone.utc)

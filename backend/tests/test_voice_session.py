@@ -185,7 +185,7 @@ def test_every_turn_reports_what_the_agent_did_for_the_thinking_panel(client, se
     trace = body["trace"]
     assert trace["tool"] == "start_sale"
     assert trace["status"] == "answer"
-    assert trace["speech"] in ("sarvam", "groq_whisper", "mock")
+    assert trace["speech"] in ("sarvam", "mock")
     assert trace["memory"] in ("supabase", "redis", "process")
     assert isinstance(trace["history"], int)
     assert trace["model"]
@@ -260,6 +260,13 @@ def test_live_reply_frame_carries_the_language_and_the_camera_request(monkeypatc
     pushed: list = []
 
     class Control:
+        def __init__(self):
+            self.turn = 0
+
+        async def start_turn(self):
+            self.turn += 1
+            return self.turn
+
         async def send(self, payload):
             sent.append(payload)
 
