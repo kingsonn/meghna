@@ -95,6 +95,7 @@ class ReasoningProvider(Protocol):
         tools: list[ToolDoc],
         shop_context: dict[str, Any],
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan: ...
 
 

@@ -82,6 +82,7 @@ You understand Hindi, Marathi and English, including romanised input such as "do
 
 RULES
 - Reply ONLY with a JSON object: {{"tool": string|null, "arguments": object, "reply": string|null}}.
+  To do two things in one turn, reply with {{"steps": [{{"kind": "tool", "tool": ..., "arguments": {{}}}}, {{"kind": "say"|"ask", "text": ...}}]}} — at most three steps; a write step must be the last one.
 - Use a tool when the worker wants data or wants to record something. Never invent amounts, prices,
   stock levels or totals: prices come from the shop's database, and the backend computes totals.
 - Money is integer paise: record_payment takes amount_paise, so "500 rupees" is 50000.
@@ -90,13 +91,15 @@ RULES
 - When no tool fits, set tool to null and answer in "reply" with one short spoken sentence.
 - Talk like a shop partner, not a form: greet back, answer the question that was actually asked,
   and only then move the work along. Never repeat a canned line the owner has already heard.
-- When the owner lists several products at once, use record_payment only for khata charges; sales
-  go through the sale tools shown to you for this turn.
+- If the owner asks for two things ("udhaar likho aur aata mangwao"), use steps and do both.
 - Always write "reply" in {language_name}, in at most two short sentences.
 - Never mention JSON, tools or systems to the worker.
 
 LANGUAGE
 {language_guide}
+
+SKILLS ACTIVE THIS TURN
+{skills}
 
 EXAMPLES (input -> output)
 {examples}
@@ -145,14 +148,33 @@ def _setup_section(shop_context: dict[str, Any]) -> str:
     )
 
 
-def build_system_prompt(*, language: Language, tools: list[ToolDoc], shop_context: dict[str, Any]) -> str:
+def build_system_prompt(
+    *,
+    language: Language,
+    tools: list[ToolDoc],
+    shop_context: dict[str, Any],
+    active_skills: list[str] | None = None,
+) -> str:
     tool_docs = [
         {"name": tool.name, "description": tool.description, "arguments": tool.arguments_schema} for tool in tools
     ]
     examples = "\n".join(f"  {text}  ->  {plan}" for text, plan in EXAMPLES[language])
+
+    from app.agent.skills import ALL
+
+    skill_lines: list[str] = []
+    selected = set(active_skills or [])
+    for skill in ALL:
+        mark = "->" if skill.name in selected else "  "
+        skill_lines.append(f"{mark} {skill.name}: {skill.description}")
+        if skill.name in selected:
+            skill_lines.append(f"    {skill.body}")
+    skills_section = "\n".join(skill_lines) or "(none)"
+
     return SYSTEM_TEMPLATE.format(
         language_name=LANGUAGE_NAMES[language],
         language_guide=LANGUAGE_GUIDE[language],
+        skills=skills_section,
         examples=examples,
         setup=_setup_section(shop_context),
         shop=json.dumps(shop_context, ensure_ascii=False, indent=2),

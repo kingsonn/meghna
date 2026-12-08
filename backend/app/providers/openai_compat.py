@@ -124,9 +124,15 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
         tools: list[ToolDoc],
         shop_context: dict,
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan:
         messages = [
-            {"role": "system", "content": build_system_prompt(language=language, tools=tools, shop_context=shop_context)}
+            {
+                "role": "system",
+                "content": build_system_prompt(
+                    language=language, tools=tools, shop_context=shop_context, active_skills=active_skills
+                ),
+            }
         ]
         messages.extend({"role": turn.role, "content": turn.text} for turn in history)
         messages.append({"role": "user", "content": transcript})

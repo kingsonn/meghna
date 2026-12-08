@@ -464,6 +464,38 @@ class Orchestrator:
             opening=opening,
         )
 
+    def _docs_for_turn(
+        self,
+        *,
+        mode: "modes.Mode",
+        session: SessionState,
+        transcript: str,
+        setup_state: dict[str, Any] | None,
+    ) -> list[ToolDoc]:
+        """The tools the planner sees this turn: the selected skills' tools, not the mode mutex.
+
+        Setup keeps the mode gate (the onboarding script must not drift). Otherwise the selector
+        picks 1-3 skills from the words; the mode gate still runs at execution time as the
+        permission check, but the planner is offered the union of the selected skills' tools, so
+        "udhaar likho aur aata mangwao" reaches both tools in one breath.
+        """
+        all_docs = [ToolDoc(**doc) for doc in tools.tool_docs()]
+        if setup_state is not None:
+            offered = modes.tools_for(mode, [doc.name for doc in all_docs])
+            return [doc for doc in all_docs if doc.name in offered]
+
+        from app.agent.selector import select
+
+        selection = select(transcript, last_skills=tuple(session.last_skills or ()))
+        names = {tool for skill in selection.skills for tool in skill.tools}
+        session.last_skills = [skill.name for skill in selection.skills]
+
+        # Steer words ride along every turn: confirm/reject belong to whatever was read back last.
+        names.update({"confirm", "reject", "help", "back_to_idle"})
+        offered = modes.tools_for(mode, [doc.name for doc in all_docs])
+        docs = [doc for doc in all_docs if doc.name in names and doc.name in offered]
+        return docs or [doc for doc in all_docs if doc.name in offered]
+
     def _plan_turn(
         self,
         *,
@@ -476,8 +508,12 @@ class Orchestrator:
         opening: str | None = None,
     ) -> TurnResponse:
         mode = modes.Mode.SETUP if setup_state is not None else self.engine.mode(session)
-        offered = modes.tools_for(mode, [doc["name"] for doc in tools.tool_docs()])
-        docs = [ToolDoc(**doc) for doc in tools.tool_docs() if doc["name"] in offered]
+        docs = self._docs_for_turn(
+            mode=mode,
+            session=session,
+            transcript=transcript,
+            setup_state=setup_state,
+        )
         shop_context = shops.to_context(shop).model_dump()
         shop_context["mode"] = mode.value
         if session.cart:
@@ -495,6 +531,7 @@ class Orchestrator:
                 tools=docs,
                 shop_context=shop_context,
                 history=session.history[:-1],
+                active_skills=list(session.last_skills),
             )
         except ProviderError as exc:
             logger.warning("reasoning provider failed: %s", exc.message)

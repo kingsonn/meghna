@@ -414,6 +414,7 @@ class MockReasoningProvider:
         tools: list[ToolDoc],
         shop_context: dict,
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan:
         text = transcript.strip().lower()
         if not text:

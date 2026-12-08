@@ -48,6 +48,7 @@ class SessionState:
     cart_at: float | None = None
     language_candidate: Language | None = None
     language_streak: int = 0
+    last_skills: list[str] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
