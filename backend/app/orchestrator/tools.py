@@ -2029,7 +2029,6 @@ for _name in (
     "get_shop_info",
     "supplier_dues",
     "pay_supplier",
-    "change_price",
     "expiry_check",
     "reorder_suggest",
 ):
