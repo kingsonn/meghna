@@ -6,9 +6,9 @@ registering it — no orchestration or service code changes.
 
 import json
 import logging
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas import Language
 
@@ -23,14 +23,42 @@ class ToolDoc(BaseModel):
     arguments_schema: dict[str, Any]
 
 
+class PlanStep(BaseModel):
+    """One instruction in a multi-step plan: run a tool, speak a line, or ask a question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["tool", "say", "ask"]
+    tool: str | None = Field(default=None, description="Tool name when kind is 'tool'")
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    text: str | None = Field(default=None, description="Spoken line when kind is 'say' or 'ask'")
+
+
 class Plan(BaseModel):
-    """The only thing a reasoning model may return. Validated before any handler runs."""
+    """The only thing a reasoning model may return. Validated before any handler runs.
+
+    `steps` carries a queued turn (two tools in one breath, or a say after a tool). When it is
+    empty the turn is the single `tool`/`reply` contract every provider already speaks; the
+    executor normalises both shapes into the same step queue.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     tool: str | None = Field(default=None, description="Name of a registered tool, or null to only reply")
     arguments: dict[str, Any] = Field(default_factory=dict)
     reply: str | None = Field(default=None, description="Spoken answer when no tool is called")
+    steps: list[PlanStep] = Field(default_factory=list, description="Optional queued steps; at most three")
+
+    @model_validator(mode="after")
+    def _steps_shape(self) -> "Plan":
+        if len(self.steps) > 3:
+            raise ValueError("at most three steps per turn")
+        for i, step in enumerate(self.steps):
+            if step.kind == "tool" and not step.tool:
+                raise ValueError(f"step {i}: kind 'tool' needs a tool name")
+            if step.kind in {"say", "ask"} and not step.text:
+                raise ValueError(f"step {i}: kind '{step.kind}' needs text")
+        return self
 
 
 class HistoryTurn(BaseModel):
