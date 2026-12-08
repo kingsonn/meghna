@@ -25,7 +25,7 @@ SKILL = Skill(
             "किती उरलं",
             "एक्स्पायरी",
         ),
-        ("en"): ("delivery", "came in", "stock left", "how many", "expiry", "expired"),
+        ("en"): ("delivery", "came in", "stock", "how many", "expiry", "expired"),
     },
     body=(
         "receive_delivery adds to the shelf; adjust_stock sets a counted number (mode=set) — pick "

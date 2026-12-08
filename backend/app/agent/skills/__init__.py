@@ -47,6 +47,7 @@ ALL: tuple[Skill, ...] = (
 )
 
 BY_NAME: dict[str, Skill] = {skill.name: skill for skill in ALL}
+ALL_BY_NAME = BY_NAME  # alias used by the selector
 
 # Tools the planner must never see (invoice route internals), removed before skill coverage checks.
 HIDDEN_TOOLS: frozenset[str] = frozenset({"record_purchase", "add_catalog_batch"})
