@@ -12,3 +12,4 @@ dump.rdb
 testings/
 .mlai/browser/
 /PLAN.md
+.venv-check

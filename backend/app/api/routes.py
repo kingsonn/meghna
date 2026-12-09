@@ -44,6 +44,7 @@ from app.services import (
     audit,
     devices,
     inventory,
+    lifecycle,
     orders as order_service,
     reply_templates,
     shops,
@@ -153,7 +154,11 @@ def meta(db: Annotated[Session, Depends(get_db)]) -> MetaResponse:
         inference_provider=active.inference.name if active else "mock",
         languages=["hi", "mr", "en"],
         shop=ShopContext.model_validate(shop),
-        shop_info=shops.info(db, shop),
+        shop_info={
+            **shops.info(db, shop),
+            # The same three states the voice side reads, so the screen and the shop agree.
+            "lifecycle": lifecycle.state(db, shop).value,
+        },
         voice_pipeline=(
             "pipecat" if settings.voice_pipeline == "pipecat" and settings.sarvam_api_key else "browser"
         ),

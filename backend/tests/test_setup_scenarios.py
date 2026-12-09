@@ -227,8 +227,6 @@ def test_a_pack_word_is_asked_once_then_remembered(client, empty_shop, scratchpa
     assert "peti" in asked_pack["reply"]
 
     asked_price = _turn(client, sid, "12 bottle")
-    with SessionLocal() as db:
-        print("QUEUE", slots.load(db, _shop(db).id))
     assert "दाम" in asked_price["reply"] or "rate" in asked_price["reply"].lower()
 
     read_back = _turn(client, sid, "20")

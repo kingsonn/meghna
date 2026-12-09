@@ -48,6 +48,10 @@ class PendingClarification(BaseModel):
     field: str | None = None
     # The choices a question offered ("Sugar ya Tea Masala?"): the answer may pick one by place.
     candidates: list[str] = Field(default_factory=list)
+    # A question about the catalogue draft rather than a tool argument ("doosre item ka rate?").
+    # The draft owns the answer, so the setup turn reads it and this record never fills an argument.
+    draft_kind: str | None = None
+    item_index: int | None = None
 
 
 @dataclass

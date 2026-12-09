@@ -58,8 +58,19 @@ _UNITS: dict[str, str] = {
     "piece": "pc", "pieces": "pc", "pc": "pc", "pcs": "pc", "nag": "pc", "नग": "pc",
     "dozen": "dozen", "darjan": "dozen", "darzen": "dozen", "दर्जन": "dozen",
     "box": "box", "dabba": "box", "डिब्बा": "box", "पेटी": "box",
+    "peti": "box", "petti": "box",
     "bag": "bag", "bori": "bag", "बोरी": "bag",
+    "carton": "carton", "cartons": "carton", "crate": "crate", "crates": "crate",
+    "bottle": "bottle", "bottles": "bottle", "बोतल": "bottle", "बाटली": "bottle",
 }
+
+# "daal do", "laga do", "kar do": there the "do" is the verb's particle, not the number two.
+_PARTICLE_HEADS = {
+    "daal", "dal", "डाल", "डालो", "laga", "lagao", "लगा", "लगाओ", "kar", "karo", "कर", "करो",
+    "rakh", "rakho", "रख", "रखो", "de", "dena", "दे", "देना", "le", "lo", "ले", "लो",
+    "bata", "batao", "बता", "बताओ",
+}
+_PARTICLES = {"do", "दो"}
 
 _CURRENCY = {"rupaye", "rupee", "rupees", "rs", "rupiya", "रुपये", "रुपया", "रुपए", "₹", "inr"}
 
@@ -69,6 +80,7 @@ _FILLER = {
     "mein", "me", "में", "का", "and", "aur", "और", "ani", "आणि", "plus", "also", "bhi", "भी",
     "stock", "स्टॉक", "samaan", "saman", "सामान", "maal", "माल", "rakha", "rakhe", "रखा",
     "add", "jodo", "jod", "जोड़ो", "जोडा", "karo", "करो", "please", "daal", "dal", "डालो",
+    "laga", "lagao", "lagado", "लगाओ", "लगा",
     "of", "the", "a", "an", "per", "प्रति", "kilo", "kilos", "kg",
     "wala", "wali", "vale", "wale", "वाला", "वाली",
 }
@@ -160,6 +172,9 @@ def parse_line(segment: str) -> SpokenItem | None:
         if token in _UNITS:
             if unit is None:
                 unit = _UNITS[token]
+            index += 1
+            continue
+        if token in _PARTICLES and index > 0 and tokens[index - 1] in _PARTICLE_HEADS:
             index += 1
             continue
         number = _number_at(tokens, index)
@@ -327,3 +342,58 @@ def merge_stock(model_items: list[dict], transcript: str) -> list[dict]:
                 {"name": spoken.name, "quantity": spoken.quantity, "unit": spoken.unit, "price_paise": spoken.price_paise}
             )
     return merged
+
+
+# ---- Shared words: ordinals and pack sizes --------------------------------------------------
+# Both the parked-answer path and the setup draft resolve "doosra" here, so one sentence means the
+# same thing whichever question is open.
+
+ORDINALS: dict[str, int] = {
+    "pehla": 0, "pehle": 0, "pahla": 0, "first": 0, "पहला": 0, "पहले": 0, "पहिला": 0,
+    "doosra": 1, "doosre": 1, "dusra": 1, "dusre": 1, "doosri": 1, "second": 1,
+    "दूसरा": 1, "दूसरे": 1, "दुसरा": 1, "दुसऱ्या": 1,
+    "teesra": 2, "tisra": 2, "third": 2, "तीसरा": 2, "तिसरा": 2,
+    "chauta": 3, "fourth": 3, "चौथा": 3,
+}
+
+
+def ordinal(text: str) -> int | None:
+    """Which one the owner means, 0-based: "doosra wala" → 1. None when no place is named."""
+    lowered = (text or "").lower()
+    for word, index in ORDINALS.items():
+        if word in lowered:
+            return index
+    return None
+
+
+def spoken_pack(text: str) -> tuple[int | None, str] | None:
+    """A pack word as it was counted: "2 dozen soap" → (2, "dozen"), "dozen soap" → (None, "dozen").
+
+    The count is only read when it sits immediately before the pack word, so "soap do" (the
+    imperative "give") and a bare "dozen" stay what they are.
+    """
+    from app.services import units
+
+    tokens = re.findall(r"[a-z\u0900-\u097F]+|\d+", (text or "").lower())
+    for index, token in enumerate(tokens):
+        phrase = token
+        label = units.pack_label(phrase) or (
+            units.pack_label(" ".join(tokens[index : index + 2])) if index + 1 < len(tokens) else None
+        )
+        if label is None:
+            # A weight or volume ("do kilo") is not a pack; it converts only against a small base unit.
+            label = phrase if units.measure_factor(phrase) else None
+            if label is None and index + 1 < len(tokens):
+                longer = " ".join(tokens[index : index + 2])
+                label = longer if units.measure_factor(longer) else None
+        if label is None:
+            continue
+        count = None
+        if index > 0:
+            previous = tokens[index - 1]
+            if previous.isdigit():
+                count = int(previous)
+            elif previous in _WORDS:
+                count = _WORDS[previous]
+        return count, label
+    return None

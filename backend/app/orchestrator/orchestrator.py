@@ -49,6 +49,7 @@ from app.services.errors import (
     OrderNotFound,
     ProductNotFound,
     ProviderError,
+    ShopClosed,
     SupplierNotFound,
     SupplierOverpaid,
 )
@@ -89,10 +90,16 @@ def strip_wake_word(text: str) -> str:
     return text
 
 
+# Naming the shop turns a "band kar do" into the counter's close of day, not the assistant going quiet.
+COUNTER_WORDS = ("dukaan", "dukan", "shop", "store", "दुकान", "दुकानदार", "होलसेल")
+
+
 def detect_closing(text: str) -> bool:
     """True when a short utterance is the worker wrapping up, so the assistant should go quiet."""
     cleaned = " ".join(text.lower().split()).strip(" .!?।")
     if not cleaned:
+        return False
+    if any(word in cleaned for word in COUNTER_WORDS):
         return False
     return any(phrase in cleaned for phrase in CLOSING_PHRASES)
 
@@ -354,6 +361,25 @@ class Orchestrator:
         # rule: the owner is walked from "nothing on the shelf" to "ready", and only then does the
         # normal bookkeeping brain answer.
         if setup.needs_setup(db, shop):
+            if slots.load(db, shop.id)["items"]:
+                # An ordinal correction lands on the queue before an answer is read into the open
+                # question: "doosre item ka rate 28 karo" is an edit, not item 2's quantity.
+                parked = session.pending_clarification
+                edited = slots.edit(
+                    db,
+                    shop.id,
+                    cleaned,
+                    session.language,
+                    parked_index=(
+                        parked.item_index if parked and parked.draft_kind == slots.KIND else None
+                    ),
+                )
+                if edited:
+                    session.pending_clarification = None
+                    state = setup.context(db, shop, session.language)
+                    return self._slot_reply(
+                        db=db, shop=shop, session=session, transcript=cleaned, state=state, prefix=edited
+                    )
             return self._setup_turn(db=db, shop=shop, session=session, transcript=cleaned, scene=scene)
 
         brief = self._first_brief(db=db, shop=shop, session=session, transcript=cleaned)
@@ -362,9 +388,11 @@ class Orchestrator:
 
         verdict = detect_confirmation(cleaned)
         words = len(cleaned.split())
+        # "dukaan band kar do" names the counter: it is a command, even though it holds a yes-word.
+        names_counter = any(word in cleaned for word in COUNTER_WORDS)
         # "48 kar do" is a new command, not a yes. Only short utterances steer the conversation:
         # "no" / "band karo" puts the assistant to sleep, "haan" wakes it for the next instruction.
-        if words <= 5:
+        if words <= 5 and not names_counter:
             if detect_closing(cleaned) or verdict == "no":
                 return self._respond(session, "closed", messages.going_quiet(session.language), cleaned)
             if verdict == "yes":
@@ -618,6 +646,18 @@ class Orchestrator:
         if not slots.complete(payload):
             question = slots.ask_next(db, shop.id, session.language)
             text = " ".join(part for part in (prefix, question) if part)
+            ask = slots.load(db, shop.id)["ask"]
+            if ask:
+                # Record whose question is open, so an ordinal ("doosra") or a bare "rate 28 karo"
+                # lands on that item whether the queue or the planner answers next.
+                session.pending_clarification = PendingClarification(
+                    tool="",
+                    arguments={},
+                    question=text,
+                    field=ask["field"],
+                    draft_kind=slots.KIND,
+                    item_index=ask["item"],
+                )
             return self._respond(
                 session, "answer", text, transcript, data={"setup": state}, next_action="command"
             )
@@ -706,6 +746,23 @@ class Orchestrator:
             tool="setup_finish",
             data={"setup": setup.context(db, shop, session.language)},
         )
+
+    def _offer_open(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session: SessionState,
+        transcript: str,
+        refusal: str,
+    ) -> TurnResponse:
+        """A closed counter asks "shall I open it?" and parks that open, so "haan" is enough."""
+        spec = tools.TOOLS["open_shop"]
+        row = self.engine.begin(db, shop=shop, session=session, spec=spec, arguments={}, readback=refusal)
+        session.pending = PendingIntent(
+            tool=spec.name, arguments={}, proposal=refusal, transcript=transcript, proposal_id=row.id
+        )
+        return self._respond(session, "needs_confirmation", refusal, transcript, tool=spec.name)
 
     def _park_close(
         self,
@@ -898,6 +955,20 @@ class Orchestrator:
         except tools.SetupNeedsPrice as exc:
             # A missing price is a question, not a failure: the queue has already parked the line.
             return self._respond(session, "answer", exc.message, transcript, tool=spec.name)
+        except tools.PackSizeUnknown as exc:
+            # One question, then the answer is remembered: "2 peti" needs a count exactly once.
+            session.pending_clarification = PendingClarification(
+                tool=spec.name,
+                arguments={**arguments, "pack": exc.label},
+                question=exc.message,
+                field="pack_size",
+            )
+            return self._respond(session, "answer", exc.message, transcript, tool=spec.name)
+        except ShopClosed as exc:
+            # The refusal ends in a question, so the answer ("haan") must be enough to open the shop.
+            return self._offer_open(
+                db=db, shop=shop, session=session, transcript=transcript, refusal=exc.message
+            )
         except AmbiguousProduct as exc:
             # Two products fit: ask which one, and keep the tool ready so "doosra wala" retries it
             # instead of making the owner repeat the whole sentence.
@@ -970,6 +1041,10 @@ class Orchestrator:
         """
         pending = session.pending_clarification
         if pending is None:
+            return None
+        if pending.draft_kind == slots.KIND:
+            # The setup draft owns this answer: `_setup_turn` reads it, and clearing the record here
+            # would lose the item the question is about.
             return None
         spec = tools.resolve(pending.tool) if pending.tool else None
         if spec is None or pending.field is None:

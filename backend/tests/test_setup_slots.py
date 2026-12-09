@@ -1,0 +1,154 @@
+"""The setup queue's two entry points share one grammar: an ordinal means the same in both.
+
+The owner can correct the batch while the queue is idle ("doosre item ka rate 28 karo") or while a
+question is open ("rate 30 karo" for the item being asked), and the question says where it sits.
+"""
+
+import pytest
+from sqlalchemy import select
+
+from app.agent import slots
+from app.config import get_settings
+from app.db import SessionLocal
+from app.models import Product, Shop
+from app.seed import load_empty_shop, reset_demo_data
+
+
+@pytest.fixture()
+def empty_shop():
+    slug = get_settings().demo_shop_slug
+    with SessionLocal() as db:
+        reset_demo_data(db, slug)
+        load_empty_shop(db, slug)
+        return slug
+
+
+def _shop(db) -> Shop:
+    return db.scalars(select(Shop).where(Shop.slug == get_settings().demo_shop_slug)).one()
+
+
+def _session(client, language="hi") -> str:
+    return client.post("/api/sessions", params={"language": language}).json()["session_id"]
+
+
+def _turn(client, sid, text, language="hi"):
+    return client.post(f"/api/sessions/{sid}/turn", data={"text": text, "language": language}).json()
+
+
+class _Planner:
+    name = "fake"
+
+    def __init__(self, tool, arguments):
+        self._tool, self._arguments = tool, arguments
+
+    def plan(self, **_kwargs):
+        from app.providers.base import Plan
+
+        return Plan(tool=self._tool, arguments=self._arguments)
+
+
+def _seed_queue(lines, language="hi") -> None:
+    with SessionLocal() as db:
+        shop = _shop(db)
+        slots.merge(db, shop.id, lines, source="voice")
+        slots.ask_next(db, shop.id, language)
+        db.commit()
+
+
+def _queue() -> list[dict]:
+    with SessionLocal() as db:
+        return slots.load(db, _shop(db).id)["items"]
+
+
+def test_an_ordinal_rate_edit_lands_on_the_second_item(client, empty_shop):
+    _seed_queue(
+        [
+            {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 0},
+            {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 0},
+        ]
+    )
+    sid = _session(client)
+
+    body = _turn(client, sid, "doosre item ka rate 28 karo")
+
+    assert body["status"] == "answer"
+    assert "sugar" in body["reply"]
+    assert [item["price_paise"] for item in _queue()] == [0, 2800]
+
+
+def test_dropping_the_first_item_leaves_the_rest(client, empty_shop):
+    _seed_queue(
+        [
+            {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 4500},
+            {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 4800},
+        ]
+    )
+    sid = _session(client)
+
+    body = _turn(client, sid, "pehla wala hata do")
+
+    assert body["status"] == "needs_confirmation", "the batch is complete, so it reads back what will be saved"
+    assert [item["name"] for item in _queue()] == ["sugar"]
+
+
+def test_a_bare_rate_edit_targets_the_item_being_asked(client, empty_shop, monkeypatch):
+    from app.api import routes
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {
+                "items": [
+                    {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 4500},
+                    {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 0},
+                ]
+            },
+        ),
+    )
+    sid = _session(client)
+    asked = _turn(client, sid, "atta aur sugar stock mein daal do")
+    assert "sugar" in asked["reply"]
+
+    body = _turn(client, sid, "rate 30 karo")
+
+    assert body["status"] == "needs_confirmation", "both lines are priced now, so it reads the batch back"
+    assert [item["price_paise"] for item in _queue()] == [4500, 3000]
+
+
+def test_the_question_says_where_it_sits_in_the_batch(client, empty_shop, monkeypatch):
+    from app.api import routes
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {
+                "items": [
+                    {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 0},
+                    {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 0},
+                ]
+            },
+        ),
+    )
+    sid = _session(client)
+
+    first = _turn(client, sid, "atta sugar stock mein daal do")
+
+    assert "1/2" in first["reply"]
+
+    second = _turn(client, sid, "40")
+
+    assert "2/2" in second["reply"]
+
+
+def test_the_ordinal_grammar_is_shared(client, empty_shop):
+    from app import spoken
+
+    assert spoken.ordinal("doosre item ka rate") == 1
+    assert spoken.ordinal("पहला वाला हटा दो") == 0
+    assert spoken.ordinal("koi bhi nahi") is None
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None

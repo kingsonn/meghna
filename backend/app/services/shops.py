@@ -29,7 +29,9 @@ def is_open(shop: Shop) -> bool:
 
 def set_open(db: Session, shop: Shop, *, open: bool) -> Shop:
     shop.is_open = open
-    now = datetime.now(timezone.utc)
+    # The database's clock, the same one `sales.created_at` is stamped with: a sale recorded in the
+    # same transaction as the open must not land before the moment the counter opened.
+    now = db.scalar(select(func.now())) or datetime.now(timezone.utc)
     if open:
         shop.opened_at = now
     else:

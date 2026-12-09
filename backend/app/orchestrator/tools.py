@@ -20,6 +20,7 @@ from app.services import (
     insights,
     inventory,
     ledger,
+    lifecycle,
     orders as order_service,
     purchases,
     sales,
@@ -62,6 +63,10 @@ class ToolResult:
     reply: str
     data: dict[str, Any] | None = None
     status: str = "answer"
+
+
+class NoArgs(BaseModel):
+    """No arguments."""
 
 
 class ShopInfoArgs(BaseModel):
@@ -249,6 +254,7 @@ class ToolSpec:
 
 def _get_shop_info(ctx: ToolContext, args: ShopInfoArgs) -> ToolResult:
     info = shops.info(ctx.db, ctx.shop)
+    info["lifecycle"] = lifecycle.state(ctx.db, ctx.shop).value
     return ToolResult(
         reply=messages.shop_info_reply(info=info, language=ctx.language),
         data={"shop_info": info},
@@ -853,7 +859,7 @@ def _setup_status(ctx: ToolContext, args: SetupStatusArgs) -> ToolResult:
     reply = messages.setup_progress(items_count=state["items_count"], language=ctx.language)
     if state["status"] != setup.READY:
         reply = f"{reply} {state['next_step']}"
-    return ToolResult(reply=reply, data={"setup": state})
+    return ToolResult(reply=reply, data={"setup": state, "lifecycle": lifecycle.state(ctx.db, ctx.shop).value})
 
 
 class SetupNeedsPrice(MeghnaError):
@@ -955,6 +961,10 @@ def _setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> ToolResult:
 # invoice route's hidden purchase tool, the shop report, and the four reads/writes that live in a
 # mode rather than the spec's own table. Everything else that once stood here is gone — the spec
 # table below is the registry.
+def _preflight_open_shop(ctx: ToolContext, args: NoArgs) -> str:
+    return messages.read_back_shop_open(ctx.language)
+
+
 def _open_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
     if shops.is_open(ctx.shop):
         return ToolResult(reply=messages.shop_already_open(ctx.language), data={"is_open": True})
@@ -974,11 +984,35 @@ def _preflight_close_shop(ctx: ToolContext, args: NoArgs) -> str:
 def _close_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         return ToolResult(reply=messages.shop_already_closed(ctx.language), data={"is_open": False})
+    totals = lifecycle.day_totals(ctx.db, ctx.shop)
     shops.set_open(ctx.db, ctx.shop, open=False)
     if ctx.session is not None:
         ctx.session.mode = "IDLE"
         ctx.session.cart = []
-    return ToolResult(reply=messages.shop_closed_ack(ctx.language), data={"is_open": False}, status="saved")
+    return ToolResult(
+        reply=messages.shop_closed_ack(
+            ctx.language,
+            sales_count=totals.sales_count,
+            total_paise=totals.total_paise,
+            cash_paise=totals.cash_paise,
+            upi_paise=totals.upi_paise,
+            credit_paise=totals.credit_paise,
+            khata_paid_paise=totals.khata_paid_paise,
+        ),
+        data={
+            "is_open": False,
+            "lifecycle": lifecycle.Lifecycle.CLOSED.value,
+            "day_totals": {
+                "sales_count": totals.sales_count,
+                "total_paise": totals.total_paise,
+                "cash_paise": totals.cash_paise,
+                "upi_paise": totals.upi_paise,
+                "credit_paise": totals.credit_paise,
+                "khata_paid_paise": totals.khata_paid_paise,
+            },
+        },
+        status="saved",
+    )
 
 
 LEGACY_TOOLS: dict[str, ToolSpec] = {
@@ -1113,10 +1147,6 @@ __all__ = [
 # sentence back.
 
 
-class NoArgs(BaseModel):
-    """No arguments."""
-
-
 class CreateShopArgs(BaseModel):
     name: str = Field(min_length=1, max_length=80, description="The shop's name as the owner said it")
     owner_name: str = Field(default="", max_length=80)
@@ -1178,6 +1208,9 @@ class AdjustStockArgs(BaseModel):
 class CartAddArgs(BaseModel):
     product_name: str = Field(min_length=1, max_length=80)
     quantity: int = Field(default=1, ge=1, le=999)
+    # The spoken pack word and, once the shop has said it, how many pieces one holds.
+    pack: str | None = Field(default=None, max_length=40)
+    pack_size: int = Field(default=0, ge=0, le=9999)
 
 
 class SaleLineArgs(BaseModel):
@@ -1377,19 +1410,62 @@ def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
     return ToolResult(reply=reply, data=data)
 
 
+class PackSizeUnknown(MeghnaError):
+    """A pack word mid-sale with no count yet: one question, then the shop remembers it."""
+
+    code = "pack_size_unknown"
+
+    def __init__(self, label: str, language: str) -> None:
+        super().__init__(messages.setup_ask_pack(label=label, language=language))
+        self.label = label
+
+
+def _packed_quantity(ctx: ToolContext, product: Product, args: CartAddArgs) -> int:
+    """The pieces the owner actually means: "2 dozen" is 24, "2 peti" is two of whatever it holds."""
+    count = args.quantity
+    word = args.pack
+    if word is None:
+        said = spoken.spoken_pack(ctx.transcript)
+        if said is None:
+            return count
+        spoken_count, word = said
+        if spoken_count is not None and spoken_count != count:
+            return count  # the model already turned the packs into pieces; do not count them twice
+    measure = units.measure_factor(word)
+    if measure is not None:
+        converted = units.to_base(count, word, product.unit)
+        return converted[0] if converted else count
+    label = units.pack_label(word)
+    if label is None:
+        return count
+    if args.pack_size:
+        units.remember(ctx.db, ctx.shop.id, label, product.unit, args.pack_size)
+        return count * args.pack_size
+    fixed = units.fixed_factor(label)
+    if fixed is not None:
+        return count * fixed[0]
+    stored = units.factor_for(ctx.db, ctx.shop.id, label)
+    if stored is not None and stored.base_unit == product.unit:
+        return count * stored.factor
+    raise PackSizeUnknown(label, ctx.language)
+
+
 def _add_item(ctx: ToolContext, args: CartAddArgs) -> ToolResult:
+    if not shops.is_open(ctx.shop):
+        raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+    quantity = _packed_quantity(ctx, product, args)
     cart = _cart(ctx)
     for line in cart:
         if line["product_id"] == product.id:
-            line["quantity"] = int(line["quantity"]) + args.quantity
+            line["quantity"] = int(line["quantity"]) + quantity
             break
     else:
         cart.append(
             {
                 "product_id": product.id,
                 "product_name": product.name,
-                "quantity": args.quantity,
+                "quantity": quantity,
                 "unit_price_paise": product.price_paise,
             }
         )
@@ -1397,7 +1473,7 @@ def _add_item(ctx: ToolContext, args: CartAddArgs) -> ToolResult:
     return ToolResult(
         reply=messages.cart_line_added(
             product=_spoken_product(product, ctx.language),
-            quantity=args.quantity,
+            quantity=quantity,
             total_paise=_cart_total_paise(ctx),
             language=ctx.language,
         ),
@@ -2061,6 +2137,8 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         description="Open the counter for the day so sales are allowed again.",
         args_model=NoArgs,
         run=_open_shop,
+        requires_confirmation=True,
+        preflight=_preflight_open_shop,
     ),
     "close_shop": ToolSpec(
         name="close_shop",

@@ -19,13 +19,6 @@ KIND = "catalog_batch"
 # Three slots per item, never more: a name, a quantity with its unit, a price.
 FIELDS = ("name", "quantity", "price")
 
-_ORDINALS = {
-    "pehla": 0, "pehle": 0, "pahla": 0, "first": 0, "पहला": 0, "पहले": 0, "पहिला": 0,
-    "doosra": 1, "doosre": 1, "dusra": 1, "dusre": 1, "doosri": 1, "second": 1,
-    "दूसरा": 1, "दूसरे": 1, "दुसरा": 1, "दुसऱ्या": 1,
-    "teesra": 2, "tisra": 2, "third": 2, "तीसरा": 2, "तिसरा": 2,
-    "chauta": 3, "fourth": 3, "चौथा": 3,
-}
 _DROP_WORDS = ("hata", "hatao", "nikal", "nikaal", "remove", "delete", "हटा", "हटाओ", "काढ")
 _BULK_PHRASES = ("yeh sab", "ye sab", "yeh saara", "ye saara", "sab samaan", "sab saman", "सारा सामान", "सगळं")
 _SOURCE_WORDS = {
@@ -148,11 +141,12 @@ def ask_next(db: Session, shop_id: int, language: str) -> str | None:
     if slot is None:
         return None
     item = payload["items"][slot["item"]]
+    progress = (slot["item"] + 1, len(payload["items"]))
     if slot["field"] == "pack":
-        return messages.setup_ask_pack(label=item["pack"], language=language)
+        return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
     if slot["field"] == "quantity":
-        return messages.setup_ask_quantity(name=item["name"], language=language)
-    return messages.setup_ask_price(name=item["name"], language=language)
+        return messages.setup_ask_quantity(name=item["name"], language=language, position=progress)
+    return messages.setup_ask_price(name=item["name"], language=language, position=progress)
 
 
 def read_back(payload: dict, language: str) -> str:
@@ -188,7 +182,6 @@ def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, s
         return False, None
     item = payload["items"][slot["item"]]
     value = _number(text)
-    print("SLOTDEBUG", slot, repr(text), value)
     if value is None:
         return False, None
 
@@ -222,13 +215,26 @@ def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, s
     return True, ask_next(db, shop_id, language)
 
 
-def edit(db: Session, shop_id: int, transcript: str, language: str) -> str | None:
-    """A correction to the queue: "biscuit hata do", "doosre wale ka rate 25"."""
+def edit(
+    db: Session,
+    shop_id: int,
+    transcript: str,
+    language: str,
+    *,
+    parked_index: int | None = None,
+) -> str | None:
+    """A correction to the queue: "biscuit hata do", "doosre wale ka rate 25".
+
+    `parked_index` is the item the open question is about, used when the sentence names no place:
+    "rate 28 karo" while the queue is asking item 2's price edits item 2.
+    """
     payload = load(db, shop_id)
     if not payload["items"]:
         return None
     lowered = transcript.lower()
     target = _target_index(payload, lowered)
+    if target is None and parked_index is not None and parked_index < len(payload["items"]):
+        target = parked_index
     if any(word in lowered for word in _DROP_WORDS) and target is not None:
         dropped = payload["items"].pop(target)
         payload["ask"] = None
@@ -248,9 +254,9 @@ def edit(db: Session, shop_id: int, transcript: str, language: str) -> str | Non
 
 
 def _target_index(payload: dict, lowered: str) -> int | None:
-    for word, index in _ORDINALS.items():
-        if word in lowered and index < len(payload["items"]):
-            return index
+    spoken_index = spoken.ordinal(lowered)
+    if spoken_index is not None and spoken_index < len(payload["items"]):
+        return spoken_index
     for index, item in enumerate(payload["items"]):
         key = folded(item["name"])
         if key and key in lowered:

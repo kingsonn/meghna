@@ -666,28 +666,41 @@ def setup_needs_price(*, product: str, language: Language) -> str:
     return f"What is the price of {product}? Tell me the rate per kilo or packet."
 
 
-def setup_ask_quantity(*, name: str, language: Language) -> str:
+def _progress(position: tuple[int, int] | None) -> str:
+    """'2/4 ' while a batch is being walked, so the owner hears where the questions end."""
+    if not position:
+        return ""
+    index, total = position
+    if total < 2 or index < 1:
+        return ""
+    return f"{index}/{total} "
+
+
+def setup_ask_quantity(*, name: str, language: Language, position: tuple[int, int] | None = None) -> str:
+    at = _progress(position)
     if language == "hi":
-        return f"{name} कितना है? जैसे 'पाँच किलो' या 'दो पेटी'।"
+        return f"{at}{name} कितना है? जैसे 'पाँच किलो' या 'दो पेटी'।"
     if language == "mr":
-        return f"{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
-    return f"How much {name}? For example 'five kilos' or 'two crates'."
+        return f"{at}{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
+    return f"{at}How much {name}? For example 'five kilos' or 'two crates'."
 
 
-def setup_ask_price(*, name: str, language: Language) -> str:
+def setup_ask_price(*, name: str, language: Language, position: tuple[int, int] | None = None) -> str:
+    at = _progress(position)
     if language == "hi":
-        return f"{name} का दाम क्या है? जैसे 'बीस रुपये'।"
+        return f"{at}{name} का दाम क्या है? जैसे 'बीस रुपये'।"
     if language == "mr":
-        return f"{name} चा भाव काय? जसं 'वीस रुपये'."
-    return f"What is the price of {name}? For example 'twenty rupees'."
+        return f"{at}{name} चा भाव काय? जसं 'वीस रुपये'."
+    return f"{at}What is the price of {name}? For example 'twenty rupees'."
 
 
-def setup_ask_pack(*, label: str, language: Language) -> str:
+def setup_ask_pack(*, label: str, language: Language, position: tuple[int, int] | None = None) -> str:
+    at = _progress(position)
     if language == "hi":
-        return f"एक {label} में कितने हैं? जैसे 'बारह बोतल'।"
+        return f"{at}एक {label} में कितने हैं? जैसे 'बारह बोतल'।"
     if language == "mr":
-        return f"एका {label} मध्ये किती आहेत? जसं 'बारा बाटल्या'."
-    return f"How many are in one {label}? For example 'twelve bottles'."
+        return f"{at}एका {label} मध्ये किती आहेत? जसं 'बारा बाटल्या'."
+    return f"{at}How many are in one {label}? For example 'twelve bottles'."
 
 
 def setup_ask_source(language: Language) -> str:
@@ -741,11 +754,12 @@ def setup_price_changed(*, name: str, price_paise: int, language: Language) -> s
 
 
 def shop_closed_refusal(language: Language) -> str:
+    """A closed counter answers with a yes-shaped offer, so the next "haan" opens it."""
     if language == "hi":
-        return "दुकान अभी बंद है। पहले 'दुकान खोलो' कहिए, फिर बिक्री करेंगे।"
+        return "दुकान अभी बंद है। दुकान खोल दूँ? 'हाँ' कहिए, फिर बिक्री करेंगे।"
     if language == "mr":
-        return "दुकान आत्ता बंद आहे. आधी 'दुकान उघडा' म्हणा, मग विक्री करू."
-    return "The shop is closed. Say 'open the shop' first, then we can sell."
+        return "दुकान आत्ता बंद आहे. दुकान उघडू का? 'हो' म्हणा, मग विक्री करू."
+    return "The shop is closed. Shall I open it? Say yes, then we can sell."
 
 
 def read_back_shop_open(language: Language) -> str:
@@ -804,12 +818,45 @@ def read_back_shop_close(*, draft_items: int, cart_lines: int, language: Languag
     return "Shall I close the shop? Say yes."
 
 
-def shop_closed_ack(language: Language) -> str:
+def shop_closed_ack(
+    language: Language,
+    *,
+    sales_count: int = 0,
+    total_paise: int = 0,
+    cash_paise: int = 0,
+    upi_paise: int = 0,
+    credit_paise: int = 0,
+    khata_paid_paise: int = 0,
+) -> str:
+    """Close of day: the totals first, then the promise that the books are safe."""
+    if not sales_count:
+        if language == "hi":
+            return "आज कोई बिक्री दर्ज नहीं हुई। दुकान बंद कर दी, खाता सुरक्षित है।"
+        if language == "mr":
+            return "आज कोणतीही विक्री नोंदली नाही. दुकान बंद केली, हिशोब सुरक्षित आहे."
+        return "No sales recorded today. The shop is closed and the books are safe."
+    total = format_rupees(total_paise, language)
+    cash = format_rupees(cash_paise, language)
+    upi = format_rupees(upi_paise, language)
+    credit = format_rupees(credit_paise, language)
+    paid = format_rupees(khata_paid_paise, language)
     if language == "hi":
-        return "दुकान बंद कर दी। खाता सुरक्षित है।"
+        tail = f" उधार में {credit}, खाते में {paid} वसूल हुए।" if credit_paise or khata_paid_paise else ""
+        return (
+            f"आज {sales_count} बिक्री, कुल {total} — नकद {cash}, UPI {upi}.{tail} "
+            "दुकान बंद कर दी, खाता सुरक्षित है।"
+        )
     if language == "mr":
-        return "दुकान बंद केली. हिशोब सुरक्षित आहे."
-    return "The shop is closed. The books are safe."
+        tail = f" उधारीत {credit}, खात्यात {paid} वसूल झाले." if credit_paise or khata_paid_paise else ""
+        return (
+            f"आज {sales_count} विक्री, एकूण {total} — रोख {cash}, UPI {upi}.{tail} "
+            "दुकान बंद केली, हिशोब सुरक्षित आहे."
+        )
+    tail = f" {credit} went on khata, {paid} was collected." if credit_paise or khata_paid_paise else ""
+    return (
+        f"Today {sales_count} sales, {total} — cash {cash}, UPI {upi}.{tail} "
+        "The shop is closed and the books are safe."
+    )
 
 
 def setup_draft_done(*, items_count: int, language: Language) -> str:
