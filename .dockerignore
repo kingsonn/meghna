@@ -9,6 +9,7 @@ reports
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
+.venv-check
 .env
 .env.local
 *.log
