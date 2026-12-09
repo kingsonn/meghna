@@ -32,13 +32,13 @@ param databaseUrl string
 param azureApiKey string = ''
 
 @description('Azure AI Foundry endpoint, e.g. https://meghna-ai-in.services.ai.azure.com')
-param azureTextEndpoint string = ''
+param azureTextEndpoint string = 'https://meghna-ai-in.services.ai.azure.com'
 
 @description('Deployment name on that endpoint, not the model family: gpt-oss-120b.')
 param azureTextDeployment string = 'gpt-oss-120b'
 
 @description('Leave empty to reuse the text endpoint.')
-param azureVisionEndpoint string = ''
+param azureVisionEndpoint string = 'https://meghna-ai-in.services.ai.azure.com'
 
 @description('The camera deployment (gpt-4.1-mini, deployed as "vision").')
 param azureVisionDeployment string = 'vision'
