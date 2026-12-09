@@ -141,8 +141,8 @@ def test_the_catalog_ask_points_the_camera_and_says_nothing_else(client, session
 
 def test_vision_falls_back_to_the_next_model_and_logs_every_attempt(monkeypatch):
     specs = [
-        ModelSpec("first", "gemini", "gemini-3.5-flash-lite", "First", ("vision",), 1.0, 100, 1000, 10, 100, ""),
-        ModelSpec("second", "groq", "qwen/qwen3.8-27b", "Second", ("vision",), 0.5, 100, 1000, 10, 100, ""),
+        ModelSpec("first", "azure", "gpt-oss-120b", "First", ("vision",), 1.0, 100, 1000, 10, 100, ""),
+        ModelSpec("second", "cerebras", "qwen-3.8-27b", "Second", ("vision",), 0.5, 100, 1000, 10, 100, ""),
     ]
     monkeypatch.setattr(vision.router, "available", lambda db, task, settings=None: specs)
 
@@ -157,27 +157,29 @@ def test_vision_falls_back_to_the_next_model_and_logs_every_attempt(monkeypatch)
     monkeypatch.setattr(
         vision,
         "_CLIENTS",
-        {"gemini": lambda settings, spec: Broken(), "groq": lambda settings, spec: Working()},
+        {"azure": lambda settings, spec: Broken(), "cerebras": lambda settings, spec: Working()},
     )
     with SessionLocal() as db:
         db.query(ModelUsage).filter(ModelUsage.task == "vision").delete()
         db.commit()
         result = vision.scan(db, purpose="catalog", image=b"jpeg", mime_type="image/jpeg")
         assert result.items[0].product_name == "Rice"
-        rows = db.scalars(select(ModelUsage).where(ModelUsage.task == "vision")).all()
-    assert [row.provider for row in rows] == ["gemini", "gemini", "groq"], "one retry per model, then fallback"
+        rows = db.scalars(
+            select(ModelUsage).where(ModelUsage.task == "vision").order_by(ModelUsage.id)
+        ).all()
+    assert [row.provider for row in rows] == ["azure", "azure", "cerebras"], "one retry per model, then fallback"
     assert [row.ok for row in rows] == [False, False, True]
     assert rows[-1].tokens_in == 11 and rows[-1].tokens_out == 7
 
 
 def test_vision_gives_up_with_a_provider_error_when_every_model_fails(monkeypatch):
-    specs = [ModelSpec("only", "gemini", "m", "Only", ("vision",), 1.0, 100, 1000, 10, 100, "")]
+    specs = [ModelSpec("only", "azure", "m", "Only", ("vision",), 1.0, 100, 1000, 10, 100, "")]
     monkeypatch.setattr(vision.router, "available", lambda db, task, settings=None: specs)
 
     class Broken:
         def read_structured(self, **_kwargs):
             raise ProviderError("quota spent")
 
-    monkeypatch.setattr(vision, "_CLIENTS", {"gemini": lambda settings, spec: Broken()})
+    monkeypatch.setattr(vision, "_CLIENTS", {"azure": lambda settings, spec: Broken()})
     with SessionLocal() as db, pytest.raises(ProviderError):
         vision.scan(db, purpose="cash", image=b"jpeg", mime_type="image/jpeg")

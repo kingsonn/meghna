@@ -95,6 +95,47 @@ def seed(db: Session) -> int:
     return added
 
 
+# Warmed PCM, in process. The ack and the hot replies are the first sound of a turn, and a DB
+# round trip to a pooler in another region cost more than the audio itself (~600 ms measured).
+_PCM_KEY: dict[tuple[str, str], tuple[bytes, int]] = {}
+_PCM_TEXT: dict[tuple[str, str], tuple[bytes, int]] = {}
+_TEXT_CACHE_LIMIT = 512
+
+
+def _remember(key: str, language: str, pcm: tuple[bytes, int]) -> None:
+    _PCM_KEY[(key, language)] = pcm
+
+
+def _remember_text(text: str, language: str, pcm: tuple[bytes, int]) -> None:
+    if len(_PCM_TEXT) >= _TEXT_CACHE_LIMIT:
+        _PCM_TEXT.pop(next(iter(_PCM_TEXT)), None)
+    _PCM_TEXT[(text, language)] = pcm
+
+
+def memory_audio_for(key: str, language: str) -> tuple[bytes, int] | None:
+    """A hot line's PCM from process memory; never touches the database."""
+    return _PCM_KEY.get((key, language))
+
+
+def memory_audio_for_text(text: str, language: str) -> tuple[bytes, int] | None:
+    """The PCM already held for this exact reply, if any; never touches the database."""
+    return _PCM_TEXT.get((text.strip(), language))
+
+
+def load_cache(db: Session) -> int:
+    """Read every synthesized line into memory once, at boot."""
+    rows = db.execute(select(ReplyTemplate).where(ReplyTemplate.audio.is_not(None))).scalars().all()
+    for row in rows:
+        if not row.audio:
+            continue
+        pcm = (bytes(row.audio), row.sample_rate)
+        if row.template_key:
+            _remember(row.template_key, row.language, pcm)
+        _remember_text(row.body or "", row.language, pcm)
+    logger.info("reply templates: %s lines held in memory", len(rows))
+    return len(rows)
+
+
 def lookup(db: Session, key: str, language: str) -> ReplyTemplate | None:
     return db.execute(
         select(ReplyTemplate).where(
@@ -110,11 +151,16 @@ def audio_for(db: Session, key: str, language: str) -> tuple[bytes, int] | None:
     row = lookup(db, key, language)
     if row is None or not row.audio:
         return None
-    return bytes(row.audio), row.sample_rate
+    pcm = (bytes(row.audio), row.sample_rate)
+    _remember(key, language, pcm)
+    return pcm
 
 
 def audio_for_text(db: Session, text: str, language: str) -> tuple[bytes, int] | None:
     """The pre-synthesized audio for an exact reply, so a hot line never waits for TTS."""
+    cached = memory_audio_for_text(text, language)
+    if cached is not None:
+        return cached
     row = db.execute(
         select(ReplyTemplate).where(
             ReplyTemplate.body == text.strip(),
@@ -124,7 +170,9 @@ def audio_for_text(db: Session, text: str, language: str) -> tuple[bytes, int] |
     ).scalars().first()
     if row is None or not row.audio:
         return None
-    return bytes(row.audio), row.sample_rate
+    pcm = (bytes(row.audio), row.sample_rate)
+    _remember_text(text.strip(), language, pcm)
+    return pcm
 
 
 def synthesize(text: str, language: str, settings: Settings) -> tuple[bytes, int]:
@@ -140,7 +188,7 @@ def synthesize(text: str, language: str, settings: Settings) -> tuple[bytes, int
         json={
             "text": text,
             "target_language_code": LANGUAGE_CODES.get(language, "hi-IN"),
-            "speaker": settings.sarvam_tts_speaker,
+            "speaker": settings.tts_speaker(language),
             "model": settings.sarvam_tts_model,
             "speech_sample_rate": TEMPLATE_SAMPLE_RATE,
         },
@@ -185,11 +233,13 @@ def warm(db: Session, settings: Settings, keys: list[str] | None = None, *, paus
             continue
         row.audio = audio
         row.sample_rate = rate
-        row.voice = f"{settings.sarvam_tts_model}:{settings.sarvam_tts_speaker}"
+        row.voice = f"{settings.sarvam_tts_model}:{settings.tts_speaker(row.language)}"
         from datetime import datetime, timezone
 
         row.synthesized_at = datetime.now(timezone.utc)
         db.commit()
+        _remember(row.template_key, row.language, (bytes(audio), rate))
+        _remember_text(row.body or "", row.language, (bytes(audio), rate))
         made += 1
         if pause:
             time.sleep(pause)

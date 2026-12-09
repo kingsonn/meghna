@@ -6,10 +6,13 @@ from contextvars import ContextVar
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app import messages
+from app import dbcheck, messages
+from app.api import auth
 from app.backoffice import inbox as backoffice
 from app.backoffice import worker
 from app.config import Settings, get_settings
@@ -46,6 +49,7 @@ from app.services import (
     shops,
 )
 from app.services.errors import MeghnaError, ProviderError, ShopNotFound
+from app.voice.serializer import Connections
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +72,11 @@ providers: Providers | None = None
 
 # The browser's id for this request, set by the middleware in app.main and read by current_shop.
 DEVICE_ID: ContextVar[str | None] = ContextVar("device_id", default=None)
+# The session cookie's token, set by the same middleware. It proves which owner is asking; the
+# device id alone only says which phone it is.
+SESSION_TOKEN: ContextVar[str | None] = ContextVar("session_token", default=None)
+# Open voice sockets per shop. A phone that reconnects twice must not run two pipelines.
+VOICE_CONNECTIONS = Connections()
 
 
 def _store() -> SessionStore:
@@ -85,12 +94,24 @@ def _engine_orchestrator() -> Orchestrator:
 def current_shop(db: Session, settings: Settings) -> Shop:
     """The only place a request is bound to a shop. shop_id never comes from the client.
 
-    A browser sends the id the app generated for it, and owns the shop created for that id; a
-    request without one (curl, tests, the seeded demo) gets the configured demo shop.
+    In order: the owner's session cookie (checked against `auth_sessions`), then a phone bound to a
+    shop by a login, then the configured demo shop for a request that carries neither (curl, tests,
+    the seeded demo). An unregistered phone is refused rather than given an empty shop.
     """
+    shop_id = auth.session_shop_id(db, SESSION_TOKEN.get())
+    if shop_id is not None:
+        shop = db.get(Shop, shop_id)
+        if shop is not None:
+            return shop
     device_id = DEVICE_ID.get()
     if device_id:
-        return devices.resolve(db, device_id)
+        try:
+            return devices.resolve(db, device_id)
+        except ShopNotFound as exc:
+            raise HTTPException(
+                status_code=401,
+                detail={"ok": False, "error": {"code": "auth_required", "message": exc.message}},
+            ) from exc
     try:
         return shops.get_by_slug(db, settings.demo_shop_slug)
     except ShopNotFound as exc:
@@ -99,9 +120,25 @@ def current_shop(db: Session, settings: Settings) -> Shop:
 
 
 @router.get("/health")
-def health(db: Annotated[Session, Depends(get_db)]) -> dict:
-    db.execute(text("select 1"))
-    return {"status": "ok"}
+def health(db: Annotated[Session, Depends(get_db)]) -> Response:
+    try:
+        db.execute(text("select 1"))
+    except SQLAlchemyError as exc:
+        where = dbcheck.target(get_settings().database_url)
+        logger.error("health: database %s unreachable: %s", where, dbcheck.first_line(exc))
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unreachable",
+                "database": where,
+                "error": dbcheck.first_line(exc),
+                "hint": dbcheck.hint(exc),
+            },
+        )
+    return JSONResponse(
+        status_code=200,
+        content={"status": "ok", "database": dbcheck.target(get_settings().database_url)},
+    )
 
 
 @router.get("/meta", response_model=MetaResponse)
@@ -274,7 +311,7 @@ async def camera_frame(
         asked = language_of(language, state.language)
         if asked != state.language:
             state.speak_language(asked)
-    if purpose not in ("catalog", "cash"):
+    if purpose not in ("catalog", "shelf", "cash"):
         raise HTTPException(status_code=400, detail="Unknown camera purpose")
 
     payload = await image.read()
@@ -454,22 +491,30 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
         return
 
     token = DEVICE_ID.set(device or None)
+    session_token = SESSION_TOKEN.set(websocket.cookies.get("meghna_session"))
     db = SessionLocal()
     try:
         shop = current_shop(db, settings)
         state = store.get(db, session_id)
         shop_id = shop.id
-    except MeghnaError:
+    except (MeghnaError, HTTPException):
         await websocket.accept()
         await websocket.close(code=1008)
         return
     finally:
         db.close()
         DEVICE_ID.reset(token)
+        SESSION_TOKEN.reset(session_token)
 
-    await websocket.accept()
     from app.voice.pipeline import run_voice_session
 
+    if not VOICE_CONNECTIONS.acquire(shop_id):
+        await websocket.accept()
+        logger.info("voice socket refused: shop %s already has %s open", shop_id, VOICE_CONNECTIONS.count(shop_id))
+        await websocket.close(code=1013)
+        return
+
+    await websocket.accept()
     try:
         await run_voice_session(
             websocket,
@@ -481,3 +526,5 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
         )
     except Exception:  # noqa: BLE001 - a dropped socket is normal; the browser falls back
         logger.exception("voice session ended")
+    finally:
+        VOICE_CONNECTIONS.release(shop_id)

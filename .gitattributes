@@ -1,0 +1,2 @@
+*.sh text eol=lf
+nginx/*.template text eol=lf

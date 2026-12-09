@@ -15,6 +15,12 @@ class ShopNotFound(MeghnaError):
     code = "shop_not_found"
 
 
+class ShopClosed(MeghnaError):
+    """The counter is shut; nothing may be sold until the owner opens it."""
+
+    code = "shop_closed"
+
+
 class ProductNotFound(MeghnaError):
     code = "product_not_found"
 

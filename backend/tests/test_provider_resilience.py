@@ -1,10 +1,15 @@
 """Provider failure handling: bounded retries, no retry of a bad request, spoken errors."""
 
+import json
+
 import httpx
 import pytest
 
-from app.providers.gemini import GeminiReasoningProvider
+from app.config import Settings
+from app.providers import azure
+from app.providers.openai_compat import OpenAICompatibleReasoningProvider
 from app.providers.http import request_json
+from app.routing.catalog import candidates
 from app.services.errors import ProviderError
 
 
@@ -72,9 +77,51 @@ def test_gives_up_with_a_provider_error_after_its_attempts():
 
 
 def test_missing_key_fails_before_any_network_call():
-    provider = GeminiReasoningProvider(api_key="", model="gemini-2.5-flash")
+    provider = OpenAICompatibleReasoningProvider(
+        provider_name="azure", base_url="https://example.openai.azure.com/openai/v1", api_key="", model="gpt-oss-120b"
+    )
     with pytest.raises(ProviderError):
         provider.plan(transcript="do kilo cheeni", language="hi", tools=[], shop_context={}, history=[])
+
+
+def test_routed_provider_accepts_every_plan_argument_the_orchestrator_sends(monkeypatch):
+    """The live path (REASONING_PROVIDER=auto) sends active_skills; dropping it here 500s every turn."""
+    from app.providers.base import Plan
+    from app.routing import router as routing_router
+    from app.routing.catalog import MODELS
+
+    seen: dict = {}
+
+    class Recorder:
+        name = "recorder"
+
+        def plan(self, *, transcript, language, tools, shop_context, history, active_skills=None):
+            seen.update(
+                transcript=transcript,
+                language=language,
+                tools=tools,
+                shop_context=shop_context,
+                history=history,
+                active_skills=active_skills,
+            )
+            return Plan(reply="theek hai")
+
+    monkeypatch.setattr(routing_router, "available", lambda db, task, settings: [MODELS[0]])
+    monkeypatch.setattr(routing_router, "_provider_for", lambda spec, settings: Recorder())
+    monkeypatch.setattr(routing_router.usage_service, "record", lambda *args, **kwargs: None)
+
+    plan = routing_router.RoutedReasoningProvider().plan(
+        transcript="do kilo cheeni bech do",
+        language="hi",
+        tools=[],
+        shop_context={},
+        history=[],
+        active_skills=["sale"],
+    )
+
+    assert plan.reply == "theek hai"
+    assert seen["active_skills"] == ["sale"]
+    assert seen["transcript"] == "do kilo cheeni bech do"
 
 
 def test_provider_failure_is_spoken_in_the_worker_language(client, monkeypatch):
@@ -140,3 +187,99 @@ def test_sarvam_without_a_key_fails_before_any_call():
     provider = SarvamSpeechProvider(api_key="", model="saarika:v2.5")
     with pytest.raises(ProviderError):
         provider.transcribe(audio=b"\x00\x01", filename="turn.webm", language="hi")
+
+
+def _azure(monkeypatch, handler):
+    """An Azure provider whose HTTP goes to a recording mock, plus the requests it made."""
+    sent: list[httpx.Request] = []
+
+    def recording(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return handler(request)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        "app.providers.openai_compat.httpx.Client",
+        lambda *args, **kwargs: real_client(transport=httpx.MockTransport(recording)),
+    )
+    settings = Settings(
+        azure_api_key="test-key",
+        azure_text_endpoint="https://meghna-ai-in.openai.azure.com",
+        azure_text_deployment="gpt-oss-120b",
+        reasoning_provider="azure",
+    )
+    return azure.reasoning(settings), sent
+
+
+def test_azure_calls_the_v1_surface_with_an_api_key_and_the_deployment(monkeypatch):
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"tool": null, "arguments": {}, "reply": "ठीक है।"}'}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    provider, sent = _azure(monkeypatch, handler)
+    plan = provider.plan(transcript="haan", language="hi", tools=[], shop_context={}, history=[])
+
+    assert plan.reply == "ठीक है।"
+    assert str(sent[0].url) == "https://meghna-ai-in.openai.azure.com/openai/v1/chat/completions"
+    assert sent[0].headers["api-key"] == "test-key"
+    assert "authorization" not in sent[0].headers
+    body = json.loads(sent[0].content)
+    assert body["model"] == "gpt-oss-120b", "Azure addresses the deployment, not the model family"
+    assert body["max_tokens"] > 0, "every call is capped so one turn cannot run up the bill"
+
+
+def test_azure_retries_without_json_mode_when_the_surface_refuses_it(monkeypatch):
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if "response_format" in body:
+            return httpx.Response(400, json={"error": "response_format is not supported for this model"})
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"tool": null, "arguments": {}, "reply": "ok"}'}}]})
+
+    provider, _ = _azure(monkeypatch, handler)
+    plan = provider.plan(transcript="haan", language="hi", tools=[], shop_context={}, history=[])
+
+    assert plan.reply == "ok"
+    assert len(calls) == 2
+    assert "response_format" in calls[0] and "response_format" not in calls[1]
+
+
+def test_llm_priority_decides_who_answers_first_both_ways():
+    azure_first = Settings(llm_priority="azure,cerebras")
+    cerebras_first = Settings(llm_priority="cerebras,azure")
+
+    assert [spec.provider for spec in candidates("plan", azure_first)] == ["azure", "cerebras"]
+    assert [spec.provider for spec in candidates("plan", cerebras_first)] == ["cerebras", "azure"]
+    assert [spec.provider for spec in candidates("vision", cerebras_first)] == ["cerebras", "azure"]
+
+
+def test_an_unknown_provider_in_the_priority_list_is_ignored():
+    settings = Settings(llm_priority="bogus, cerebras")
+
+    assert [spec.provider for spec in candidates("plan", settings)] == ["cerebras", "azure"]
+
+
+def test_a_plan_wrapped_by_the_model_is_unwrapped():
+    from app.providers.base import parse_plan_json
+
+    plan = parse_plan_json(
+        '{"final": {"tool": "start_sale", "arguments": {"product_name": "चीनी", "quantity": 2}, "reply": null}}'
+    )
+
+    assert plan.tool == "start_sale"
+    assert plan.arguments == {"product_name": "चीनी", "quantity": 2}
+
+
+def test_an_unknown_top_level_key_does_not_lose_the_turn():
+    from app.providers.base import parse_plan_json
+
+    plan = parse_plan_json('{"tool": null, "arguments": {}, "reply": "ठीक है।", "confidence": 0.9}')
+
+    assert plan.reply == "ठीक है।"

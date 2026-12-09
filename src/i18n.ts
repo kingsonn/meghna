@@ -1,4 +1,9 @@
-export type Language = 'hi' | 'mr' | 'en';
+import { LANGUAGES, htmlLangFor, localeFor } from './lib/languages';
+
+export type { Language } from './lib/languages';
+export type { Language as SpeechCode } from './lib/languages';
+
+import type { Language } from './lib/languages';
 
 export type TurnStatus =
   | 'idle'
@@ -68,6 +73,10 @@ export type Copy = {
   inboxDismissed: string;
   inboxFailed: string;
   windowsLabel: string;
+  /** Local word for the skill book this turn used, e.g. sale → बिक्री. */
+  skillNames: Record<string, string>;
+  /** "2 और काम बाकी" — the rest of a multi-intent queue waiting behind a confirmation. */
+  queueLeft: (count: number) => string;
   tabs: { hisaab: string; aaj: string; models: string };
   ledgerTitle: string;
   ledgerSub: string;
@@ -194,6 +203,8 @@ export const copy: Record<Language, Copy> = {
     inboxDismissed: 'ठीक है, छोड़ दिया.',
     inboxFailed: 'अभी नहीं हो पाया. फिर कोशिश करें.',
     windowsLabel: 'दुकान की खिड़कियाँ',
+    skillNames: { sale: 'बिक्री', khata: 'उधार', order: 'ऑर्डर', stock: 'स्टॉक', supplier: 'सप्लायर', catalogue: 'दाम', inbox: 'इनबॉक्स', setup: 'सेटअप', general: 'सामान्य' },
+    queueLeft: (count: number) => `${count} और काम बाकी`,
     tabs: { hisaab: 'हिसाब', aaj: 'आज', models: 'मॉडल' },
     ledgerTitle: 'आज का हिसाब',
     ledgerSub: 'हर बिक्री, ऑर्डर और आख़िरी बदलाव — जो बोला गया वही लिखा गया.',
@@ -304,6 +315,8 @@ export const copy: Record<Language, Copy> = {
     inboxDismissed: 'ठीक आहे, सोडले.',
     inboxFailed: 'आत्ता झाले नाही. पुन्हा प्रयत्न करा.',
     windowsLabel: 'दुकानाच्या खिडक्या',
+    skillNames: { sale: 'विक्री', khata: 'उधार', order: 'ऑर्डर', stock: 'साठा', supplier: 'पुरवठादार', catalogue: 'किंमत', inbox: 'इनबॉक्स', setup: 'सेटअप', general: 'सामान्य' },
+    queueLeft: (count: number) => `${count} काम बाकी`,
     tabs: { hisaab: 'हिशोब', aaj: 'आज', models: 'मॉडेल' },
     ledgerTitle: 'आजचा हिशोब',
     ledgerSub: 'प्रत्येक विक्री, ऑर्डर आणि शेवटचा बदल — जे बोलले तेच नोंदले.',
@@ -414,6 +427,8 @@ export const copy: Record<Language, Copy> = {
     inboxDismissed: 'Left it for later.',
     inboxFailed: 'That did not go through. Try again.',
     windowsLabel: 'The shop windows',
+    skillNames: { sale: 'Sale', khata: 'Khata', order: 'Order', stock: 'Stock', supplier: 'Supplier', catalogue: 'Prices', inbox: 'Inbox', setup: 'Setup', general: 'General' },
+    queueLeft: (count: number) => `${count} more queued`,
     tabs: { hisaab: 'Accounts', aaj: 'Today', models: 'Models' },
     ledgerTitle: "Today's accounts",
     ledgerSub: 'Every sale, order and last change — written down exactly as spoken.',
@@ -472,5 +487,9 @@ export const copy: Record<Language, Copy> = {
   },
 };
 
-export const speechLang: Record<Language, string> = { hi: 'hi-IN', mr: 'mr-IN', en: 'en-IN' };
-export const htmlLang: Record<Language, string> = { hi: 'hi', mr: 'mr', en: 'en' };
+export const speechLang = Object.fromEntries(
+  LANGUAGES.map((entry) => [entry.code, localeFor(entry.code)]),
+) as Record<Language, string>;
+export const htmlLang = Object.fromEntries(
+  LANGUAGES.map((entry) => [entry.code, htmlLangFor(entry.code)]),
+) as Record<Language, string>;

@@ -21,6 +21,7 @@ ENV API_UPSTREAM=api:8000 \
 
 RUN rm -rf /usr/share/nginx/html/* /etc/nginx/conf.d/default.conf
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+RUN sed -i 's/\r$//' /etc/nginx/templates/default.conf.template
 COPY --from=builder /build/dist /usr/share/nginx/html
 
 EXPOSE 80

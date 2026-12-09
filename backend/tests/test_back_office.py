@@ -143,13 +143,13 @@ def test_writes_are_audited(client, session_id):
         assert db.scalar(select(func.count(AuditLog.id))) >= 1
 
 
-def test_routing_reports_three_free_tiers_and_a_budget(client, session_id):
+def test_routing_reports_both_chat_providers_and_a_budget(client, session_id):
     turn(client, session_id, "kitna hisaab hua")  # one mock call lands in the usage ledger
     body = client.get("/api/routing").json()
     providers = {model["provider"] for model in body["models"]}
-    assert {"mock", "gemini", "groq", "cerebras"} <= providers
+    assert {"mock", "azure", "cerebras"} <= providers
     assert body["mode"] == "mock"
     assert body["calls_today"] >= 1
     assert body["credit_budget"] > 0
-    assert len(body["rules"]) == 4
+    assert len(body["rules"]) == 3, "plan, quick and vision; the Groq Whisper speech rule went with Groq"
     assert any(call["provider"] == "mock" for call in body["recent_calls"])

@@ -6,20 +6,36 @@
  * carry what the server settled on: the transcript, the reply words, and how long the first sound
  * took.
  *
- * When the server refuses the socket (code 1013: no key, pipeline off) or the browser cannot open
- * one, `connect` resolves false and the caller keeps the Web Speech + HTTP turn path. Nothing here
- * throws at the caller: a dropped socket is a normal event in a shop with bad wifi.
+ * Three things make this survive a shop's Wi-Fi rather than a fast office link:
+ *
+ *   - 60 ms uplink frames, so the last half-word the owner said is not sitting in a 256 ms buffer
+ *     when the server's voice-activity detector ends the turn;
+ *   - an envelope on every control frame (`seq`, `turn`), so a frame that arrives after a reconnect
+ *     is dropped instead of played, and audio from an answer the owner already interrupted is
+ *     flushed when the next turn starts;
+ *   - a reconnect with backoff that resumes the same session id, because the turn state lives on
+ *     the server. A drop becomes a two-second hiccup, not a dead app.
+ *
+ * When the server refuses the socket (code 1013: no key, pipeline off, too many tabs) or the
+ * browser cannot open one, `connect` resolves false and the caller keeps the Web Speech + HTTP turn
+ * path. Nothing here throws at the caller: a dropped socket is a normal event in a shop with bad
+ * wifi.
  */
 
 import type { TraceInfo } from '../api';
 import { deviceId } from './device';
 
+/** What the server stamps on every control frame. */
+export type Envelope = { v?: number; seq?: number; ts?: number; turn?: number };
+
 export type LiveMessage =
-  | { type: 'transcript'; text: string }
-  | { type: 'reply'; text: string; language?: string; camera?: CameraPurpose | null }
-  | { type: 'latency'; first_audio_ms: number }
-  | { type: 'trace'; trace: TraceInfo }
-  | { type: 'closed' };
+  | ({ type: 'transcript'; text: string } & Envelope)
+  | ({ type: 'reply'; text: string; language?: string; camera?: CameraPurpose | null } & Envelope)
+  | ({ type: 'latency'; first_audio_ms: number } & Envelope)
+  | ({ type: 'trace'; trace: TraceInfo } & Envelope)
+  | ({ type: 'turn'; turn: number } & Envelope)
+  | ({ type: 'ping' } & Envelope)
+  | ({ type: 'closed' } & Envelope);
 
 /** Which still the server wants: the shelf, or the notes at the till. */
 export type CameraPurpose = 'catalog' | 'cash';
@@ -33,13 +49,23 @@ export type LiveHandlers = {
   onLatency?: (ms: number) => void;
   /** The model, tool and latency of the turn the socket just ran, for the thinking panel. */
   onTrace?: (trace: TraceInfo) => void;
-  /** The socket went away after it was open; the caller falls back to the HTTP turn. */
+  /** The socket went away after it was open and reconnecting did not bring it back. */
   onDrop?: (reason: string) => void;
+  /** The socket came back on the same session after a drop. */
+  onReconnect?: () => void;
 };
 
 const SAMPLE_RATE = 16000;
-/** How much audio to hand the socket at a time: 4096 samples is ~256 ms at 16 kHz. */
-const FRAME_SAMPLES = 4096;
+/** 60 ms of audio per uplink frame: small enough to end a turn promptly, large enough to be cheap. */
+const FRAME_MS = 60;
+/** How much lead the player keeps ahead of the clock, so a late chunk is skipped instead of a hole. */
+const PLAY_LEAD_SECONDS = 0.12;
+/** Uplink frames kept while the socket is down; more than a second of stale speech is not useful. */
+const MAX_PENDING_SECONDS = 1.5;
+/** 0.5 s, 1 s, 2 s, 4 s, 8 s, then give up: six tries over ~15 s of a shop's bad patch. */
+const RECONNECT_DELAYS = [500, 1000, 2000, 4000, 8000];
+/** ScriptProcessor only accepts these block sizes; 1024 is ~21 ms at 48 kHz. */
+const PROCESSOR_BLOCK = 1024;
 
 function socketUrl(sessionId: string): string {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -86,6 +112,8 @@ export class LiveVoice {
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private processor: ScriptProcessorNode | null = null;
+  private worklet: AudioWorkletNode | null = null;
+  private mute: GainNode | null = null;
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   private streaming = false;
@@ -93,6 +121,17 @@ export class LiveVoice {
   private playContext: AudioContext | null = null;
   private playHead = 0;
   private playing = 0;
+  private voices = new Set<AudioBufferSourceNode>();
+
+  /** The session to resume after a drop. Turn state lives on the server under this id. */
+  private sessionId: string | null = null;
+  private reconnectTimer: number | null = null;
+  private reconnectAttempt = 0;
+  private closedByUser = false;
+  /** Highest control-frame `seq` seen on this connection; anything older is a leftover. */
+  private lastSeq = 0;
+  /** Which answer the incoming audio belongs to. */
+  private currentTurn = 0;
 
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
@@ -108,12 +147,15 @@ export class LiveVoice {
 
   /** Opens the socket. False means keep the fallback path — never an error for the caller. */
   async connect(sessionId: string, handlers: LiveHandlers): Promise<boolean> {
-    if (this.connected) {
-      this.handlers = handlers;
-      return true;
-    }
-    if (typeof WebSocket === 'undefined') return false;
+    this.sessionId = sessionId;
     this.handlers = handlers;
+    this.closedByUser = false;
+    if (this.connected) return true;
+    if (typeof WebSocket === 'undefined') return false;
+    return this.open();
+  }
+
+  private open(): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       let settled = false;
       const settle = (ok: boolean) => {
@@ -123,7 +165,7 @@ export class LiveVoice {
       };
       let socket: WebSocket;
       try {
-        socket = new WebSocket(socketUrl(sessionId));
+        socket = new WebSocket(socketUrl(this.sessionId ?? ''));
       } catch {
         settle(false);
         return;
@@ -143,22 +185,32 @@ export class LiveVoice {
       socket.onopen = () => {
         window.clearTimeout(timer);
         this.socket = socket;
+        this.lastSeq = 0;
+        this.currentTurn = 0;
+        this.reconnectAttempt = 0;
+        // The session may have been mid-turn on the server; the client starts each connection
+        // accepting the first turn it is told about.
         settle(true);
       };
       socket.onclose = (event) => {
         window.clearTimeout(timer);
         const wasOpen = this.socket === socket;
-        this.socket = null;
-        this.stopCapture();
+        if (wasOpen) this.socket = null;
         if (!settled) {
           settle(false);
           return;
         }
-        // A refused socket (1013: no key, pipeline off) means the caller falls back; an orderly
-        // close after the owner put Meghna to sleep is not news.
-        if (wasOpen && event.code !== 1000) {
-          this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`);
+        if (!wasOpen) return;
+        // 1000 is the owner putting Meghna to sleep or the server closing politely; 1013 is a
+        // refusal (no key, pipeline off, too many tabs) and must fall back, not retry.
+        if (event.code === 1000 || event.code === 1013 || this.closedByUser) {
+          this.stopCapture();
+          if (event.code !== 1000 && !this.closedByUser) {
+            this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`);
+          }
+          return;
         }
+        this.scheduleReconnect(event.reason || `socket closed ${event.code}`);
       };
       socket.onerror = () => {
         window.clearTimeout(timer);
@@ -175,14 +227,66 @@ export class LiveVoice {
         } catch {
           return;
         }
-        if (message.type === 'transcript') this.handlers.onTranscript?.(message.text);
-        else if (message.type === 'reply')
-          this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera });
-        else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
-        else if (message.type === 'trace') this.handlers.onTrace?.(message.trace);
-        else if (message.type === 'closed') this.handlers.onDrop?.('server closed');
+        // Out of order after a reconnect: the newer frame already moved the conversation on.
+        if (typeof message.seq === 'number') {
+          if (message.seq <= this.lastSeq) return;
+          this.lastSeq = message.seq;
+        }
+        this.handle(message);
       };
     });
+  }
+
+  private handle(message: LiveMessage): void {
+    if (message.type === 'ping') {
+      try {
+        this.socket?.send(JSON.stringify({ type: 'pong' }));
+      } catch {
+        // the close handler owns a dead socket
+      }
+      return;
+    }
+    if (message.type === 'turn') {
+      const turn = typeof message.turn === 'number' ? message.turn : 0;
+      if (turn > this.currentTurn) {
+        // A new answer: anything still sounding belongs to the one the owner has moved on from.
+        if (this.currentTurn > 0) this.hush();
+        this.currentTurn = turn;
+      }
+      return;
+    }
+    if (message.type === 'transcript') this.handlers.onTranscript?.(message.text);
+    else if (message.type === 'reply')
+      this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera });
+    else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
+    else if (message.type === 'trace') this.handlers.onTrace?.(message.trace);
+    else if (message.type === 'closed') this.handlers.onDrop?.('server closed');
+  }
+
+  /** Waits a little longer each time, then hands the caller back the HTTP fallback. */
+  private scheduleReconnect(reason: string): void {
+    if (this.closedByUser || this.reconnectTimer !== null || !this.sessionId) return;
+    if (this.reconnectAttempt >= RECONNECT_DELAYS.length) {
+      this.stopCapture();
+      this.handlers.onDrop?.(reason);
+      return;
+    }
+    const delay = RECONNECT_DELAYS[this.reconnectAttempt];
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.reopen();
+    }, delay);
+  }
+
+  private async reopen(): Promise<void> {
+    if (this.closedByUser || this.connected || !this.sessionId) return;
+    const ok = await this.open();
+    if (ok) {
+      this.handlers.onReconnect?.();
+      return;
+    }
+    this.scheduleReconnect('reconnect failed');
   }
 
   /** A typed sentence takes the same path a spoken one does. */
@@ -212,29 +316,72 @@ export class LiveVoice {
     if (context.state === 'suspended') await context.resume();
 
     this.source = context.createMediaStreamSource(this.mic);
-    this.processor = context.createScriptProcessor(FRAME_SAMPLES, 1, 1);
     this.pending = [];
     this.pendingLength = 0;
-    this.processor.onaudioprocess = (event) => {
-      if (!this.streaming) return;
-      const chunk = new Float32Array(FRAME_SAMPLES);
-      chunk.set(event.inputBuffer.getChannelData(0).subarray(0, FRAME_SAMPLES));
-      this.pending.push(chunk);
-      this.pendingLength += chunk.length;
-      if (this.pendingLength >= FRAME_SAMPLES) this.flush(context.sampleRate);
-    };
-    this.source.connect(this.processor);
-    // A ScriptProcessor only runs while connected to a destination; a muted gain keeps it silent.
-    const mute = context.createGain();
-    mute.gain.value = 0;
-    this.processor.connect(mute);
-    mute.connect(context.destination);
+    // The worklet runs on the audio thread: a React render or a camera frame can no longer delay
+    // the microphone. ScriptProcessor stays only as the fallback for a browser without worklets.
+    this.worklet = await this.openWorklet(context);
+    if (this.worklet) {
+      this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (!this.streaming) return;
+        this.push(event.data, context.sampleRate);
+      };
+      this.source.connect(this.worklet);
+      // A worklet node is only pulled while it is connected to a destination; a muted gain keeps it
+      // silent and keeps the graph alive.
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      this.worklet.connect(mute);
+      mute.connect(context.destination);
+      this.mute = mute;
+    } else {
+      this.processor = context.createScriptProcessor(PROCESSOR_BLOCK, 1, 1);
+      this.processor.onaudioprocess = (event) => {
+        if (!this.streaming) return;
+        const chunk = new Float32Array(PROCESSOR_BLOCK);
+        chunk.set(event.inputBuffer.getChannelData(0).subarray(0, PROCESSOR_BLOCK));
+        this.push(chunk, context.sampleRate);
+      };
+      this.source.connect(this.processor);
+      // A ScriptProcessor only runs while connected to a destination; a muted gain keeps it silent.
+      const mute = context.createGain();
+      mute.gain.value = 0;
+      this.processor.connect(mute);
+      mute.connect(context.destination);
+      this.mute = mute;
+    }
     this.streaming = true;
     return true;
   }
 
+  private async openWorklet(context: AudioContext): Promise<AudioWorkletNode | null> {
+    if (!context.audioWorklet || typeof AudioWorkletNode === 'undefined') return null;
+    try {
+      await context.audioWorklet.addModule('/voice-capture-worklet.js');
+      return new AudioWorkletNode(context, 'voice-capture');
+    } catch (error) {
+      console.warn('capture worklet unavailable, using ScriptProcessor', error);
+      return null;
+    }
+  }
+
+  /** Buffers mic audio and hands the socket one 60 ms frame at a time. */
+  private push(chunk: Float32Array, rate: number): void {
+    this.pending.push(chunk);
+    this.pendingLength += chunk.length;
+    const frame = Math.round((rate * FRAME_MS) / 1000);
+    if (this.pendingLength >= frame) this.flush(rate);
+  }
+
   private flush(rate: number): void {
-    if (!this.connected || !this.socket || this.pendingLength === 0) return;
+    if (this.pendingLength === 0) return;
+    // While the socket is down, keep at most a second of speech: enough to finish the word the
+    // owner was saying, not enough to replay a stale sentence onto a resumed session.
+    const cap = Math.round(rate * MAX_PENDING_SECONDS);
+    while (this.pendingLength > cap && this.pending.length > 1) {
+      this.pendingLength -= this.pending.shift()!.length;
+    }
+    if (!this.connected || !this.socket) return;
     const merged = new Float32Array(this.pendingLength);
     let offset = 0;
     for (const chunk of this.pending) {
@@ -243,7 +390,11 @@ export class LiveVoice {
     }
     this.pending = [];
     this.pendingLength = 0;
-    this.socket.send(toPcm16(to16k(merged, rate)));
+    try {
+      this.socket.send(toPcm16(to16k(merged, rate)));
+    } catch {
+      // The close handler reconnects; the frame is lost, which is one skipped syllable, not a turn.
+    }
   }
 
   stopCapture(): void {
@@ -256,6 +407,13 @@ export class LiveVoice {
       this.processor.disconnect();
       this.processor = null;
     }
+    if (this.worklet) {
+      this.worklet.port.onmessage = null;
+      this.worklet.disconnect();
+      this.worklet = null;
+    }
+    this.mute?.disconnect();
+    this.mute = null;
     this.source?.disconnect();
     this.source = null;
   }
@@ -277,26 +435,63 @@ export class LiveVoice {
     const node = context.createBufferSource();
     node.buffer = audio;
     node.connect(context.destination);
-    const startAt = Math.max(context.currentTime, this.playHead);
+    // Start behind the clock, never on it: a chunk that arrives late is then dropped by the
+    // scheduler instead of leaving a click in the middle of a word.
+    const startAt =
+      this.playHead > context.currentTime
+        ? this.playHead
+        : context.currentTime + PLAY_LEAD_SECONDS;
     node.start(startAt);
     this.playHead = startAt + audio.duration;
     this.playing += 1;
+    this.voices.add(node);
     node.onended = () => {
       this.playing -= 1;
+      this.voices.delete(node);
     };
   }
 
   /** Cuts the reply short — the owner talked over it. */
   hush(): void {
-    if (this.playContext) void this.playContext.close().catch(() => undefined);
-    this.playContext = null;
+    // Stop and drop every queued voice, but keep the context: closing it costs tens of ms and iOS
+    // may refuse to resume a new one inside the same gesture, which is exactly the barge-in moment.
+    for (const node of this.voices) {
+      try {
+        node.onended = null;
+        node.stop();
+        node.disconnect();
+      } catch {
+        // already finished
+      }
+    }
+    this.voices.clear();
     this.playHead = 0;
     this.playing = 0;
   }
 
+  /** The owner started talking: silence the reply here and let the server drop what it queued. */
+  interrupt(): void {
+    this.hush();
+    if (this.connected && this.socket) {
+      try {
+        this.socket.send(JSON.stringify({ type: 'interrupt' }));
+      } catch {
+        // a socket closing under us is handled by onclose
+      }
+    }
+  }
+
   close(): void {
+    this.closedByUser = true;
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
     this.stopCapture();
     this.hush();
+    void this.playContext?.close().catch(() => undefined);
+    this.playContext = null;
     void this.context?.close().catch(() => undefined);
     this.context = null;
     this.mic?.getTracks().forEach((track) => track.stop());
@@ -304,6 +499,7 @@ export class LiveVoice {
     const socket = this.socket;
     this.socket = null;
     this.handlers = {};
+    this.sessionId = null;
     try {
       socket?.close(1000);
     } catch {
