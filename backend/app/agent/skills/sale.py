@@ -34,7 +34,19 @@ SKILL = Skill(
             "रोख",
             "उधारीला",
         ),
-        ("en"): ("sold", "sell", "bill", "total", "payment", "cash", "credit", "cart"),
+        ("en"): (
+            "sold",
+            "sell",
+            "bech",
+            "becha",
+            "bech di",
+            "bill",
+            "total",
+            "payment",
+            "cash",
+            "credit",
+            "cart",
+        ),
     },
     body=(
         "The cart is a durable draft: it survives a dropped call and another worker. Several "

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import formatting, messages, spoken
+from app.agent import slots
 from app.config import get_settings
 from app.models import Product, ProductAlias, PurchaseOrder, Shop, Supplier, SupplierProduct
 from app.schemas import Language
@@ -24,6 +25,7 @@ from app.services import (
     sales,
     setup,
     shops,
+    units,
 )
 from app.services.errors import (
     AmbiguousProduct,
@@ -33,6 +35,7 @@ from app.services.errors import (
     InvalidQuantity,
     MeghnaError,
     ProductNotFound,
+    ShopClosed,
     SupplierNotFound,
     SupplierOverpaid,
 )
@@ -858,46 +861,54 @@ class SetupNeedsPrice(MeghnaError):
 
 
 def _setup_lines(ctx: ToolContext, args: SetupStockArgs) -> list[dict[str, Any]]:
+    """Every spoken line, priced or not: the queue decides what to ask, not this filter."""
     cap = get_settings().setup_batch_max
     merged = spoken.merge_stock([item.model_dump() for item in args.items], ctx.transcript)
     lines: list[dict[str, Any]] = []
-    unpriced: list[str] = []
     for item in merged[:cap]:
         name = " ".join(str(item.get("name", "")).split())[:80]
         if not name:
             continue
-        price = int(item.get("price_paise") or 0)
-        if price <= 0:
-            unpriced.append(name)
-            continue
+        quantity = int(item.get("quantity") or 0)
+        unit = setup.normalise_unit(str(item.get("unit") or "pc"))
+        label = units.pack_label(unit)
+        if label:
+            row = units.factor_for(ctx.db, ctx.shop.id, label)
+            known = units.fixed_factor(label) or ((row.factor, row.base_unit) if row else None)
+            if known is not None:
+                quantity, unit = units.convert(quantity, label, known[0], known[1])
         lines.append(
             {
                 "name": name,
-                "quantity": int(item.get("quantity") or 0),
-                "unit": setup.normalise_unit(str(item.get("unit") or "pc")),
-                "price_paise": price,
+                "quantity": quantity,
+                "unit": unit,
+                "price_paise": int(item.get("price_paise") or 0),
             }
         )
     if not lines:
-        if unpriced:
-            raise SetupNeedsPrice(messages.setup_needs_price(product=", ".join(unpriced), language=ctx.language))
         raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
     return lines
 
 
 def _preflight_setup_stock(ctx: ToolContext, args: SetupStockArgs) -> str:
     lines = _setup_lines(ctx, args)
-    if not lines:
-        raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
+    payload = slots.merge(ctx.db, ctx.shop.id, lines, source="voice")
+    if not slots.complete(payload):
+        question = slots.ask_next(ctx.db, ctx.shop.id, ctx.language)
+        raise SetupNeedsPrice(question or messages.setup_needs_stock(ctx.language))
+    priced = slots.priced_items(payload)
     # The scratchpad holds exactly what was read back, so a restart can still repeat the question.
-    setup.remember_lines(ctx.shop.id, lines)
-    return messages.read_back_setup_stock(items=lines, language=ctx.language)
+    setup.remember_lines(ctx.shop.id, priced)
+    return messages.read_back_setup_stock(items=priced, language=ctx.language)
 
 
 def _setup_add_stock(ctx: ToolContext, args: SetupStockArgs) -> ToolResult:
-    lines = _setup_lines(ctx, args)
+    lines = [line for line in _setup_lines(ctx, args) if line["price_paise"] > 0]
+    if not lines:
+        raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
     products = setup.add_stock(ctx.db, ctx.shop, lines, ctx.language)
     state = setup.mark_collecting(ctx.db, ctx.shop, lines)
+    slots.clear(ctx.db, ctx.shop.id)
     total = setup.product_count(ctx.db, ctx.shop.id)
     return ToolResult(
         reply=messages.setup_stock_saved(added=len(products), total=total, language=ctx.language),
@@ -928,6 +939,7 @@ def _preflight_setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> str:
 
 def _setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> ToolResult:
     row = setup.finish(ctx.db, ctx.shop, ctx.language)
+    shops.set_open(ctx.db, ctx.shop, open=True)
     return ToolResult(
         reply=messages.setup_ready(items_count=row.items_count, language=ctx.language),
         status="saved",
@@ -943,6 +955,32 @@ def _setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> ToolResult:
 # invoice route's hidden purchase tool, the shop report, and the four reads/writes that live in a
 # mode rather than the spec's own table. Everything else that once stood here is gone — the spec
 # table below is the registry.
+def _open_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    if shops.is_open(ctx.shop):
+        return ToolResult(reply=messages.shop_already_open(ctx.language), data={"is_open": True})
+    shops.set_open(ctx.db, ctx.shop, open=True)
+    return ToolResult(reply=messages.shop_opened(ctx.language), data={"is_open": True}, status="saved")
+
+
+def _preflight_close_shop(ctx: ToolContext, args: NoArgs) -> str:
+    payload = slots.load(ctx.db, ctx.shop.id)
+    return messages.read_back_shop_close(
+        draft_items=len(payload["items"]),
+        cart_lines=len(_cart(ctx)),
+        language=ctx.language,
+    )
+
+
+def _close_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    if not shops.is_open(ctx.shop):
+        return ToolResult(reply=messages.shop_already_closed(ctx.language), data={"is_open": False})
+    shops.set_open(ctx.db, ctx.shop, open=False)
+    if ctx.session is not None:
+        ctx.session.mode = "IDLE"
+        ctx.session.cart = []
+    return ToolResult(reply=messages.shop_closed_ack(ctx.language), data={"is_open": False}, status="saved")
+
+
 LEGACY_TOOLS: dict[str, ToolSpec] = {
     "get_shop_info": ToolSpec(
         name="get_shop_info",
@@ -1321,6 +1359,8 @@ def _store_cart(ctx: ToolContext, lines: list[dict[str, Any]]) -> None:
 
 
 def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
+    if not shops.is_open(ctx.shop):
+        raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     if ctx.session is not None:
         ctx.session.cart = []
     reply = messages.sale_mode(ctx.language)
@@ -1427,6 +1467,8 @@ def _preflight_take_payment(ctx: ToolContext, args: TakePaymentArgs) -> str:
 
 
 def _take_payment(ctx: ToolContext, args: TakePaymentArgs) -> ToolResult:
+    if not shops.is_open(ctx.shop):
+        raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     total = _cart_total_paise(ctx)
     result = _record_basket(ctx, _cart_basket_args(ctx, args))
     _store_cart(ctx, [])
@@ -2014,6 +2056,20 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     "go_suppliers": ToolSpec(name="go_suppliers", description="Go to the suppliers.", args_model=NoArgs, run=_go_mode("SUPPLIERS")),
     "go_stock": ToolSpec(name="go_stock", description="Go to stock.", args_model=NoArgs, run=_go_mode("STOCK")),
     "ask_price": ToolSpec(name="ask_price", description="Read-only. What a product sells for.", args_model=LookupPriceArgs, run=_lookup_price),
+    "open_shop": ToolSpec(
+        name="open_shop",
+        description="Open the counter for the day so sales are allowed again.",
+        args_model=NoArgs,
+        run=_open_shop,
+    ),
+    "close_shop": ToolSpec(
+        name="close_shop",
+        description="Shut the counter for the day, after a read-back that names anything unfinished.",
+        args_model=NoArgs,
+        run=_close_shop,
+        requires_confirmation=True,
+        preflight=_preflight_close_shop,
+    ),
 }
 
 # The planner sees the spec table plus the onboarding script's two tools, the invoice route's hidden

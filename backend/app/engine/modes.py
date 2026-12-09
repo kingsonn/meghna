@@ -41,6 +41,8 @@ GLOBAL_TOOLS: frozenset[str] = frozenset(
 MODE_TOOLS: dict[Mode, frozenset[str]] = {
     Mode.IDLE: frozenset(
         {
+            "open_shop",
+            "close_shop",
             "start_sale",
             "open_khata",
             "check_stock",
@@ -56,7 +58,8 @@ MODE_TOOLS: dict[Mode, frozenset[str]] = {
     ),
     # Setup keeps two extras beyond the spec's create_shop/set_language: the first-run onboarding
     # script asks for the shelf and reads it back (setup_add_stock / setup_finish).
-    Mode.SETUP: frozenset({"create_shop", "set_language", "setup_add_stock", "setup_finish"}),
+    # scan_catalog is read-only: a shelf photo fills the setup queue, never the catalogue directly.
+    Mode.SETUP: frozenset({"create_shop", "set_language", "setup_add_stock", "setup_finish", "scan_catalog"}),
     Mode.CATALOG: frozenset(
         {"add_product", "update_product", "set_price", "add_alias", "disable_product", "scan_catalog"}
     ),

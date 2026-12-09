@@ -34,6 +34,7 @@ class StepOutcome:
     tool: str | None = None
     text: str = ""
     data: dict[str, Any] | None = None
+    status: str = "answer"  # the ToolResult status of a step that ran: "saved" or "answer"
     ok: bool = True
 
 
@@ -41,6 +42,7 @@ class StepOutcome:
 class ExecutionReport:
     outcomes: list[StepOutcome] = field(default_factory=list)
     parked: bool = False  # a write is waiting for "haan": stop the turn, keep the queue
+    parked_at: int | None = None  # queue index of the parked write: everything after it waits
     pending: Any = None  # PendingIntent when parked
     repairs: int = 0
 
@@ -125,6 +127,7 @@ class Executor:
                     proposal_id=row.id,
                 )
                 report.parked = True
+                report.parked_at = index
                 report.outcomes.append(StepOutcome(kind="parked", tool=spec.name, text=proposal))
                 break  # writes end the turn: the queue resumes on the "haan"
 
@@ -138,7 +141,13 @@ class Executor:
                 continue
 
             report.outcomes.append(
-                StepOutcome(kind="ran", tool=spec.name, text=result.reply, data=result.data)
+                StepOutcome(
+                    kind="ran",
+                    tool=spec.name,
+                    text=result.reply,
+                    data=result.data,
+                    status=getattr(result, "status", "answer"),
+                )
             )
 
         return report

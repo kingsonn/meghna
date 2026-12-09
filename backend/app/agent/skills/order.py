@@ -23,7 +23,7 @@ SKILL = Skill(
             "पुन्हा मागवा",
             "रीऑर्डर",
         ),
-        ("en"): ("order", "reorder", "buy more", "send order"),
+        ("en"): ("order", "reorder", "buy more", "send order", "mangwao", "mangwa", "mangao"),
     },
     body=(
         "The order is a durable draft like the sale cart: edit one line ('aata 20 kilo kar do') "

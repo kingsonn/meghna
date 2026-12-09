@@ -311,7 +311,7 @@ async def camera_frame(
         asked = language_of(language, state.language)
         if asked != state.language:
             state.speak_language(asked)
-    if purpose not in ("catalog", "cash"):
+    if purpose not in ("catalog", "shelf", "cash"):
         raise HTTPException(status_code=400, detail="Unknown camera purpose")
 
     payload = await image.read()

@@ -666,6 +666,161 @@ def setup_needs_price(*, product: str, language: Language) -> str:
     return f"What is the price of {product}? Tell me the rate per kilo or packet."
 
 
+def setup_ask_quantity(*, name: str, language: Language) -> str:
+    if language == "hi":
+        return f"{name} कितना है? जैसे 'पाँच किलो' या 'दो पेटी'।"
+    if language == "mr":
+        return f"{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
+    return f"How much {name}? For example 'five kilos' or 'two crates'."
+
+
+def setup_ask_price(*, name: str, language: Language) -> str:
+    if language == "hi":
+        return f"{name} का दाम क्या है? जैसे 'बीस रुपये'।"
+    if language == "mr":
+        return f"{name} चा भाव काय? जसं 'वीस रुपये'."
+    return f"What is the price of {name}? For example 'twenty rupees'."
+
+
+def setup_ask_pack(*, label: str, language: Language) -> str:
+    if language == "hi":
+        return f"एक {label} में कितने हैं? जैसे 'बारह बोतल'।"
+    if language == "mr":
+        return f"एका {label} मध्ये किती आहेत? जसं 'बारा बाटल्या'."
+    return f"How many are in one {label}? For example 'twelve bottles'."
+
+
+def setup_ask_source(language: Language) -> str:
+    if language == "hi":
+        return "फोटो से देख लूँ या आप बोलकर बताएँगे? 'कैमरा' या 'बोलो' कहिए।"
+    if language == "mr":
+        return "फोटोने बघू का किंवा तुम्ही बोलून सांगता का? 'कॅमेरा' किंवा 'बोला' म्हणा."
+    return "Should I look at a photo, or will you tell me aloud? Say 'camera' or 'speak'."
+
+
+def setup_use_camera(language: Language) -> str:
+    if language == "hi":
+        return "कैमरा खोलिए और शेल्फ के सामने रखिए। जो दिखेगा, मैं लिख लूँगी।"
+    if language == "mr":
+        return "कॅमेरा उघडा आणि शेल्फसमोर धरा. जे दिसेल ते मी लिहून घेते."
+    return "Open the camera and point it at the shelf. I will write down what I see."
+
+
+def setup_ask_by_voice(language: Language) -> str:
+    if language == "hi":
+        return "बोलिए — क्या रखा है, कितना है, और उसका दाम क्या है। एक साथ भी बता सकते हैं।"
+    if language == "mr":
+        return "बोला — काय ठेवले आहे, किती आहे, आणि त्याचा भाव काय आहे. एकत्रही सांगू शकता."
+    return "Tell me — what is it, how much, and its price. You can say them together."
+
+
+def setup_batch_seen(*, count: int, language: Language) -> str:
+    count_word = spoken_count(count, language)
+    if language == "hi":
+        return f"फोटो में {count_word} सामान दिखा।"
+    if language == "mr":
+        return f"फोटोत {count_word} वस्तू दिसल्या."
+    return f"I can see {count_word} items in the photo."
+
+
+def setup_item_dropped(*, name: str, language: Language) -> str:
+    if language == "hi":
+        return f"{name} हटा दिया।"
+    if language == "mr":
+        return f"{name} काढले."
+    return f"Removed {name}."
+
+
+def setup_price_changed(*, name: str, price_paise: int, language: Language) -> str:
+    price = format_rupees(price_paise, language)
+    if language == "hi":
+        return f"{name} का दाम {price} कर दिया।"
+    if language == "mr":
+        return f"{name} चा भाव {price} केला."
+    return f"{name} is now {price}."
+
+
+def shop_closed_refusal(language: Language) -> str:
+    if language == "hi":
+        return "दुकान अभी बंद है। पहले 'दुकान खोलो' कहिए, फिर बिक्री करेंगे।"
+    if language == "mr":
+        return "दुकान आत्ता बंद आहे. आधी 'दुकान उघडा' म्हणा, मग विक्री करू."
+    return "The shop is closed. Say 'open the shop' first, then we can sell."
+
+
+def read_back_shop_open(language: Language) -> str:
+    if language == "hi":
+        return "दुकान खोल दूँ? 'हाँ' कहिए।"
+    if language == "mr":
+        return "दुकान उघडू का? 'हो' म्हणा."
+    return "Shall I open the shop? Say yes."
+
+
+def shop_opened(language: Language) -> str:
+    if language == "hi":
+        return "दुकान खुल गई। बोलिए, क्या चाहिए?"
+    if language == "mr":
+        return "दुकान उघडली. सांगा, काय पाहिजे?"
+    return "The shop is open. What do you need?"
+
+
+def shop_already_open(language: Language) -> str:
+    if language == "hi":
+        return "दुकान पहले से खुली है।"
+    if language == "mr":
+        return "दुकान आधीच उघडी आहे."
+    return "The shop is already open."
+
+
+def shop_already_closed(language: Language) -> str:
+    if language == "hi":
+        return "दुकान पहले से बंद है।"
+    if language == "mr":
+        return "दुकान आधीच बंद आहे."
+    return "The shop is already closed."
+
+
+def read_back_shop_close(*, draft_items: int, cart_lines: int, language: Language) -> str:
+    """Closing asks once, and says out loud what is still unfinished."""
+    if draft_items or cart_lines:
+        if language == "hi":
+            return (
+                f"अभी {draft_items} सामान सेटअप में और {cart_lines} चीज़ें बिल में अधूरी हैं। "
+                "दुकान बंद कर दूँ? 'हाँ' कहिए।"
+            )
+        if language == "mr":
+            return (
+                f"आत्ता {draft_items} वस्तू सेटअपमध्ये आणि {cart_lines} गोष्टी बिलात अपूर्ण आहेत. "
+                "दुकान बंद करू का? 'हो' म्हणा."
+            )
+        return (
+            f"Setup still has {draft_items} items and the bill has {cart_lines} lines unfinished. "
+            "Close the shop anyway? Say yes."
+        )
+    if language == "hi":
+        return "दुकान बंद कर दूँ? 'हाँ' कहिए।"
+    if language == "mr":
+        return "दुकान बंद करू का? 'हो' म्हणा."
+    return "Shall I close the shop? Say yes."
+
+
+def shop_closed_ack(language: Language) -> str:
+    if language == "hi":
+        return "दुकान बंद कर दी। खाता सुरक्षित है।"
+    if language == "mr":
+        return "दुकान बंद केली. हिशोब सुरक्षित आहे."
+    return "The shop is closed. The books are safe."
+
+
+def setup_draft_done(*, items_count: int, language: Language) -> str:
+    count = spoken_count(items_count, language)
+    if language == "hi":
+        return f"{count} सामान जोड़ दिया और दुकान चालू कर दी।"
+    if language == "mr":
+        return f"{count} वस्तू जोडल्या आणि दुकान सुरू केली."
+    return f"Saved {count} items and opened the shop."
+
+
 def mode_blocked(mode_label: str, language: Language) -> str:
     """Said when the model reaches for work the current mode does not own."""
     if language == "hi":

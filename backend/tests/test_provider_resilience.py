@@ -84,6 +84,46 @@ def test_missing_key_fails_before_any_network_call():
         provider.plan(transcript="do kilo cheeni", language="hi", tools=[], shop_context={}, history=[])
 
 
+def test_routed_provider_accepts_every_plan_argument_the_orchestrator_sends(monkeypatch):
+    """The live path (REASONING_PROVIDER=auto) sends active_skills; dropping it here 500s every turn."""
+    from app.providers.base import Plan
+    from app.routing import router as routing_router
+    from app.routing.catalog import MODELS
+
+    seen: dict = {}
+
+    class Recorder:
+        name = "recorder"
+
+        def plan(self, *, transcript, language, tools, shop_context, history, active_skills=None):
+            seen.update(
+                transcript=transcript,
+                language=language,
+                tools=tools,
+                shop_context=shop_context,
+                history=history,
+                active_skills=active_skills,
+            )
+            return Plan(reply="theek hai")
+
+    monkeypatch.setattr(routing_router, "available", lambda db, task, settings: [MODELS[0]])
+    monkeypatch.setattr(routing_router, "_provider_for", lambda spec, settings: Recorder())
+    monkeypatch.setattr(routing_router.usage_service, "record", lambda *args, **kwargs: None)
+
+    plan = routing_router.RoutedReasoningProvider().plan(
+        transcript="do kilo cheeni bech do",
+        language="hi",
+        tools=[],
+        shop_context={},
+        history=[],
+        active_skills=["sale"],
+    )
+
+    assert plan.reply == "theek hai"
+    assert seen["active_skills"] == ["sale"]
+    assert seen["transcript"] == "do kilo cheeni bech do"
+
+
 def test_provider_failure_is_spoken_in_the_worker_language(client, monkeypatch):
     from app.api import routes
 

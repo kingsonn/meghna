@@ -48,6 +48,19 @@ def test_skill_bodies_do_not_drift_into_an_essay():
         assert len(skill.body) <= 600, skill.name
 
 
+def test_the_mode_table_and_the_registry_describe_the_same_world():
+    """A tool the owner can reach must be offered by some mode, and a mode must name real tools."""
+    from app.engine import modes
+
+    registry = set(tools.TOOLS)
+    named = {tool for table in modes.MODE_TOOLS.values() for tool in table}
+
+    assert not named - registry, f"modes name tools the registry does not have: {sorted(named - registry)}"
+    hidden = set(skills.HIDDEN_TOOLS) | set(tools.LEGACY_TOOLS)
+    unreachable = registry - modes.GLOBAL_TOOLS - named - hidden
+    assert not unreachable, f"registry tools no mode offers: {sorted(unreachable)}"
+
+
 def test_asks_reference_owned_tools_only():
     for skill in skills.ALL:
         for tool in skill.asks:

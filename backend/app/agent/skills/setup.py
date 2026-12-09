@@ -8,8 +8,8 @@ SKILL = Skill(
     description="Set up a new shop: name and the first shelf.",
     tools=frozenset({"create_shop", "set_language", "setup_add_stock", "setup_finish", "setup_status"}),
     triggers={
-        ("hi"): ("नया", "पहली बार", "दुकान सेट", "सेटअप", "शुरू करो दुकान"),
-        ("mr"): ("नवीन", "पहिल्यांदा", "दुकान सेट", "सेटअप"),
+        ("hi"): ("नया धंधा", "नई दुकान", "पहली बार", "दुकान सेट", "सेटअप", "शुरू करो दुकान"),
+        ("mr"): ("नवीन दुकान", "पहिल्यांदा", "दुकान सेट", "सेटअप"),
         ("en"): ("new shop", "first time", "set up", "setup"),
     },
     body=(

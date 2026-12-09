@@ -177,6 +177,10 @@ export type TraceInfo = {
   memory: string;
   history: number;
   pending: string | null;
+  /** The skill books the selector loaded for this turn, e.g. ["sale"]. */
+  skills: string[];
+  /** How many steps of a multi-intent turn are still waiting behind a confirmation. */
+  queued: number;
   speech: string;
 };
 

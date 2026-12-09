@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import cast
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
@@ -35,6 +35,21 @@ class PendingIntent(BaseModel):
     proposal_id: str | None = None
 
 
+class PendingClarification(BaseModel):
+    """A tool whose arguments are incomplete: the question is parked, the known args ride along.
+
+    The next "yes"-shaped answer ("do kilo", "500 ke") is merged into the known arguments and the
+    tool is retried — the owner never repeats the whole sentence for one missing field.
+    """
+
+    tool: str
+    arguments: dict
+    question: str
+    field: str | None = None
+    # The choices a question offered ("Sugar ya Tea Masala?"): the answer may pick one by place.
+    candidates: list[str] = Field(default_factory=list)
+
+
 @dataclass
 class SessionState:
     id: str
@@ -42,6 +57,7 @@ class SessionState:
     language: Language
     history: list[HistoryTurn] = field(default_factory=list)
     pending: PendingIntent | None = None
+    pending_clarification: PendingClarification | None = None
     mode: str = "IDLE"
     proposal_id: str | None = None
     cart: list = field(default_factory=list)
@@ -49,6 +65,8 @@ class SessionState:
     language_candidate: Language | None = None
     language_streak: int = 0
     last_skills: list[str] = field(default_factory=list)
+    queued: int = 0
+    plan_state: dict | None = None
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
 
@@ -116,10 +134,17 @@ class SessionStore:
             language=cast(Language, row.language),
             history=[HistoryTurn(**entry) for entry in (row.history or [])],
             pending=PendingIntent(**row.pending) if row.pending else None,
+            pending_clarification=(
+                PendingClarification(**row.context["pending_clarification"])
+                if (row.context or {}).get("pending_clarification")
+                else None
+            ),
             mode=row.mode or "IDLE",
             proposal_id=row.proposal_id,
             cart=list(row.cart or []),
             cart_at=_epoch(row.cart_at) if row.cart_at else None,
+            plan_state=row.plan_state or None,
+            queued=len(((row.plan_state or {}).get("steps")) or []),
             language_candidate=cast(Language | None, (row.context or {}).get("language_candidate")),
             language_streak=int((row.context or {}).get("language_streak") or 0),
             created_at=_epoch(row.created_at),
@@ -136,18 +161,24 @@ class SessionStore:
             return
         row.language = state.language
         row.pending = state.pending.model_dump() if state.pending else None
+        row.context = {
+            **(row.context or {}),
+            # Written even when None: a merged dict would otherwise keep an answered question
+            # forever and resume it on a later, unrelated turn.
+            "pending_clarification": (
+                state.pending_clarification.model_dump() if state.pending_clarification else None
+            ),
+            "language_candidate": state.language_candidate,
+            "language_streak": state.language_streak,
+        }
         row.mode = state.mode
         row.proposal_id = state.proposal_id
+        row.plan_state = state.plan_state
         row.cart = state.cart
         row.cart_at = (
             datetime.fromtimestamp(state.cart_at, tz=timezone.utc) if state.cart_at and state.cart else None
         )
         row.history = [turn.model_dump() for turn in state.history]
-        row.context = {
-            **(row.context or {}),
-            "language_candidate": state.language_candidate,
-            "language_streak": state.language_streak,
-        }
         row.updated_at = datetime.now(timezone.utc)
         db.commit()
 

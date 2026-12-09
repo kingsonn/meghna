@@ -1,0 +1,275 @@
+"""The setup slot queue: one durable list of things going on the shelf, with one open question.
+
+Both voices feed it — a spoken batch and a shelf photo — and the setup turn asks exactly one field
+of one item at a time (name, then quantity and unit, then price). The queue lives in the
+`catalog_batch` draft, so a restart, a second worker or a photo taken out of order loses nothing.
+"""
+
+from __future__ import annotations
+
+import re
+
+from sqlalchemy.orm import Session
+
+from app import messages, spoken
+from app.agent import drafts
+from app.services import units
+
+KIND = "catalog_batch"
+# Three slots per item, never more: a name, a quantity with its unit, a price.
+FIELDS = ("name", "quantity", "price")
+
+_ORDINALS = {
+    "pehla": 0, "pehle": 0, "pahla": 0, "first": 0, "पहला": 0, "पहले": 0, "पहिला": 0,
+    "doosra": 1, "doosre": 1, "dusra": 1, "dusre": 1, "doosri": 1, "second": 1,
+    "दूसरा": 1, "दूसरे": 1, "दुसरा": 1, "दुसऱ्या": 1,
+    "teesra": 2, "tisra": 2, "third": 2, "तीसरा": 2, "तिसरा": 2,
+    "chauta": 3, "fourth": 3, "चौथा": 3,
+}
+_DROP_WORDS = ("hata", "hatao", "nikal", "nikaal", "remove", "delete", "हटा", "हटाओ", "काढ")
+_BULK_PHRASES = ("yeh sab", "ye sab", "yeh saara", "ye saara", "sab samaan", "sab saman", "सारा सामान", "सगळं")
+_SOURCE_WORDS = {
+    "camera": ("camera", "photo", "tasveer", "फोटो", "कैमरा", "कॅमेरा", "shelf", "baghun", "बघून"),
+    "voice": ("bol", "bolo", "bata", "batao", "sun", "बोल", "बता", "सांग"),
+}
+
+
+def load(db: Session, shop_id: int) -> dict:
+    row = drafts.get_open(db, shop_id, KIND)
+    payload = dict(row.payload or {}) if row is not None else {}
+    payload.setdefault("items", [])
+    payload.setdefault("ask", None)
+    payload.setdefault("source_ask", False)
+    return payload
+
+
+def save(db: Session, shop_id: int, payload: dict) -> None:
+    drafts.put(db, shop_id, KIND, payload)
+
+
+def folded(name: str) -> str:
+    return re.sub(r"[^0-9a-z\u0900-\u097F]+", " ", (name or "").lower()).strip()
+
+
+def _merge_line(db: Session, shop_id: int, target: dict, line: dict, source: str) -> None:
+    name = (line.get("name") or "").strip()
+    if not name:
+        return
+    quantity = int(line.get("quantity") or 0)
+    unit = (line.get("unit") or "pc").strip().lower()
+    price = int(line.get("price_paise") or 0)
+
+    label = units.pack_label(unit)
+    pack = None
+    if label:
+        known = units.fixed_factor(label) or _stored_factor(db, shop_id, label)
+        if known is None:
+            pack, unit = label, "pc"
+        else:
+            factor, base = known
+            quantity, unit = units.convert(quantity, label, factor, base)
+
+    target.update(
+        {
+            "name": name,
+            "quantity": quantity,
+            "unit": unit,
+            "price_paise": price if price > 0 else int(target.get("price_paise") or 0),
+            "pack": pack if pack is not None else target.get("pack"),
+            "source": source,
+        }
+    )
+    target.setdefault("asked", [])
+
+
+def _stored_factor(db: Session, shop_id: int, label: str) -> tuple[int, str] | None:
+    row = units.factor_for(db, shop_id, label)
+    if row is None:
+        return None
+    return row.factor, row.base_unit
+
+
+def merge(db: Session, shop_id: int, lines: list[dict], source: str) -> dict:
+    """Add or update spoken/seen lines, one entry per product name."""
+    payload = load(db, shop_id)
+    by_name = {folded(item.get("name") or ""): item for item in payload["items"]}
+    for line in lines:
+        key = folded(line.get("name") or "")
+        if not key:
+            continue
+        item = by_name.get(key)
+        if item is None:
+            item = {"name": (line.get("name") or "").strip(), "quantity": 0, "unit": "pc",
+                    "price_paise": 0, "pack": None, "source": source, "asked": []}
+            payload["items"].append(item)
+            by_name[key] = item
+        _merge_line(db, shop_id, item, line, source)
+    save(db, shop_id, payload)
+    return payload
+
+
+def complete(payload: dict) -> bool:
+    return bool(payload.get("items")) and all(
+        item.get("price_paise") and item.get("quantity") and not item.get("pack")
+        for item in payload["items"]
+    )
+
+
+def priced_items(payload: dict) -> list[dict]:
+    return [
+        {"name": item["name"], "quantity": int(item["quantity"]), "unit": item["unit"],
+         "price_paise": int(item["price_paise"])}
+        for item in payload["items"]
+        if item.get("price_paise") and item.get("quantity") and not item.get("pack")
+    ]
+
+
+def _next_slot(payload: dict) -> dict | None:
+    for index, item in enumerate(payload.get("items") or []):
+        if item.get("pack"):
+            return {"item": index, "field": "pack"}
+        if not item.get("quantity"):
+            return {"item": index, "field": "quantity"}
+        if not item.get("price_paise"):
+            return {"item": index, "field": "price"}
+    return None
+
+
+def pending(payload: dict) -> dict | None:
+    return payload.get("ask") or None
+
+
+def ask_next(db: Session, shop_id: int, language: str) -> str | None:
+    """Set and speak the one missing field; None when the batch is complete."""
+    payload = load(db, shop_id)
+    slot = _next_slot(payload)
+    payload["ask"] = slot
+    save(db, shop_id, payload)
+    if slot is None:
+        return None
+    item = payload["items"][slot["item"]]
+    if slot["field"] == "pack":
+        return messages.setup_ask_pack(label=item["pack"], language=language)
+    if slot["field"] == "quantity":
+        return messages.setup_ask_quantity(name=item["name"], language=language)
+    return messages.setup_ask_price(name=item["name"], language=language)
+
+
+def read_back(payload: dict, language: str) -> str:
+    return messages.read_back_setup_stock(items=priced_items(payload), language=language)
+
+
+def _number(text: str) -> int | None:
+    return spoken.parse_number(text)
+
+
+_UNIT_WORDS = {
+    "बोतल": "bottle", "बाटली": "bottle", "पैकेट": "packet", "पाकीट": "packet",
+    "डिब्बा": "box", "किलो": "kg", "ग्राम": "g", "लीटर": "litre", "लिटर": "litre",
+}
+
+
+def _named_unit(text: str) -> str:
+    lowered = text.lower()
+    for unit in sorted(units.COUNT_UNITS, key=len, reverse=True):
+        if unit in lowered:
+            return unit
+    for word, unit in _UNIT_WORDS.items():
+        if word in text:
+            return unit
+    return "pc"
+
+
+def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, str | None]:
+    """Fill the open slot from one short answer. (handled, next question or read-back)."""
+    payload = load(db, shop_id)
+    slot = pending(payload)
+    if slot is None:
+        return False, None
+    item = payload["items"][slot["item"]]
+    value = _number(text)
+    print("SLOTDEBUG", slot, repr(text), value)
+    if value is None:
+        return False, None
+
+    if slot["field"] == "pack":
+        base = _named_unit(text)
+        units.remember(db, shop_id, item["pack"], base, value)
+        item["quantity"] = int(item["quantity"]) * value
+        item["unit"] = base
+        item["pack"] = None
+    elif slot["field"] == "quantity":
+        item["quantity"] = value
+        parsed = spoken.parse_stock_lines(text)
+        unit = parsed[0].unit if parsed and parsed[0].unit != "pc" else _named_unit(text)
+        label = units.pack_label(unit)
+        if label:
+            known = units.fixed_factor(label) or _stored_factor(db, shop_id, label)
+            if known is None:
+                item["pack"], item["unit"] = label, "pc"
+            else:
+                item["quantity"], item["unit"] = units.convert(value, label, known[0], known[1])
+        else:
+            item["unit"] = unit
+    else:
+        item["price_paise"] = value if "pais" in text.lower() else value * 100
+
+    item.setdefault("asked", []).append(slot["field"])
+    payload["ask"] = None
+    save(db, shop_id, payload)
+    if complete(payload):
+        return True, read_back(payload, language)
+    return True, ask_next(db, shop_id, language)
+
+
+def edit(db: Session, shop_id: int, transcript: str, language: str) -> str | None:
+    """A correction to the queue: "biscuit hata do", "doosre wale ka rate 25"."""
+    payload = load(db, shop_id)
+    if not payload["items"]:
+        return None
+    lowered = transcript.lower()
+    target = _target_index(payload, lowered)
+    if any(word in lowered for word in _DROP_WORDS) and target is not None:
+        dropped = payload["items"].pop(target)
+        payload["ask"] = None
+        save(db, shop_id, payload)
+        return messages.setup_item_dropped(name=dropped["name"], language=language)
+    if target is not None and re.search(r"(rate|price|daam|भाव|रेट)", lowered):
+        number = _number(transcript)
+        if number:
+            item = payload["items"][target]
+            item["price_paise"] = number if "pais" in lowered else number * 100
+            payload["ask"] = None
+            save(db, shop_id, payload)
+            return messages.setup_price_changed(
+                name=item["name"], price_paise=item["price_paise"], language=language
+            )
+    return None
+
+
+def _target_index(payload: dict, lowered: str) -> int | None:
+    for word, index in _ORDINALS.items():
+        if word in lowered and index < len(payload["items"]):
+            return index
+    for index, item in enumerate(payload["items"]):
+        key = folded(item["name"])
+        if key and key in lowered:
+            return index
+    return None
+
+
+def wants_source(text: str) -> bool:
+    lowered = text.lower()
+    return any(phrase in lowered for phrase in _BULK_PHRASES)
+
+
+def source_of(text: str) -> str | None:
+    lowered = text.lower()
+    for source, words in _SOURCE_WORDS.items():
+        if any(word in lowered for word in words):
+            return source
+    return None
+
+
+def clear(db: Session, shop_id: int) -> None:
+    drafts.mark(db, shop_id, KIND, "confirmed")

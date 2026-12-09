@@ -85,6 +85,16 @@ class SpokenItem:
     price_paise: int
 
 
+def parse_number(text: str) -> int | None:
+    """The first number in a short answer, digits or words: "bees rupaye" -> 20."""
+    tokens = _tokens(_norm(text))
+    for index in range(len(tokens)):
+        found = _number_at(tokens, index)
+        if found is not None:
+            return int(found[0])
+    return None
+
+
 def _norm(text: str) -> str:
     return text.translate(_DIGITS).lower().replace("₹", " ₹ ").replace("रु.", " rupaye ")
 

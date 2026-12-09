@@ -26,7 +26,20 @@ SKILL = Skill(
             "नाव लिहा",
             "ग्राहक जोडा",
         ),
-        ("en"): ("khata", "credit", "owes", "balance", "paid back", "add customer"),
+        ("en"): (
+            "khata",
+            "khaata",
+            "udhaar",
+            "udhar",
+            "udhari",
+            "credit",
+            "owes",
+            "balance",
+            "baaki hai",
+            "baki hai",
+            "paid back",
+            "add customer",
+        ),
     },
     body=(
         "A balance is what the khata says it is — never trust a mirrored number. A payment larger "

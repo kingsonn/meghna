@@ -112,6 +112,7 @@ class RoutedReasoningProvider:
         tools: list[ToolDoc],
         shop_context: dict,
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan:
         task = task_for_transcript(transcript)
         db = current_session()
@@ -126,7 +127,9 @@ class RoutedReasoningProvider:
             order = available(db, task, self.settings)
             if not order:
                 raise RoutingUnavailable("No free-tier model has budget left right now")
-            prompt = build_system_prompt(language=language, tools=tools, shop_context=shop_context)
+            prompt = build_system_prompt(
+                language=language, tools=tools, shop_context=shop_context, active_skills=active_skills
+            )
             tokens_in = _estimate_tokens(prompt, transcript, history)
             for spec in order:
                 remaining = deadline - time.monotonic()
@@ -137,7 +140,9 @@ class RoutedReasoningProvider:
                 provider = _provider_for(spec, self.settings)
                 started = time.monotonic()
                 try:
-                    plan = _run_with_deadline(provider, budget, transcript, language, tools, shop_context, history)
+                    plan = _run_with_deadline(
+                        provider, budget, transcript, language, tools, shop_context, history, active_skills
+                    )
                 except ProviderError as exc:
                     latency = int((time.monotonic() - started) * 1000)
                     _cooldown[spec.key] = datetime.now(timezone.utc) + timedelta(seconds=COOLDOWN_SECONDS)
@@ -188,7 +193,14 @@ class RoutedReasoningProvider:
 
 
 def _run_with_deadline(
-    provider, budget: float, transcript: str, language: Language, tools: list[ToolDoc], shop_context: dict, history: list[HistoryTurn]
+    provider,
+    budget: float,
+    transcript: str,
+    language: Language,
+    tools: list[ToolDoc],
+    shop_context: dict,
+    history: list[HistoryTurn],
+    active_skills: list[str] | None = None,
 ) -> Plan:
     """Call the provider, but stop waiting on it once `budget` seconds are gone.
 
@@ -202,6 +214,7 @@ def _run_with_deadline(
         tools=tools,
         shop_context=shop_context,
         history=history,
+        active_skills=active_skills,
     )
     try:
         return future.result(timeout=budget)
