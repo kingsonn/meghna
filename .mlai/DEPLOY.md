@@ -31,6 +31,33 @@ One resource group: ACR, a Container Apps environment, `meghna-api` (internal in
 8000, one warm replica so the back-office worker ticks) and `meghna-web` (public, nginx). Postgres is
 Supabase, not a container. Provider keys and the pooler DSN are Container App secrets, never build args.
 
+### Build and release
+
+`ACR Tasks are refused on this subscription` (`TasksOperationsNotAllowed`, no policy assignment
+behind it) and the coding workspace has no container runtime, so `az acr build` and a local
+`docker build` both fail there. The images are built by `.github/workflows/build-push.yml` on every
+push to `main` (or `workflow_dispatch`): a matrix of `backend/Dockerfile` and `Dockerfile`, pushed to
+`meghnacr1.azurecr.io/{meghna-api,meghna-web}` tagged with the **short commit sha** plus `latest`,
+with registry-cache buildx layers. The push credential is the registry admin user, stored as the
+repo secrets `ACR_USERNAME` / `ACR_PASSWORD`.
+
+Release is the image tag on the two apps:
+
+```bash
+SHA=$(git rev-parse --short=7 HEAD)
+az containerapp update -n meghna-api -g meghna-rg --image meghnacr1.azurecr.io/meghna-api:$SHA
+az containerapp update -n meghna-web -g meghna-rg --image meghnacr1.azurecr.io/meghna-web:$SHA
+```
+
+`az containerapp update --image` keeps env, secrets, ingress, probes and registry credentials, and
+creates a new revision; the api applies pending migrations on startup, so a successful deployment is
+only confirmed once the revision is `Healthy` and `GET /api/health` on the public host answers
+`{"status":"ok", ...}`. Check before the web app with
+`az containerapp revision list -n meghna-api -g meghna-rg`, and
+`az containerapp logs show -n meghna-api -g meghna-rg --revision <rev> --tail 25` when it is not.
+
+On a machine with Docker, the bicep path still works end to end:
+
 ```bash
 az acr login -n meghnacr1
 docker build -f backend/Dockerfile -t meghnacr1.azurecr.io/meghna-api:<tag> .
@@ -50,9 +77,15 @@ Three ingress rules that cost hours, all fixed in the committed template:
 - With `allowInsecure` unset, the internal api ingress 301s HTTP→HTTPS to `<internal fqdn>`, which no
   browser can follow. The api app is internal-only, so it sets `allowInsecure: true`.
 
-Rollback: redeploy the previous image tags (or `az deployment group create` with the previous
-deployment's parameters). The database is Supabase, untouched by a rollback. `docker compose down -v`
-deletes the local books — never on a shop with data.
+### Rollback
+
+The previous image is one tag: re-point both apps at it (in this deployment
+`meghnacr1.azurecr.io/meghna-api:7b09e2e-1529` and `meghna-web:7b09e2e-1529` ran before
+`4fe69dc`), or run `az deployment group create` with the previous deployment's parameters. A
+`containerapp update` rollback takes about a minute and creates a fresh revision, so the bad tag
+stays available for inspection. The database is Supabase and migrations are forward-only: a code
+rollback does not undo `apply_schema()`, so a schema change has to be reverted in SQL by hand.
+`docker compose down -v` deletes the local books — never on a shop with data.
 
 ## Environment contract
 
@@ -82,3 +115,5 @@ dependencies must come from a wheel or be copied from a builder stage.
 - A web-only image deployed on its own crashes: nginx cannot resolve the `api` upstream.
 - `POST /api/sessions` needs an `X-Device-Id` header (one shop per device, no login); without it the
   API answers 503 "Shop is not set up".
+- `ACR Tasks requests for the registry meghnacr1 ... are not permitted` is the subscription, not a
+  permission you can grant: use the GitHub Actions build above.

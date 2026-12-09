@@ -52,6 +52,18 @@ param cerebrasApiKey string = ''
 @secure()
 param sarvamApiKey string = ''
 
+@description('Sarvam speech-to-text model (saaras).')
+param sarvamSpeechModel string = 'saaras:v4'
+
+@description('Sarvam text-to-speech model (bulbul).')
+param sarvamTtsModel string = 'bulbul:v4-flash'
+
+@description('Default TTS voice, used when the language has no entry in sarvamTtsSpeakers.')
+param sarvamTtsSpeaker string = 'kavya_hi_conversational'
+
+@description('Per-language TTS voices as lang=voice pairs, comma separated.')
+param sarvamTtsSpeakers string = 'hi=kavya_hi_conversational,mr=ishita_mr_conversational,en=simran_enhi_customer'
+
 param demoShopSlug string = 'meghna-kirana'
 param apiCpu string = '0.5'
 param apiMemory string = '1Gi'
@@ -141,6 +153,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'LLM_PRIORITY', value: llmPriority }
             { name: 'CEREBRAS_API_KEY', secretRef: 'cerebras-api-key' }
             { name: 'SARVAM_API_KEY', secretRef: 'sarvam-api-key' }
+            { name: 'SARVAM_SPEECH_MODEL', value: sarvamSpeechModel }
+            { name: 'SARVAM_TTS_MODEL', value: sarvamTtsModel }
+            { name: 'SARVAM_TTS_SPEAKER', value: sarvamTtsSpeaker }
+            { name: 'SARVAM_TTS_SPEAKERS', value: sarvamTtsSpeakers }
             { name: 'BACKOFFICE_WORKER', value: 'true' }
             { name: 'BACKOFFICE_TICK_SECONDS', value: '15' }
             { name: 'REASONING_PROVIDER', value: 'auto' }
