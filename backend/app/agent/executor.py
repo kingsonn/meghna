@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.engine.engine import Engine
-from app.orchestrator.tools import ToolContext, ToolSpec
+from app.orchestrator.tools import SetupNeedsPrice, ToolContext, ToolSpec
 from app.providers.base import Plan, PlanStep
 
 logger = logging.getLogger(__name__)
@@ -45,17 +45,26 @@ class ExecutionReport:
     parked_at: int | None = None  # queue index of the parked write: everything after it waits
     pending: Any = None  # PendingIntent when parked
     repairs: int = 0
+    # A turn that asks and commands answers the question now and reads back the write: the read's
+    # sentence rides behind the proposal instead of being dropped.
+    answers: list[str] = field(default_factory=list)
+    # What still waits for the "haan": the parked write's own queue, not the reads already answered.
+    remaining: list[PlanStep] = field(default_factory=list)
 
     @property
     def spoken(self) -> str:
-        """The line the owner hears: the last say/ask, else the last tool reply."""
+        """The line the owner hears: the last say/ask, else the last tool reply, then the answers."""
+        head = ""
         for outcome in reversed(self.outcomes):
             if outcome.kind in {"said", "asked", "parked"} and outcome.text:
-                return outcome.text
-        for outcome in reversed(self.outcomes):
-            if outcome.text:
-                return outcome.text
-        return ""
+                head = outcome.text
+                break
+        if not head:
+            for outcome in reversed(self.outcomes):
+                if outcome.text:
+                    head = outcome.text
+                    break
+        return " ".join([head, *[text for text in self.answers if text]]).strip()
 
 
 class Executor:
@@ -82,13 +91,18 @@ class Executor:
                 logger.warning("tool cap %d reached, dropping %d queued steps", MAX_STEPS_RUN, len(steps) - index)
                 break
 
+            spec: ToolSpec | None = registry.TOOLS.get(step.tool or "") if step.kind == "tool" else None
+            if report.parked and (spec is None or spec.requires_confirmation):
+                # A read still answers now; another write and every say belong to the "haan" turn.
+                report.remaining.append(step)
+                continue
+
             if step.kind in {"say", "ask"}:
                 report.outcomes.append(
                     StepOutcome(kind="said" if step.kind == "say" else "asked", text=step.text or "")
                 )
                 continue
 
-            spec: ToolSpec | None = registry.TOOLS.get(step.tool or "")
             if spec is None:
                 report.repairs += 1
                 report.outcomes.append(
@@ -113,7 +127,12 @@ class Executor:
                 continue
 
             if spec.requires_confirmation:
-                proposal = spec.preflight(ctx, args) if spec.preflight else "…"
+                try:
+                    proposal = spec.preflight(ctx, args) if spec.preflight else "…"
+                except SetupNeedsPrice as exc:
+                    # A missing price is a question, not a failure: voice and the executor answer alike.
+                    report.outcomes.append(StepOutcome(kind="asked", tool=spec.name, text=exc.message))
+                    continue
                 row = self.engine.begin(
                     db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=proposal
                 )
@@ -129,7 +148,8 @@ class Executor:
                 report.parked = True
                 report.parked_at = index
                 report.outcomes.append(StepOutcome(kind="parked", tool=spec.name, text=proposal))
-                break  # writes end the turn: the queue resumes on the "haan"
+                report.answers = [o.text for o in report.outcomes if o.kind == "ran" and o.text]
+                continue  # writes end the turn for the books, not for a question already asked
 
             try:
                 result = spec.run(ctx, args)
@@ -149,6 +169,8 @@ class Executor:
                     status=getattr(result, "status", "answer"),
                 )
             )
+            if report.parked and result.reply:
+                report.answers.append(result.reply)
 
         return report
 

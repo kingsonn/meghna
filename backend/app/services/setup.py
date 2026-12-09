@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import cache, messages
+from app import cache, lexicon, messages
 from app.memory import working_memory
 from app.models import Product, Shop, ShopSetup
 from app.schemas import Language
@@ -32,24 +32,10 @@ READY = "ready"
 
 # What the owner says to mean "that is the whole shelf, let's open". Kept short on purpose: the
 # model handles everything else; this only makes the last, irreversible-looking step deterministic.
-DONE_PHRASES = (
-    "bas", "ready", "shuru", "start", "ho gaya", "hogaya", "chalu", "kaafi", "pura", "poora",
-    "shuru karo", "shuru karein", "start karo", "dukan shuru", "dukaan shuru",
-    "thats all", "that's all", "done", "finished", "all done",
-    "झाले", "पुरे", "चालू", "बस", "तैयार", "शुरू करो", "शुरू करें", "दुकान शुरू", "सुरू कर",
-)
+# The words live in `app/lexicon/<language>.json`.
+DONE_PHRASES = lexicon.done_phrases()
 
-_UNIT_WORDS = {
-    "kg": "kg", "kilo": "kg", "kilos": "kg", "kilogram": "kg", "किलो": "kg", "किलोग्राम": "kg",
-    "g": "g", "gram": "g", "grams": "g", "ग्राम": "g",
-    "ltr": "litre", "litre": "litre", "liter": "litre", "litres": "litre", "लीटर": "litre",
-    "ml": "ml", "मिली": "ml",
-    "pc": "pc", "piece": "pc", "pieces": "pc", "नग": "pc",
-    "packet": "packet", "packets": "packet", "pack": "packet", "पैकेट": "packet",
-    "dozen": "dozen", "दर्जन": "dozen",
-    "bottle": "bottle", "बोतल": "bottle",
-    "box": "box", "डिब्बा": "box",
-}
+_UNIT_WORDS = lexicon.setup_unit_words()
 
 
 class SetupNeedsStock(MeghnaError):

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.api.routes import current_shop
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Product, ProductAlias, PurchaseOrder, Supplier, SupplierProduct
+from app.models import Customer, Product, ProductAlias, PurchaseOrder, SaleHeader, Supplier, SupplierProduct
 from app.orchestrator.session_manager import SessionState
 from app.orchestrator.tools import (
     AddAliasArgs,
@@ -18,7 +18,10 @@ from app.orchestrator.tools import (
     DraftOrderArgs,
     EditOrderArgs,
     LinkSupplierArgs,
+    SaleLineArgs,
     SendOrderArgs,
+    StartSaleArgs,
+    TakePaymentArgs,
     ToolContext,
     TOOLS,
     UpdateSupplierArgs,
@@ -157,3 +160,23 @@ def test_help_and_back_to_idle_are_always_available(client, session_id):
     back = turn(client, session_id, "bas", language="hi").json()
     assert back["tool"] in ("back_to_idle", None)
     assert back["status"] in ("answer", "closed")
+
+
+def test_a_bill_keeps_the_customer_named_while_it_was_built():
+    """The payment turn rarely repeats the name: the bill carries it into the write."""
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+
+        TOOLS["start_sale"].run(
+            ctx, StartSaleArgs(items=[SaleLineArgs(product_name="Sugar", quantity=2)], customer_name="Savita")
+        )
+        TOOLS["take_payment"].run(ctx, TakePaymentArgs(payment_mode="cash"))
+
+        head = db.scalars(
+            select(SaleHeader).where(SaleHeader.shop_id == shop.id, SaleHeader.status == "confirmed")
+            .order_by(SaleHeader.id.desc())
+        ).first()
+        assert head is not None
+        customer = db.get(Customer, head.customer_id)
+        assert customer is not None and "savita" in customer.name.lower()

@@ -331,7 +331,13 @@ def test_save_and_open_commits_the_batch_and_opens_the_counter(client, empty_sho
 
     body = _turn(client, sid, "save kar do aur dukaan chalu kar do")
 
-    assert body["status"] == "saved"
+    # Two writes in one sentence are read back and wait for the owner's yes, never written off a word.
+    assert body["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert not db.scalars(select(Product)).all(), "the read-back wrote nothing"
+
+    saved = _turn(client, sid, "हाँ")
+    assert saved["status"] == "saved"
     with SessionLocal() as db:
         shop = _shop(db)
         assert {row.name for row in db.scalars(select(Product))} == {"atta", "sugar"}
@@ -374,3 +380,43 @@ def test_every_shelf_photo_needs_a_visible_price_or_a_zero(monkeypatch):
     """A missing price must arrive as 0, never as a guessed number."""
     line = vision.CatalogLine(product_name="atta", quantity=5, unit_label="kg")
     assert line.mrp_paise == 0
+
+
+# 11. What the model said versus what the words say ---------------------------
+
+
+def test_a_stock_line_the_model_only_talked_about_is_still_queued(client, empty_shop, scratchpad, monkeypatch):
+    """The planner answers with talk; the line still reaches the queue instead of being lost."""
+    from app.api import routes
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", _Planner(None, {}))
+    sid = _session(client)
+
+    body = _turn(client, sid, "दो किलो चीनी, नब्बे रुपये किलो")
+
+    assert body["status"] in ("answer", "needs_confirmation")
+    with SessionLocal() as db:
+        queued = slots.load(db, _shop(db).id)["items"]
+    assert [(item["name"], item["quantity"], item["unit"], item["price_paise"]) for item in queued] == [
+        ("चीनी", 2, "kg", 9000)
+    ]
+
+
+def test_a_new_line_after_a_read_back_is_queued_not_confirmed(client, empty_shop, scratchpad, monkeypatch):
+    """A stock line is never just a "haan": the parked batch waits and the new line joins the queue."""
+    from app.api import routes
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", _Planner(None, {}))
+    sid = _session(client)
+
+    first = _turn(client, sid, "दो किलो चीनी, नब्बे रुपये किलो")
+    assert first["status"] == "needs_confirmation"
+
+    second = _turn(client, sid, "चालीस किलो आटा, अठारह रुपये किलो")
+
+    assert second["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        queued = {item["name"]: item for item in slots.load(db, _shop(db).id)["items"]}
+        assert db.scalars(select(Product).where(Product.shop_id == _shop(db).id)).all() == []
+    assert set(queued) == {"चीनी", "आटा"}
+    assert queued["आटा"]["quantity"] == 40 and queued["आटा"]["price_paise"] == 1800

@@ -19,7 +19,8 @@ def read_back_sale(*, product: str, quantity: int, unit: str, total_paise: int, 
 
 
 def read_back_basket(
-    *, lines: list[str], total_paise: int, mode: str, extra_credit_paise: int, language: Language
+    *, lines: list[str], total_paise: int, mode: str, extra_credit_paise: int, language: Language,
+    customer_name: str = "",
 ) -> str:
     """One read-back for a whole basket, so a multi-item sale is confirmed once, not line by line."""
     amount = spoken_rupees(total_paise, language)
@@ -28,6 +29,7 @@ def read_back_basket(
                  "upi": {"hi": "यूपीआई", "mr": "यूपीआई", "en": "UPI"},
                  "credit": {"hi": "उधार", "mr": "उधारी", "en": "credit"}}[mode][language]
     listing = ", ".join(lines)
+    who = (customer_name or "").strip()
     khata = ""
     if extra_credit_paise:
         khata = {
@@ -35,11 +37,18 @@ def read_back_basket(
             "mr": f" खात्यात {format_rupees(extra_credit_paise, language)} अजून चढवू.",
             "en": f" And {format_rupees(extra_credit_paise, language)} more on his khata.",
         }[language]
+    on_khata = ""
+    if who and (mode == "credit" or extra_credit_paise):
+        on_khata = {
+            "hi": f" {who} के खाते में।",
+            "mr": f" {who} यांच्या खात्यात.",
+            "en": f" On {who}'s khata.",
+        }[language]
     if language == "hi":
-        return f"सुन लीजिए: {listing}. कुल {amount}, {mode_word}.{khata} सही है? 'हाँ' कहिए।"
+        return f"सुन लीजिए: {listing}. कुल {amount}, {mode_word}.{on_khata}{khata} सही है? 'हाँ' कहिए।"
     if language == "mr":
-        return f"ऐकून घ्या: {listing}. एकूण {amount}, {mode_word}.{khata} बरोबर आहे? 'हो' म्हणा."
-    return f"Here is the entry: {listing}. Total {displayed}, {mode_word}.{khata} Shall I save it? Say yes."
+        return f"ऐकून घ्या: {listing}. एकूण {amount}, {mode_word}.{on_khata}{khata} बरोबर आहे? 'हो' म्हणा."
+    return f"Here is the entry: {listing}. Total {displayed}, {mode_word}.{on_khata}{khata} Shall I save it? Say yes."
 
 
 def basket_saved(*, count: int, total_paise: int, language: Language) -> str:
@@ -103,20 +112,26 @@ def going_quiet(language: Language) -> str:
 def shop_info_reply(*, info: dict, language: Language) -> str:
     total = format_rupees(info["today_total_paise"], language)
     credit = format_rupees(info["customer_credit_paise"], language)
+    cash = format_rupees(info.get("today_cash_paise", 0), language)
+    upi = format_rupees(info.get("today_upi_paise", 0), language)
+    on_book = format_rupees(info.get("today_credit_paise", 0), language)
     if language == "hi":
         return (
             f"{info['name']}। आज {info['today_sales_count']} बिक्री, कुल {total}। "
+            f"इसमें {cash} नकद, {upi} यूपीआई, {on_book} उधार। "
             f"{info['product_count']} सामान सूची में, {info['low_stock_count']} का स्टॉक कम है। "
             f"उधार बाकी {credit}।"
         )
     if language == "mr":
         return (
             f"{info['name']}. आज {info['today_sales_count']} विक्री, एकूण {total}. "
+            f"त्यात {cash} रोख, {upi} यूपीआय, {on_book} उधारी. "
             f"यादीत {info['product_count']} वस्तू, {info['low_stock_count']} चा साठा कमी आहे. "
             f"उधारी बाकी {credit}."
         )
     return (
-        f"{info['name']}. Today: {info['today_sales_count']} sales totalling {total}. "
+        f"{info['name']}. Today: {info['today_sales_count']} sales totalling {total} — "
+        f"{cash} cash, {upi} UPI, {on_book} on credit. "
         f"{info['product_count']} products on the list, {info['low_stock_count']} low on stock. "
         f"Customer credit outstanding {credit}."
     )
@@ -163,6 +178,25 @@ def provider_failed(language: Language) -> str:
     return {"hi": "समझने वाली सेवा अभी जवाब नहीं दे रही। दोबारा कोशिश कीजिए।",
             "mr": "समजणारी सेवा आता उत्तर देत नाही. पुन्हा प्रयत्न करा.",
             "en": "The understanding service is not responding. Please try again."}[language]
+
+
+def low_confidence(language: Language, candidates: list[str]) -> str:
+    """One question naming what the assistant might have heard, when it is not sure."""
+    first, second = (candidates + ["", ""])[:2]
+    if first and second:
+        return {"hi": f"पक्का नहीं पता — {first} या {second}?",
+                "mr": f"नक्की कळलं नाही — {first} की {second}?",
+                "en": f"I am not sure — {first} or {second}?"}[language]
+    return {"hi": "ठीक से समझ नहीं आया। ज़रा फिर से बोलिए।",
+            "mr": "नीट समजलं नाही. पुन्हा सांगा.",
+            "en": "I did not catch that. Say it once more."}[language]
+
+
+def number_disagreement(name: str, heard: int, said: int, language: Language) -> str:
+    """The owner's digit against the model's: the question is which one is right."""
+    return {"hi": f"{name} — {spoken_count(heard, language)} या {spoken_count(said, language)}? आपने कितना कहा?",
+            "mr": f"{name} — {spoken_count(heard, language)} की {spoken_count(said, language)}? तुम्ही किती म्हणालात?",
+            "en": f"{name} — {heard} or {said}? Which did you say?"}[language]
 
 
 def generic_failure(language: Language) -> str:
@@ -340,6 +374,32 @@ def outstanding_summary(*, total_paise: int, debtors: list[tuple[str, int]], lan
     if language == "mr":
         return f"एकूण उधारी {total} बाकी आहे. सर्वाधिक: {top}."
     return f"Total credit outstanding {total}. Largest: {top}."
+
+
+def khata_moves(*, moves: list[dict], period: str, language: Language) -> str:
+    """What went on the book and what came off it in a window, by name."""
+    window = {"today": {"hi": "आज", "mr": "आज", "en": "today"}, "week": {"hi": "इस हफ़्ते", "mr": "या आठवड्यात", "en": "this week"}}[period][language]
+    if not moves:
+        return {
+            "hi": f"{window} उधार की कोई एंट्री नहीं हुई।",
+            "mr": f"{window} उधारीची कोणतीही नोंद झाली नाही.",
+            "en": f"No khata entries {window}.",
+        }[language]
+    charged = [move for move in moves if move["charged_paise"]]
+    paid = [move for move in moves if move["paid_paise"]]
+    charged.sort(key=lambda move: -move["charged_paise"])
+    parts = []
+    if charged:
+        who = "; ".join(
+            f"{move['customer']} {format_rupees(move['charged_paise'], language)}" for move in charged[:3]
+        )
+        parts.append({"hi": f"उधार चढ़ा: {who}", "mr": f"उधारी चढली: {who}", "en": f"On the khata: {who}"}[language])
+    if paid:
+        who = "; ".join(f"{move['customer']} {format_rupees(move['paid_paise'], language)}" for move in paid[:3])
+        parts.append({"hi": f"जमा हुआ: {who}", "mr": f"जमा झाले: {who}", "en": f"Paid in: {who}"}[language])
+    return {"hi": f"{window} ", "mr": f"{window} ", "en": f"{window.capitalize()}: "}[language] + {
+        "hi": "। ", "mr": ". ", "en": ". "
+    }[language].join(parts) + {"hi": "।", "mr": ".", "en": "."}[language]
 
 
 # ---- orders -------------------------------------------------------------
@@ -631,6 +691,19 @@ def setup_stock_saved(*, added: int, total: int, language: Language) -> str:
     return f"Added {added_word} items. The list now has {total_word}. " + setup_ask_more(language)
 
 
+def setup_shelf(*, items: list[dict], language: Language) -> str:
+    """What is actually on the shelf right now, by name: "चीनी 2 kg, मैगी 10 packet"."""
+    listed = ", ".join(f"{item['name']} {spoken_count(int(item['quantity']), language)} {item['unit']}"
+                       for item in items[:12])
+    more = "" if len(items) <= 12 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
+    count = spoken_count(len(items), language)
+    if language == "hi":
+        return f"दुकान में अभी {count} सामान हैं: {listed}{more}. " + setup_ask_more(language)
+    if language == "mr":
+        return f"दुकानात आत्ता {count} वस्तू आहेत: {listed}{more}. " + setup_ask_more(language)
+    return f"You have {count} items on the shelf: {listed}{more}. " + setup_ask_more(language)
+
+
 def read_back_setup_finish(*, items_count: int, language: Language) -> str:
     count = spoken_count(items_count, language)
     if language == "hi":
@@ -794,28 +867,39 @@ def shop_already_closed(language: Language) -> str:
     return "The shop is already closed."
 
 
-def read_back_shop_close(*, draft_items: int, cart_lines: int, language: Language) -> str:
-    """Closing asks once, and says out loud what is still unfinished."""
+def read_back_shop_close(
+    *, draft_items: int, cart_lines: int, language: Language, sales_count: int = 0, total_paise: int = 0
+) -> str:
+    """Closing asks once, and says out loud what is still unfinished — only what actually is."""
     if draft_items or cart_lines:
-        if language == "hi":
-            return (
-                f"अभी {draft_items} सामान सेटअप में और {cart_lines} चीज़ें बिल में अधूरी हैं। "
-                "दुकान बंद कर दूँ? 'हाँ' कहिए।"
-            )
-        if language == "mr":
-            return (
-                f"आत्ता {draft_items} वस्तू सेटअपमध्ये आणि {cart_lines} गोष्टी बिलात अपूर्ण आहेत. "
-                "दुकान बंद करू का? 'हो' म्हणा."
-            )
-        return (
-            f"Setup still has {draft_items} items and the bill has {cart_lines} lines unfinished. "
-            "Close the shop anyway? Say yes."
-        )
+        parts = {"hi": [], "mr": [], "en": []}
+        if cart_lines:
+            parts["hi"].append(f"बिल में {cart_lines} चीज़ें अधूरी हैं, वो पहले बिक्री में लिख दूँगा")
+            parts["mr"].append(f"बिलात {cart_lines} गोष्टी अपूर्ण आहेत, त्या आधी विक्रीत लिहीन")
+            parts["en"].append(f"the bill has {cart_lines} line(s) unfinished, saved as a sale first")
+        if draft_items:
+            parts["hi"].append(f"सेटअप में {draft_items} सामान पड़ा है")
+            parts["mr"].append(f"सेटअपमध्ये {draft_items} वस्तू आहे")
+            parts["en"].append(f"setup still has {draft_items} item(s) unsaved")
+        ask = {
+            "hi": "दुकान बंद कर दूँ? 'हाँ' कहिए।",
+            "mr": "दुकान बंद करू का? 'हो' म्हणा.",
+            "en": "Close the shop anyway? Say yes.",
+        }[language]
+        return f"{'; '.join(parts[language])} — {ask}" if language == "en" else f"{', '.join(parts[language])}। {ask}"
+    day = ""
+    if sales_count or total_paise:
+        amount = format_rupees(total_paise, language)
+        day = {
+            "hi": f"आज {sales_count} बिक्री, कुल {amount}। ",
+            "mr": f"आज {sales_count} विक्री, एकूण {amount}. ",
+            "en": f"Today {sales_count} sale(s), {amount} in all. ",
+        }[language]
     if language == "hi":
-        return "दुकान बंद कर दूँ? 'हाँ' कहिए।"
+        return f"{day}दुकान बंद कर दूँ? 'हाँ' कहिए।"
     if language == "mr":
-        return "दुकान बंद करू का? 'हो' म्हणा."
-    return "Shall I close the shop? Say yes."
+        return f"{day}दुकान बंद करू का? 'हो' म्हणा."
+    return f"{day}Shall I close the shop? Say yes."
 
 
 def shop_closed_ack(
@@ -989,6 +1073,13 @@ def cart_empty(language: Language) -> str:
 
 def sale_mode(language: Language) -> str:
     return _t(language, "बिक्री शुरू। क्या-क्या बेचना है?", "Sale started. What are we selling?", "विक्री सुरू. काय विकायचे आहे?")
+
+
+def customer_on_bill(*, customer: str, credit: bool, language: Language) -> str:
+    """The person named in the sentence, said back so the bill cannot land on the wrong khata."""
+    if credit:
+        return _t(language, f"{customer} के खाते में।", f"On {customer}'s khata.", f"{customer} च्या खात्यात.")
+    return _t(language, f"{customer} के नाम।", f"For {customer}.", f"{customer} च्या नावाने.")
 
 
 def cash_change(*, total_paise: int, received_paise: int, change_paise: int, language: Language) -> str:

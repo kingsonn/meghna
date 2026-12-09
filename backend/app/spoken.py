@@ -7,7 +7,9 @@ transcript deterministically and its values win over the model's, so a spoken li
 """
 
 import re
-from dataclasses import dataclass
+
+from app import lexicon
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
 _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -27,10 +29,11 @@ _WORDS: dict[str, int] = {
     "gyarah": 11, "barah": 12, "terah": 13, "chaudah": 14, "pandrah": 15,
     "solah": 16, "satrah": 17, "atharah": 18, "unnis": 19,
     "bees": 20, "बीस": 20, "twenty": 20,
-    "pachees": 25, "पच्चीस": 25,
+    "pachees": 25, "pachhees": 25, "pachis": 25, "पच्चीस": 25,
     "tees": 30, "तीस": 30, "thirty": 30,
     "chalees": 40, "chalis": 40, "चालीस": 40, "forty": 40,
-    "pachaas": 50, "pachas": 50, "pachah": 50, "pachash": 50, "पचास": 50, "fifty": 50,
+    "pachaas": 50, "pachas": 50, "pachah": 50, "pachash": 50, "पचास": 50, "pannas": 50, "पन्नास": 50, "fifty": 50,
+    "pachaanve": 95, "pachanve": 95, "पचानवे": 95, "पंचानवे": 95,
     "saath": 60, "साठ": 60, "sixty": 60,
     "sattar": 70, "सत्तर": 70, "seventy": 70,
     "assi": 80, "अस्सी": 80, "eighty": 80,
@@ -47,28 +50,42 @@ _FRACTIONS: dict[str, float] = {
     "dhai": 2.5, "ढाई": 2.5, "अढीच": 2.5,
 }
 
-_UNITS: dict[str, str] = {
-    "kilo": "kg", "kilos": "kg", "kg": "kg", "kgs": "kg", "kilogram": "kg",
-    "किलो": "kg", "किलोग्राम": "kg", "किलोचे": "kg",
-    "gram": "g", "grams": "g", "gm": "g", "g": "g", "gr": "g", "ग्राम": "g",
-    "litre": "litre", "liter": "litre", "ltr": "litre", "litres": "litre", "l": "litre", "लीटर": "litre",
-    "ml": "ml", "millilitre": "ml", "मिली": "ml",
-    "packet": "packet", "packets": "packet", "pkt": "packet", "paket": "packet", "पैकेट": "packet",
-    "pack": "packet", "packs": "packet",
-    "piece": "pc", "pieces": "pc", "pc": "pc", "pcs": "pc", "nag": "pc", "नग": "pc",
-    "dozen": "dozen", "darjan": "dozen", "darzen": "dozen", "दर्जन": "dozen",
-    "box": "box", "dabba": "box", "डिब्बा": "box", "पेटी": "box",
-    "peti": "box", "petti": "box",
-    "bag": "bag", "bori": "bag", "बोरी": "bag",
-    "carton": "carton", "cartons": "carton", "crate": "crate", "crates": "crate",
-    "bottle": "bottle", "bottles": "bottle", "बोतल": "bottle", "बाटली": "bottle",
-}
+_UNITS: dict[str, str] = lexicon.unit_words()
+
+# 11-99 in Devanagari, which is what Sarvam hands over for Hindi and Marathi. Without these the
+# price word sticks to the product name ("आटा अठारह") and a pack answer ("बारह बोतल") parses as
+# nothing. Marathi is listed only where its word differs from Hindi.
+_WORDS.update({
+    "ग्यारह": 11, "बारह": 12, "तेरह": 13, "चौदह": 14, "पंद्रह": 15, "सोलह": 16, "सत्रह": 17,
+    "अठारह": 18, "उन्नीस": 19,
+    "इक्कीस": 21, "बाईस": 22, "तेईस": 23, "चौबीस": 24, "छब्बीस": 26, "सत्ताईस": 27, "अट्ठाईस": 28,
+    "उनतीस": 29,
+    "इकतीस": 31, "बत्तीस": 32, "तैंतीस": 33, "चौंतीस": 34, "पैंतीस": 35, "छत्तीस": 36, "सैंतीस": 37,
+    "अड़तीस": 38, "उनतालीस": 39,
+    "इकतालीस": 41, "बयालीस": 42, "तैंतालीस": 43, "चवालीस": 44, "पैंतालीस": 45, "छियालीस": 46,
+    "सैंतालीस": 47, "अड़तालीस": 48, "उनचास": 49,
+    "इक्यावन": 51, "बावन": 52, "तिरेपन": 53, "चौवन": 54, "पचपन": 55, "छप्पन": 56, "सत्तावन": 57,
+    "अट्ठावन": 58, "उनसठ": 59,
+    "इकसठ": 61, "बासठ": 62, "तिरसठ": 63, "चौंसठ": 64, "पैंसठ": 65, "छियासठ": 66, "सड़सठ": 67,
+    "अड़सठ": 68, "उनहत्तर": 69,
+    "इकहत्तर": 71, "बहत्तर": 72, "तिहत्तर": 73, "चौहत्तर": 74, "पचहत्तर": 75, "छिहत्तर": 76,
+    "सतहत्तर": 77, "अठहत्तर": 78, "उन्यासी": 79,
+    "इक्यासी": 81, "बयासी": 82, "तिरासी": 83, "चौरासी": 84, "पचासी": 85, "छियासी": 86,
+    "सत्तासी": 87, "अट्ठासी": 88, "नवासी": 89,
+    "इक्यानवे": 91, "बानवे": 92, "तिरानवे": 93, "चौरानवे": 94, "छियानवे": 96, "सत्तानवे": 97,
+    "अट्ठानवे": 98, "निन्यानवे": 99,
+    "दहा": 10, "अकरा": 11, "बारा": 12, "तेरा": 13, "चौदा": 14, "पंधरा": 15, "सोळा": 16,
+    "सतरा": 17, "अठरा": 18, "एकोणीस": 19, "वीस": 20, "पंचवीस": 25, "एकोणतीस": 29, "चाळीस": 40,
+    "एकोणपन्नास": 49, "ऐंशी": 80, "नव्वद": 90, "शंभर": 100,
+    "barah": 12, "atharah": 18, "chaudah": 14, "pandrah": 15, "solah": 16, "satrah": 17,
+    "unnis": 19, "chalees": 40, "sath": 60, "sattar": 70, "assi": 80,
+})
 
 # "daal do", "laga do", "kar do": there the "do" is the verb's particle, not the number two.
 _PARTICLE_HEADS = {
     "daal", "dal", "डाल", "डालो", "laga", "lagao", "लगा", "लगाओ", "kar", "karo", "कर", "करो",
     "rakh", "rakho", "रख", "रखो", "de", "dena", "दे", "देना", "le", "lo", "ले", "लो",
-    "bata", "batao", "बता", "बताओ",
+    "bata", "batao", "बता", "बताओ", "rehne", "rahne", "रहने", "छोड़", "chhod",
 }
 _PARTICLES = {"do", "दो"}
 
@@ -86,7 +103,10 @@ _FILLER = {
 }
 
 _SPLIT = re.compile(r"[,;।\n]|(?:^|\s)(?:aur|और|ani|आणि|and)(?:\s|$)")
-_TOKEN = re.compile(r"[0-9]+(?:\.[0-9]+)?|[^\s,;।]+")
+_TOKEN = re.compile(r"[0-9]+(?:\.[0-9]+)?|[^\s,;।.!?]+")
+
+# "हाँ।" and "haan," are the same word: punctuation is stripped as its own character.
+_PUNCTUATION = {ord(c): " " for c in ".,!?;:\"'`।॥…-–—()[]{}"}
 
 
 @dataclass(frozen=True)
@@ -101,6 +121,8 @@ def parse_number(text: str) -> int | None:
     """The first number in a short answer, digits or words: "bees rupaye" -> 20."""
     tokens = _tokens(_norm(text))
     for index in range(len(tokens)):
+        if tokens[index] in _PARTICLES and index > 0 and tokens[index - 1] in _PARTICLE_HEADS:
+            continue  # "kar do" is a command, not two
         found = _number_at(tokens, index)
         if found is not None:
             return int(found[0])
@@ -146,6 +168,56 @@ def _unit_after(tokens: list[str], index: int) -> str | None:
     if index < len(tokens) and tokens[index] in _UNITS:
         return _UNITS[tokens[index]]
     return None
+
+
+# After a number these words make it money, not a count: "maggi 40 ka", "sabun 25 rupaye".
+_PRICE_TAILS = _CURRENCY | {"ka", "ke", "ki", "का", "के", "की", "cha", "चा", "ची"}
+
+
+def quantity_near(text: str, name: str, *, default: int = 0) -> int:
+    """The count the owner put beside the goods, for a plan that sent one by default instead.
+
+    "Fatima ko do maggi udhaar likh do": "do" is also a verb's particle, so a plan can read the
+    sentence as "give maggi" and send quantity 1. A number standing immediately beside the product's
+    name — "do maggi", "ek kilo maggi", "maggi char" — is that line's count, in whatever numerals
+    the owner spoke. Anything else returns `default`, so the plan's own reading is kept.
+    """
+    tokens = _tokens(_norm(text))
+    names = _tokens(_norm(name))
+    if not tokens or not names:
+        return default
+    for index in range(len(tokens) - len(names) + 1):
+        if tokens[index : index + len(names)] != names:
+            continue
+        return _count_beside(tokens, index, len(names)) or default
+    return default
+
+
+def _count_beside(tokens: list[str], index: int, length: int) -> int | None:
+    for spot in (index - 1, index - 2):
+        if spot < 0:
+            continue
+        between = tokens[spot + 1 : index]
+        if any(word not in _UNITS for word in between):
+            continue
+        if tokens[spot] in _PARTICLES and spot > 0 and tokens[spot - 1] in _PARTICLE_HEADS:
+            continue
+        found = _number_at(tokens, spot)
+        if found and found[1] == 1:
+            return _as_count(found[0])
+    after = index + length
+    found = _number_at(tokens, after)
+    if found and found[1] == 1 and (after + 1 >= len(tokens) or tokens[after + 1] not in _PRICE_TAILS):
+        return _as_count(found[0])
+    return None
+
+
+def _as_count(value: float) -> int | None:
+    """A count is a whole number a shop sells in one line; money and 0/1 are never a count here."""
+    count = int(value)
+    if count != value or count < 2 or count > 99:
+        return None
+    return count
 
 
 def _price_paise(value: float) -> int:
@@ -212,8 +284,10 @@ def parse_line(segment: str) -> SpokenItem | None:
             names.append(token)
         index += 1
     name = " ".join(names).strip()
-    if not name or not numbers_seen:
+    if not numbers_seen:
         # "namaste kaise ho" is not a stock line; only numbers make one.
+        return None
+    if not name and not price:
         return None
     # A fractional quantity in a big unit belongs in the small one: 1.5 kg -> 1500 g.
     if quantity and quantity != int(quantity) and unit in {"kg", "litre", "l"}:
@@ -236,7 +310,15 @@ def parse_stock_lines(text: str) -> list[SpokenItem]:
     items: list[SpokenItem] = []
     for segment in _SPLIT.split(_norm(text)):
         item = parse_line(segment or "")
-        if item and (item.name or item.price_paise):
+        if item is None:
+            continue
+        if not item.name and item.price_paise:
+            # "do kilo chini, nabbe rupaye kilo": the price came after the comma, on its own. It
+            # belongs to the line just said, not to nothing.
+            if items and not items[-1].price_paise:
+                items[-1] = replace(items[-1], price_paise=item.price_paise)
+            continue
+        if item.name or item.price_paise:
             items.append(item)
     return items
 
@@ -288,6 +370,53 @@ def says(text: str, phrases: tuple[str, ...] | list[str]) -> bool:
     return False
 
 
+def detect_closing(text: str) -> bool:
+    """True when a short utterance is the owner wrapping up, so the assistant should go quiet.
+
+    Naming the shop ("dukaan band kar do") is the counter's close of day, not the assistant nodding
+    off, so a counter word vetoes it.
+    """
+    cleaned = " ".join(text.lower().split()).strip(" .!?।")
+    if not cleaned:
+        return False
+    if any(word in cleaned for word in lexicon.phrases("counter")):
+        return False
+    return any(phrase in cleaned for phrase in lexicon.closing_phrases())
+
+
+def detect_confirmation(text: str) -> str | None:
+    """`yes` / `no` for a turn that states agreement or refusal, wherever the word sits in it."""
+    cleaned = " ".join(text.lower().split())
+    if not cleaned:
+        return None
+    # Speech-to-text writes Hindi sentences with a danda ("हाँ।") and often a comma; strip punctuation
+    # as separate characters so "हाँ।" still counts as the yes word "हाँ".
+    words = set(cleaned.translate(_PUNCTUATION).split())
+    if any(word in lexicon.reject_words() for word in words) or says(cleaned, ("नहीं करो", "नको")):
+        return "no"
+    if any(word in lexicon.confirm_words() for word in words) or says(cleaned, ("kar do", "हाँ जी")):
+        return "yes"
+    return None
+
+
+def read_turn(text: str) -> str | None:
+    """What a short turn is on its own: `confirm`, `reject` or `close`; None when it is a command.
+
+    This is the fallback reading for a provider that has no opinion (the offline mock) and the
+    cross-check for one that does. It is deliberately narrow — a long sentence is never steered by it,
+    because "nahi, do kilo dena" is a correction and only the planner can tell the difference.
+    """
+    cleaned = " ".join(text.lower().split())
+    if not cleaned or len(cleaned.split()) > 5:
+        return None
+    if any(word in cleaned for word in lexicon.phrases("counter")):
+        return None
+    if detect_closing(cleaned):
+        return "close"
+    verdict = detect_confirmation(cleaned)
+    return {"yes": "confirm", "no": "reject"}.get(verdict or "")
+
+
 def detect_small_talk(text: str) -> str | None:
     """Whether a turn is just conversation ("namaste", "kaise ho"), so the answer can be human.
 
@@ -324,23 +453,45 @@ def merge_stock(model_items: list[dict], transcript: str) -> list[dict]:
     """
     parsed = parse_stock_lines(transcript)
     merged: list[dict] = []
+    matches: list[tuple[dict, object | None]] = []
     for item in model_items:
         line = dict(item)
-        for spoken in parsed:
-            if _same_name(line.get("name", ""), spoken.name):
-                if not line.get("quantity"):
-                    line["quantity"] = spoken.quantity
+        match = None
+        for spoken_line in parsed:
+            if _same_name(line.get("name", ""), spoken_line.name):
+                match = spoken_line
+                quantity = int(line.get("quantity") or 0)
+                if not quantity:
+                    line["quantity"] = spoken_line.quantity
                 if not line.get("price_paise"):
-                    line["price_paise"] = spoken.price_paise
-                if (line.get("unit") or "pc") == "pc" and spoken.unit != "pc":
-                    line["unit"] = spoken.unit
+                    line["price_paise"] = spoken_line.price_paise
+                elif spoken_line.price_paise:
+                    # The words carry the number; a model that heard "pachanve" as 55 may not
+                    # overrule the token the transcript actually holds.
+                    line["price_paise"] = spoken_line.price_paise
+                # A generic count yields to the unit the owner said: "paanch peti" is five boxes of
+                # bottles, not five packets. A count already converted to its base amount (120 pc
+                # for "das dozen") is left alone.
+                generic = (line.get("unit") or "pc").strip().lower() in ("pc", "packet")
+                if generic and spoken_line.unit not in ("pc", "packet"):
+                    if not quantity or quantity == spoken_line.quantity:
+                        line["unit"] = spoken_line.unit
                 break
         merged.append(line)
-    for spoken in parsed:
-        if not any(_same_name(line.get("name", ""), spoken.name) for line in merged):
+        matches.append((line, match))
+    for spoken_line in parsed:
+        if not any(_same_name(line.get("name", ""), spoken_line.name) for line in merged):
             merged.append(
-                {"name": spoken.name, "quantity": spoken.quantity, "unit": spoken.unit, "price_paise": spoken.price_paise}
+                {"name": spoken_line.name, "quantity": spoken_line.quantity,
+                 "unit": spoken_line.unit, "price_paise": spoken_line.price_paise}
             )
+    # One spoken price belongs to the line it was said after. When the model spread it over several
+    # lines and the transcript names fewer prices, the unpriced lines are asked, not guessed at.
+    priced_parsed = [spoken_line for spoken_line in parsed if spoken_line.price_paise]
+    if priced_parsed and sum(1 for line, _ in matches if line.get("price_paise")) > len(priced_parsed):
+        for line, match in matches:
+            if match is not None and not match.price_paise:
+                line["price_paise"] = 0
     return merged
 
 
@@ -348,13 +499,7 @@ def merge_stock(model_items: list[dict], transcript: str) -> list[dict]:
 # Both the parked-answer path and the setup draft resolve "doosra" here, so one sentence means the
 # same thing whichever question is open.
 
-ORDINALS: dict[str, int] = {
-    "pehla": 0, "pehle": 0, "pahla": 0, "first": 0, "पहला": 0, "पहले": 0, "पहिला": 0,
-    "doosra": 1, "doosre": 1, "dusra": 1, "dusre": 1, "doosri": 1, "second": 1,
-    "दूसरा": 1, "दूसरे": 1, "दुसरा": 1, "दुसऱ्या": 1,
-    "teesra": 2, "tisra": 2, "third": 2, "तीसरा": 2, "तिसरा": 2,
-    "chauta": 3, "fourth": 3, "चौथा": 3,
-}
+ORDINALS: dict[str, int] = lexicon.ordinals()
 
 
 def ordinal(text: str) -> int | None:

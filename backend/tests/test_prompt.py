@@ -77,3 +77,28 @@ def test_a_plan_the_model_copies_survives_the_parser(language):
     _, answer = examples_for(language, ["sale"])[0]
     parsed = parse_plan_json(answer)
     assert parsed.tool == "start_sale", re.sub(r"\s+", " ", answer)
+
+
+def test_the_setup_prompt_keeps_an_unpriced_line_in_the_queue():
+    """The queue asks for a missing price; a prompt that refuses the call loses the item instead."""
+    from app.providers.prompt import SETUP_TEMPLATE
+
+    assert "price_paise 0" in SETUP_TEMPLATE
+    assert "do not call the tool" not in SETUP_TEMPLATE.lower()
+
+
+def test_a_plan_wrapped_under_a_mistyped_key_keeps_its_tool():
+    """Azure's gpt-oss once answered {"final{": {...}} with reply/reading beside it: the tool was lost."""
+    from app.providers.base import parse_plan_json
+
+    raw = (
+        '{"final{": {"tool": "start_sale", "arguments": {"items": [{"product_name": "चीनी", '
+        '"quantity": 2}], "payment_mode": "cash", "customer_name": "सविता"}}, '
+        '"reply": null, "reading": "command", "confidence": 0.99, "alternatives": []}'
+    )
+
+    plan = parse_plan_json(raw)
+
+    assert plan.tool == "start_sale"
+    assert plan.arguments["customer_name"] == "सविता"
+    assert plan.confidence == 0.99

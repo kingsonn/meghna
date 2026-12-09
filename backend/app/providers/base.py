@@ -8,7 +8,7 @@ import json
 import logging
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas import Language
 
@@ -48,6 +48,19 @@ class Plan(BaseModel):
     arguments: dict[str, Any] = Field(default_factory=dict)
     reply: str | None = Field(default=None, description="Spoken answer when no tool is called")
     steps: list[PlanStep] = Field(default_factory=list, description="Optional queued steps; at most three")
+    reading: str = Field(
+        default="",
+        description="What the provider believes the owner meant: command | confirm | reject | close | greeting | question",
+    )
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0, description="How sure the provider is of this reading")
+    alternatives: list[str] = Field(
+        default_factory=list, description="The other readings worth naming when confidence is low"
+    )
+
+    @field_validator("reading")
+    @classmethod
+    def _reading_word(cls, value: str) -> str:
+        return (value or "").strip().lower()[:24]
 
     @model_validator(mode="after")
     def _steps_shape(self) -> "Plan":
@@ -150,6 +163,20 @@ def parse_plan_json(raw: str) -> Plan:
         if len(wrapped) == 1:
             logger.info("plan arrived wrapped in %r; unwrapped", next(iter(payload)))
             payload = wrapped[0]
+    # The same model also mistypes the wrapper key ("final{") while still filling in `reply` and
+    # `reading` beside it. Those are contract fields, so the rule above does not fire and the turn's
+    # tool is silently lost. When no tool came out but one nested object carries a tool, take it and
+    # let its own fields win; this is a wrapper repair, not a second guess at the plan.
+    if payload.get("tool") is None:
+        wrapped = [value for key, value in payload.items()
+                   if isinstance(value, dict) and isinstance(value.get("tool"), str) and value["tool"]]
+        if len(wrapped) == 1:
+            inner = dict(wrapped[0])
+            for key, value in payload.items():
+                if key not in inner and value not in (None, "", [], {}):
+                    inner[key] = value
+            logger.info("plan's tool arrived wrapped under a mistyped key; unwrapped")
+            payload = inner
     unexpected = sorted(set(payload) - set(Plan.model_fields))
     if unexpected:
         logger.info("plan had unexpected keys, dropped: %s", ", ".join(unexpected))

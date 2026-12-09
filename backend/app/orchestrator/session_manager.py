@@ -66,6 +66,12 @@ class SessionState:
     proposal_id: str | None = None
     cart: list = field(default_factory=list)
     cart_at: float | None = None
+    # The customer named while the bill was being built ("Savita ke liye"). The payment turn rarely
+    # repeats the name, so the bill carries it to the write instead of losing it.
+    bill_customer: str | None = None
+    # The goods the shop last named, so "ek bottle" or "उसमें से एक" has something to point at
+    # without the owner repeating a name the agent already heard.
+    last_product: str | None = None
     language_candidate: Language | None = None
     language_streak: int = 0
     last_skills: list[str] = field(default_factory=list)
@@ -151,6 +157,8 @@ class SessionStore:
             queued=len(((row.plan_state or {}).get("steps")) or []),
             language_candidate=cast(Language | None, (row.context or {}).get("language_candidate")),
             language_streak=int((row.context or {}).get("language_streak") or 0),
+            bill_customer=(row.context or {}).get("bill_customer"),
+            last_product=(row.context or {}).get("last_product"),
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
         )
@@ -174,6 +182,10 @@ class SessionStore:
             ),
             "language_candidate": state.language_candidate,
             "language_streak": state.language_streak,
+            # The session is rebuilt from this row every turn, so a customer or product named on
+            # the last turn is gone unless it is written here.
+            "bill_customer": state.bill_customer,
+            "last_product": state.last_product,
         }
         row.mode = state.mode
         row.proposal_id = state.proposal_id

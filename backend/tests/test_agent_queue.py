@@ -8,7 +8,7 @@ from app.api import routes
 from app.api.routes import current_shop
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Product, VoiceSession
+from app.models import Product, PurchaseOrder, VoiceSession
 from app.orchestrator.tools import AddAliasArgs, ToolContext, TOOLS
 from app.providers.base import Plan, PlanStep
 from app.seed import load_demo_data, reset_demo_data
@@ -91,6 +91,8 @@ def test_the_open_bill_survives_a_lost_session_cart(client, stocked_shop, monkey
         [
             Plan(tool="start_sale", arguments={}),
             Plan(tool="add_item", arguments={"product_name": "Parle-G Biscuits", "quantity": 2}),
+            # "haan" with nothing parked is the planner's turn to read: it answers and does nothing.
+            Plan(reply="हाँ, बोलिए।", reading="confirm"),
             Plan(tool="read_total", arguments={}),
         ],
     )
@@ -255,3 +257,148 @@ def test_a_rejected_write_cancels_the_rest_of_the_sentence(client, stocked_shop,
     assert cancelled["trace"]["queued"] == 0
     with SessionLocal() as db:
         assert db.get(VoiceSession, session_id).plan_state is None
+
+
+def test_a_command_the_model_only_talked_about_is_planned_again(client, stocked_shop, monkeypatch):
+    """A plan that reads the turn as work and calls nothing parks nothing.
+
+    The owner's next "haan" then has nothing to confirm, so the same turn is planned once more with
+    the mistake named; the answer the owner hears is what the second call did.
+    """
+    scripted = _script(
+        monkeypatch,
+        [
+            Plan(reply="Fatima ke udhaar mein do maggi likh di, sahi hai?", reading="command"),
+            Plan(tool="get_shop_info", arguments={}, reading="question"),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    body = _turn(client, session_id, "Fatima ko do maggi udhaar likh do").json()
+
+    assert scripted.asked == 2
+    assert body["tool"] == "get_shop_info"
+    assert "sahi hai" not in body["reply"]
+
+
+def test_a_question_answered_without_a_tool_is_not_planned_again(client, stocked_shop, monkeypatch):
+    """Only a turn that says the owner asked for work earns the second call; an answer is an answer."""
+    scripted = _script(
+        monkeypatch,
+        [Plan(reply="dukaan khuli hai.", reading="question")],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    body = _turn(client, session_id, "dukaan khuli hai?").json()
+
+    assert scripted.asked == 1
+    assert body["status"] == "answer"
+
+
+def test_a_read_answered_before_a_parked_write_is_still_spoken(client, stocked_shop, monkeypatch):
+    """ "Make it 25 and tell me how many are left": the count is answered now, the price waits."""
+    before = _stock_of("Parle-G Biscuits")
+    _script(
+        monkeypatch,
+        [
+            Plan(
+                steps=[
+                    PlanStep(kind="tool", tool="check_stock", arguments={"product_name": "Parle-G Biscuits"}),
+                    PlanStep(
+                        kind="tool",
+                        tool="set_price",
+                        arguments={"product_name": "Parle-G Biscuits", "price_paise": 2500},
+                    ),
+                ]
+            )
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    body = _turn(client, session_id, "Parle-G ka daam 25 karo aur batao kitna bacha hai").json()
+
+    assert body["status"] == "needs_confirmation"
+    assert body["tool"] == "set_price"
+    assert str(before) in body["reply"], f"the count was left out of the line: {body['reply']!r}"
+    assert "25" in body["reply"]
+
+    confirmed = _turn(client, session_id, "haan").json()
+
+    assert confirmed["status"] == "saved"
+    with SessionLocal() as db:
+        product = db.scalars(select(Product).where(Product.name == "Parle-G Biscuits")).first()
+        assert product.price_paise == 2500
+
+
+def test_a_drafted_order_is_sent_by_the_next_yes(client, stocked_shop, monkeypatch):
+    """A draft ends in "send it?"; the send is parked so the owner's "haan" sends it.
+
+    Before this, the yes turn planned send_order afresh, spoke the same read-back again and left the
+    order unwritten however many times the owner agreed.
+    """
+    _script(monkeypatch, [Plan(tool="draft_order", arguments={}, reading="command")])
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    drafted = _turn(client, session_id, "jo stock kam hai wo mangwa do").json()
+
+    assert drafted["status"] == "needs_confirmation"
+    assert drafted["tool"] == "send_order"
+
+    sent = _turn(client, session_id, "haan").json()
+
+    assert sent["status"] == "saved"
+    with SessionLocal() as db:
+        assert db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.id.desc())).first() is not None
+
+
+def test_a_yes_with_nothing_parked_is_read_as_work(client, stocked_shop, monkeypatch):
+    """ "usme se ek kilo bech do" answered with the confirm tool, with nothing waiting to confirm.
+
+    The turn is planned once more with that said plainly, so the words become the sale instead of
+    the owner hearing "'haan' ya 'nahi' kahiye" to a question they never asked.
+    """
+    scripted = _script(
+        monkeypatch,
+        [
+            Plan(tool="confirm", arguments={}, reading="command"),
+            Plan(tool="get_shop_info", arguments={}, reading="command"),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    body = _turn(client, session_id, "usme se ek kilo bech do").json()
+
+    assert scripted.asked == 2
+    assert body["tool"] == "get_shop_info"
+
+
+def test_a_sale_with_no_product_named_uses_the_one_last_talked_about(client, stocked_shop, monkeypatch):
+    """ "ek packet bech do" names no product: the goods are the ones the last turn priced.
+
+    The repair call is told the shop's last product; a call that keeps a different item is left as
+    the model planned it.
+    """
+    scripted = _script(
+        monkeypatch,
+        [
+            Plan(tool="set_price", arguments={"product_name": "Sugar", "price_paise": 4500}, reading="command"),
+            Plan(
+                tool="start_sale",
+                arguments={"items": [{"product_name": "Milk", "quantity": 1}], "payment_mode": "cash"},
+                reading="command",
+            ),
+            Plan(
+                tool="start_sale",
+                arguments={"items": [{"product_name": "Sugar", "quantity": 1}], "payment_mode": "cash"},
+                reading="command",
+            ),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    _turn(client, session_id, "cheeni ka daam 45 karo")
+    _turn(client, session_id, "haan")
+    body = _turn(client, session_id, "ek packet bech do").json()
+
+    assert scripted.asked == 3
+    assert "चीनी" in body["reply"] or "Sugar" in body["reply"]

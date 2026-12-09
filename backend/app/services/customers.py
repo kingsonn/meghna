@@ -1,6 +1,8 @@
 """Customer service: name lookup and creation for credit entries."""
 
 import logging
+from datetime import datetime
+from typing import Any
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
@@ -124,6 +126,49 @@ def total_credit_paise(db: Session, shop_id: int) -> int:
         .where(Customer.shop_id == shop_id)
     )
     return int(total or 0)
+
+
+def book(db: Session, shop_id: int, limit: int = 80) -> list[dict[str, Any]]:
+    """Every customer beside what the khata says they owe: the book the model is shown each turn.
+
+    Whoever owes most comes first, so a shop with more names than the limit still shows the
+    balances that matter; the rest are there by name.
+    """
+    rows = db.execute(
+        select(Customer.name, _balance_expr().label("balance"))
+        .outerjoin(KhataEntry, KhataEntry.customer_id == Customer.id)
+        .where(Customer.shop_id == shop_id)
+        .group_by(Customer.id, Customer.name)
+    ).all()
+    ordered = sorted(rows, key=lambda row: (-int(row.balance or 0), row.name))
+    return [{"name": name, "owes_paise": int(balance or 0)} for name, balance in ordered[:limit]]
+
+
+def moves_since(db: Session, shop_id: int, since: datetime) -> list[dict[str, Any]]:
+    """Khata activity since a moment, per customer: what went on the book and what came off it."""
+    charged = func.coalesce(
+        func.sum(case((KhataEntry.entry_type == "payment", 0), else_=KhataEntry.amount_paise)), 0
+    )
+    paid = func.coalesce(
+        func.sum(case((KhataEntry.entry_type == "payment", KhataEntry.amount_paise), else_=0)), 0
+    )
+    rows = db.execute(
+        select(Customer.name, charged, paid)
+        .join(Customer, Customer.id == KhataEntry.customer_id)
+        .where(KhataEntry.shop_id == shop_id, KhataEntry.created_at >= since)
+        .group_by(Customer.id, Customer.name)
+        .order_by(Customer.name)
+    ).all()
+    return [
+        {"customer": name, "charged_paise": int(on_book or 0), "paid_paise": int(off_book or 0)}
+        for name, on_book, off_book in rows
+    ]
+
+
+def start_of_today(db: Session) -> datetime:
+    """Midnight on the database's clock, never this process's: the rows are stamped by Postgres."""
+    now = db.scalar(select(func.now()))
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 def record_payment(

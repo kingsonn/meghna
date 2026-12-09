@@ -1,6 +1,6 @@
 """Shop talk parsed without a model: numbers, units and prices the owner actually said."""
 
-from app.spoken import merge_stock, parse_stock_lines
+from app.spoken import merge_stock, parse_number, parse_stock_lines
 
 
 def test_hinglish_line_gives_name_quantity_and_price():
@@ -62,3 +62,43 @@ def test_a_line_the_model_missed_is_not_dropped():
     )
     assert [line["name"] for line in merged] == ["cheeni", "chawal"]
     assert merged[1]["price_paise"] == 7000
+
+
+def test_a_count_already_converted_to_base_units_is_not_converted_again():
+    merged = merge_stock(
+        [{"name": "अंडे", "quantity": 120, "unit": "pc", "price_paise": 400}],
+        "दस दर्जन अंडे, चार रुपये अंडा",
+    )
+    assert merged[0]["quantity"] == 120
+    assert merged[0]["unit"] in ("pc", "dozen")
+
+    copied = merge_stock(
+        [{"name": "अंडे", "quantity": 10, "unit": "pc", "price_paise": 0}],
+        "दस दर्जन अंडे",
+    )
+    assert copied[0]["unit"] == "dozen", "the model copied the count, so the spoken pack unit applies"
+
+
+def test_devanagari_compound_numbers_parse():
+    assert parse_number("अठारह") == 18
+    assert parse_number("बारह") == 12
+    assert parse_number("पचानवे") == 95
+    assert parse_number("पन्नास") == 50
+
+
+def test_a_count_beside_the_goods_is_read_even_when_it_is_also_a_verb():
+    """The plan can hear "do maggi" as "give maggi" and default the quantity; the words still say two."""
+    from app.spoken import quantity_near
+
+    assert quantity_near("Fatima ko do maggi udhaar likh do", "maggi") == 2
+    assert quantity_near("do kilo cheeni de do", "cheeni") == 2
+    assert quantity_near("maggi char bottle bech do", "maggi") == 4
+
+
+def test_money_beside_the_goods_is_not_a_count():
+    from app.spoken import quantity_near
+
+    assert quantity_near("maggi 40 rupaye", "maggi") == 0
+    assert quantity_near("maggi 40 ka", "maggi") == 0
+    assert quantity_near("maggi bech do", "maggi") == 0
+    assert quantity_near("Savita ko 500 diye", "maggi") == 0

@@ -1,0 +1,9 @@
+{
+  "language": "en",
+  "confirm": ["yes", "yeah", "ok", "okay", "confirm"],
+  "reject": ["no", "cancel"],
+  "counter": ["shop", "store", "counter"],
+  "closing": ["bye", "goodbye", "thank you", "thanks", "no thanks", "that's all", "that is all"],
+  "ordinals": {"first": 0, "second": 1, "third": 2, "fourth": 3},
+  "done": ["ready", "start", "start karo", "thats all", "that's all", "done", "finished", "all done"]
+}

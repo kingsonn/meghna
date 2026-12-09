@@ -53,6 +53,9 @@ def info(db: Session, shop: Shop) -> dict:
         "customer_count": customer_count,
         "today_sales_count": today.count,
         "today_total_paise": today.total_paise,
+        "today_cash_paise": today.cash_paise,
+        "today_upi_paise": today.upi_paise,
+        "today_credit_paise": today.credit_paise,
         "low_stock_count": analytics.low_stock_count(db, shop.id),
         "customer_credit_paise": analytics.customer_credit_total(db, shop.id),
     }

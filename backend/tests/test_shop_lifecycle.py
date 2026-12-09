@@ -173,3 +173,41 @@ def test_the_day_rollup_counts_khata_charges_apart_from_cash():
         assert totals.cash_paise == rice.price_paise
         assert totals.credit_paise == rice.price_paise
         assert totals.total_paise == 2 * rice.price_paise
+
+
+def test_closing_with_a_bill_on_the_counter_saves_it_first(client, monkeypatch):
+    """A bill rung up before "dukaan band kar do" is money earned, not something to drop on close."""
+    from app.api import routes
+    from app.providers.base import Plan
+
+    class TwoPlans:
+        name = "two-plans"
+
+        def __init__(self) -> None:
+            self.plans = [
+                Plan(tool="start_sale", arguments={"product_name": "Atta", "quantity": 1}, reply=""),
+                Plan(tool="close_shop", arguments={}, reply=""),
+            ]
+
+        def plan(self, **_kwargs):
+            return self.plans.pop(0) if self.plans else Plan(reply="?")
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", TwoPlans())
+    with SessionLocal() as db:
+        shops.set_open(db, _shop(db), open=True)
+        db.commit()
+    sid = _session(client)
+
+    _turn(client, sid, "ek kilo atta, cash")
+    read_back = _turn(client, sid, "dukaan band kar do")
+
+    assert read_back["status"] == "needs_confirmation"
+    assert "1" in read_back["reply"]
+
+    closed = _turn(client, sid, "haan")
+
+    assert closed["status"] == "saved"
+    with SessionLocal() as db:
+        shop = _shop(db)
+        assert shop.is_open is False
+        assert lifecycle.day_totals(db, shop).sales_count == 1

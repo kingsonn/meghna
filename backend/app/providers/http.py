@@ -19,6 +19,21 @@ logger = logging.getLogger(__name__)
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 RETRYABLE_EXCEPTIONS = (httpx.TimeoutException, httpx.TransportError)
 
+# A throttled model says how long to wait. A shopkeeper is standing there, so the wait is honoured
+# only up to this much: a longer one is a fact for the caller (it retries or reports), not a pause.
+RETRY_AFTER_CEILING_SECONDS = 8.0
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    """The provider's own wait, in seconds, when it names one."""
+    header = (response.headers.get("retry-after") or "").strip()
+    if not header:
+        return None
+    try:
+        return max(0.0, float(header))
+    except ValueError:
+        return None  # an HTTP date: the backoff is as good a guess and keeps this simple
+
 
 def request_json(
     client: httpx.Client,
@@ -34,10 +49,17 @@ def request_json(
 
     `attempts` counts the first try, so 3 means at most two retries. A 4xx that is not retryable
     (bad request, bad key) fails immediately: retrying cannot fix it and would only delay the
-    worker hearing what went wrong.
+    worker hearing what went wrong. A throttle that names its wait gets one try beyond `attempts`:
+    the provider has said when it will answer, and the owner is better served by that than by a
+    second model reading the same sentence differently.
     """
+    limit = max(attempts, 1)
+    throttles_left = 1
+    attempt = 0
     last_reason = "no attempt was made"
-    for attempt in range(1, max(attempts, 1) + 1):
+    while True:
+        attempt += 1
+        wait: float | None = None
         try:
             response = client.request(method, url, **kwargs)
         except RETRYABLE_EXCEPTIONS as exc:
@@ -45,6 +67,7 @@ def request_json(
         else:
             if response.status_code in RETRYABLE_STATUS:
                 last_reason = f"HTTP {response.status_code}"
+                wait = _retry_after(response)
             elif response.status_code >= 400:
                 logger.warning("%s rejected the request: HTTP %s", provider, response.status_code)
                 raise ProviderError(f"{provider} rejected the request (HTTP {response.status_code})")
@@ -54,10 +77,15 @@ def request_json(
                 except ValueError as exc:
                     raise ProviderError(f"{provider} returned a body that is not JSON") from exc
 
-        if attempt < attempts:
-            delay = backoff_seconds * (2 ** (attempt - 1))
-            logger.info("%s attempt %s/%s failed (%s), retrying in %.1fs", provider, attempt, attempts, last_reason, delay)
-            time.sleep(delay)
+        delay = backoff_seconds * (2 ** (attempt - 1))
+        if wait is not None:
+            delay = min(max(wait, delay), RETRY_AFTER_CEILING_SECONDS)
+        if attempt >= limit:
+            if wait is None or not throttles_left:
+                break
+            throttles_left -= 1
+        logger.info("%s attempt %s failed (%s), retrying in %.1fs", provider, attempt, last_reason, delay)
+        time.sleep(delay)
 
-    logger.warning("%s failed after %s attempts: %s", provider, attempts, last_reason)
+    logger.warning("%s failed after %s attempts: %s", provider, attempt, last_reason)
     raise ProviderError(f"{provider} could not be reached")

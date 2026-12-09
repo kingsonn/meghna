@@ -5,7 +5,7 @@ import re
 
 from pydantic import ValidationError
 
-from app import messages, spoken
+from app import lexicon, messages, spoken
 from app.providers.base import (
     HistoryTurn,
     InferenceProvider,
@@ -277,8 +277,17 @@ def _setup_price_and_qty(tokens: list[str]) -> tuple[int, int]:
 
 def _plan_setup(text: str, tokens: list[str], language: Language, state: dict) -> Plan | None:
     """The offline stand-in for a model-driven setup conversation (used by tests and mock mode)."""
-    if setup_service.detect_finish(text) and int(state.get("items_count") or 0) > 0:
-        return Plan(tool="setup_finish", arguments={})
+    small = spoken.detect_small_talk(text)
+    if small:
+        step = str(state.get("next_step") or "")
+        if not step:
+            # The script's own next line, so a greeting still moves the shop forward.
+            step = messages.setup_needs_stock(language) if int(state.get("items_count") or 0) == 0 else messages.setup_ask_more(language)
+        return Plan(reply=messages.small_talk(small, language, step), reading="greeting")
+    shelf = int(state.get("items_count") or 0) + int(state.get("queued") or 0)
+    done_tokens = {token.strip(",.!?।;:") for token in text.split()}
+    if shelf > 0 and (setup_service.detect_finish(text) or done_tokens & lexicon.done_phrases()):
+        return Plan(tool="setup_finish", arguments={}, reading="command")
 
     if any(word in text for word in SETUP_ASK_WORDS) and not any(token.isdigit() for token in tokens):
         return Plan(tool="setup_status", arguments={})
@@ -428,6 +437,15 @@ class MockReasoningProvider:
                 return plan
 
         mode = str(shop_context.get("mode") or "IDLE").upper()
+
+        # A bare "haan"/"nahi"/"bas" is a reading of the turn, not a tool call. The orchestrator acts
+        # on `reading`; this is the offline stand-in for the live model's own judgement.
+        reading = spoken.read_turn(text)
+        if reading == "confirm":
+            return Plan(reply=messages.listening_again(language), reading="confirm")
+        if reading is not None:
+            return Plan(reply=messages.going_quiet(language), reading="close" if reading == "close" else "reject")
+
         handlers = {
             "SALE": _sale_plan,
             "KHATA": _khata_plan,
@@ -454,6 +472,13 @@ class MockReasoningProvider:
         # "do kilo cheeni, cash": a quantity, the items and how they pay, with no verb at all.
         if _paid_in_hand(text) and sale_items and _names_quantity(tokens):
             return Plan(tool="start_sale", arguments={"items": sale_items, "payment_mode": _payment_mode(text)})
+        # A settlement is work, not a door: the sentence names a customer and an amount, so the
+        # offline stand-in records it exactly as the live model does, without opening a mode first.
+        if any(word in text for word in PAYMENT_WORDS) and _amount_paise(tokens) and _product_phrase(tokens):
+            return Plan(
+                tool="record_payment",
+                arguments={"customer_name": _product_phrase(tokens), "amount_paise": _amount_paise(tokens)},
+            )
         if any(word in text for word in KHATA_WORDS) or any(word in text for word in OUTSTANDING_WORDS):
             return Plan(tool="open_khata", arguments={})
         if any(word in text for word in PAYMENT_WORDS) and any(token.isdigit() for token in tokens):

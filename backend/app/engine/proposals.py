@@ -18,6 +18,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Proposal
@@ -48,21 +49,20 @@ def create(
     workflow_thread_id: str | None = None,
     ttl: timedelta | None = None,
 ) -> Proposal:
-    """Park a validated call and return its row. Idempotent on (shop, tool, arguments)."""
+    """Park a validated call and return its row. Idempotent on (shop, tool, arguments).
+
+    `proposals_pending_uidx` makes a pending row block its own fingerprint whether or not it has
+    expired and whether or not `sweep` has caught up with it, so the lookup ignores the expiry: a
+    row still pending is reused and refreshed, never inserted beside.
+    """
     stamp = fingerprint(shop_id, tool, arguments)
-    existing = db.execute(
-        select(Proposal).where(
-            Proposal.shop_id == shop_id,
-            Proposal.fingerprint == stamp,
-            Proposal.status == "pending",
-            Proposal.expires_at > _now(),
-        )
-    ).scalar_one_or_none()
+    shelf_life = ttl or (BACKOFFICE_TTL if source == "backoffice" else LIVE_TTL)
+    existing = _pending(db, shop_id, stamp)
     if existing is not None:
-        existing.reply = reply or existing.reply
-        existing.expires_at = _now() + (ttl or LIVE_TTL)
-        db.commit()
-        return existing
+        return _refresh(
+            db, existing, session_id=session_id, reply=reply, ttl=shelf_life,
+            action=action or tool, workflow_thread_id=workflow_thread_id,
+        )
 
     row = Proposal(
         id=str(uuid.uuid4()),
@@ -76,9 +76,57 @@ def create(
         source=source,
         action=action or tool,
         workflow_thread_id=workflow_thread_id,
-        expires_at=_now() + (ttl or (BACKOFFICE_TTL if source == "backoffice" else LIVE_TTL)),
+        expires_at=_now() + shelf_life,
     )
     db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        # Another turn parked the same call between the lookup and the insert: take that row, and
+        # leave the session usable (a failed flush otherwise poisons every later query in the turn).
+        db.rollback()
+        twin = _pending(db, shop_id, stamp)
+        if twin is None:
+            raise
+        return _refresh(
+            db, twin, session_id=session_id, reply=reply, ttl=shelf_life,
+            action=action or tool, workflow_thread_id=workflow_thread_id,
+        )
+    return row
+
+
+def _pending(db: Session, shop_id: int, stamp: str) -> Proposal | None:
+    return (
+        db.execute(
+            select(Proposal)
+            .where(
+                Proposal.shop_id == shop_id,
+                Proposal.fingerprint == stamp,
+                Proposal.status == "pending",
+            )
+            .order_by(Proposal.created_at.desc())
+        )
+        .scalars()
+        .first()
+    )
+
+
+def _refresh(
+    db: Session,
+    row: Proposal,
+    *,
+    session_id: str | None,
+    reply: str,
+    ttl: timedelta,
+    action: str = "",
+    workflow_thread_id: str | None = None,
+) -> Proposal:
+    """The same call parked again: keep the row, re-point it at this turn and restart its shelf life."""
+    row.reply = reply or row.reply
+    row.session_id = session_id or row.session_id
+    row.action = action or row.action
+    row.workflow_thread_id = workflow_thread_id or row.workflow_thread_id
+    row.expires_at = _now() + ttl
     db.commit()
     return row
 

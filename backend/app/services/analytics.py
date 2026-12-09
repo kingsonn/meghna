@@ -31,7 +31,15 @@ def today_summary(db: Session, shop_id: int) -> TodaySummary:
             Sale.shop_id == shop_id, Sale.created_at >= _start_of_today()
         )
     ).one()
-    return TodaySummary(count=int(row[0]), total_paise=int(row[1]))
+    by_mode = {
+        mode: int(db.scalar(
+            select(func.coalesce(func.sum(Sale.total_paise), 0)).where(
+                Sale.shop_id == shop_id, Sale.created_at >= _start_of_today(), Sale.payment_mode == mode
+            )
+        ) or 0)
+        for mode in ("cash", "upi", "credit")
+    }
+    return TodaySummary(count=int(row[0]), total_paise=int(row[1]), **{f"{k}_paise": v for k, v in by_mode.items()})
 
 
 def week_summary(db: Session, shop_id: int) -> TodaySummary:
@@ -41,7 +49,15 @@ def week_summary(db: Session, shop_id: int) -> TodaySummary:
             Sale.shop_id == shop_id, Sale.created_at >= since
         )
     ).one()
-    return TodaySummary(count=int(row[0]), total_paise=int(row[1]))
+    by_mode = {
+        mode: int(db.scalar(
+            select(func.coalesce(func.sum(Sale.total_paise), 0)).where(
+                Sale.shop_id == shop_id, Sale.created_at >= _start_of_today(), Sale.payment_mode == mode
+            )
+        ) or 0)
+        for mode in ("cash", "upi", "credit")
+    }
+    return TodaySummary(count=int(row[0]), total_paise=int(row[1]), **{f"{k}_paise": v for k, v in by_mode.items()})
 
 
 def recent_sales(db: Session, shop_id: int, limit: int = 8) -> list[SaleOut]:

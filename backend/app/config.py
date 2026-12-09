@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     provider_timeout_seconds: float = 4.0
     # One try per model, then the next model at once. A retry on the same model spends the owner's
     # patience on a provider that has already answered slowly once; the fallback is usually faster.
+    # A throttle is the exception: `providers/http.py` spends one extra try on it, spaced by
+    # Retry-After, because that wait is the provider saying when it will answer.
     provider_max_attempts: int = 1
     # gpt-oss reasons before it answers, so a plan's cap covers reasoning tokens plus the JSON.
     plan_max_tokens: int = 700

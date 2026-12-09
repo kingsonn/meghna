@@ -1,0 +1,41 @@
+[
+  {
+    "id": "hi-setup-conversation",
+    "language": "hi",
+    "turns": [
+      "दुकान में कुछ नहीं है, आज सामान लगाना है",
+      "दो किलो चीनी, नब्बे रुपये किलो",
+      "चालीस किलो आटा, अट्ठारह रुपये किलो",
+      "पाँच पैकेट पारले जी, बीस रुपये एक",
+      "बस इतना ही, दुकान चालू कर दो",
+      "हाँ"
+    ],
+    "expect": {"products": {"sugar": 2, "atta": 40}, "prices": {"sugar": 9000, "atta": 1800}, "shop_open": true}
+  },
+  {
+    "id": "mr-setup-conversation",
+    "language": "mr",
+    "turns": [
+      "दुकान रिकामी आहे, आज माल लावायचा आहे",
+      "दोन किलो साखर, नव्वद रुपये किलो",
+      "तीस किलो गहू, पंचवीस रुपये किलो",
+      "दहा लिटर तेल, दीडशे रुपये लिटर",
+      "बस, दुकान सुरू करा",
+      "हो"
+    ],
+    "expect": {"products": {"साखर": 2, "गहू": 30}, "prices": {}, "shop_open": true}
+  },
+  {
+    "id": "en-setup-conversation",
+    "language": "en",
+    "turns": [
+      "the shop is empty, let's put the stock in",
+      "two kilos of sugar at ninety rupees a kilo",
+      "forty kilos of atta at eighteen per kilo",
+      "five packets of Parle-G at twenty each",
+      "that's all, open the shop",
+      "yes"
+    ],
+    "expect": {"products": {"sugar": 2, "atta": 40}, "prices": {"sugar": 9000, "atta": 1800}, "shop_open": true}
+  }
+]

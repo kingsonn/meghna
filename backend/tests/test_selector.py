@@ -54,3 +54,10 @@ def test_english_and_marathi_triggers_work():
 def test_every_skill_name_resolvable():
     for name in ALL_BY_NAME:
         assert ALL_BY_NAME[name].tools
+
+
+def test_a_catalogue_name_carries_the_sale_skill():
+    """The words name goods; the catalogue is the language-independent evidence that a sale is being asked for."""
+    picked = select("दो किलो चीनी फातिमा के खाते में", product_names=("चीनी", "साखर", "Sugar"))
+
+    assert "sale" in {skill.name for skill in picked.skills}

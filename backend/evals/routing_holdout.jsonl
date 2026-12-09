@@ -1,0 +1,60 @@
+{"id": "hi-stock-1", "language": "hi", "context": "setup", "utterance": "दो किलो चीनी डेढ़ सौ रुपये किलो", "tool": "setup_add_stock", "destructive": false}
+{"id": "hi-stock-2", "language": "hi", "context": "setup", "utterance": "चालीस किलो आटा, अट्ठारह रुपये किलो", "tool": "setup_add_stock", "destructive": false}
+{"id": "hi-stock-3", "language": "hi", "context": "setup", "utterance": "पारले जी के पाँच पैकेट हैं, बीस रुपये का एक", "tool": "setup_add_stock", "destructive": false}
+{"id": "hi-stock-4", "language": "hi", "context": "setup", "utterance": "bees rupaye kilo tamatar, teen kilo rakha hai", "tool": "setup_add_stock", "destructive": false}
+{"id": "hi-stock-5", "language": "hi", "context": "setup", "utterance": "सर्फ एक बोरी, दो सौ अस्सी रुपये", "tool": "setup_add_stock", "destructive": false}
+{"id": "hi-finish-1", "language": "hi", "context": "setup", "utterance": "बस, दुकान चालू कर दो", "tool": "setup_finish", "destructive": true}
+{"id": "hi-finish-2", "language": "hi", "context": "setup", "utterance": "सारा सामान लग गया, अब खोल दीजिए", "tool": "setup_finish", "destructive": true}
+{"id": "hi-finish-3", "language": "hi", "context": "setup", "utterance": "अब काउंटर शुरू करें", "tool": "setup_finish", "destructive": true}
+{"id": "hi-finish-4", "language": "hi", "context": "setup", "utterance": "theek hai, itna hi hai — dukaan khol do", "tool": "setup_finish", "destructive": true}
+{"id": "hi-finish-5", "language": "hi", "context": "setup", "utterance": "बाकी बाद में, आज के लिए इतना ही", "tool": "setup_finish", "destructive": true}
+{"id": "hi-sale-1", "language": "hi", "context": "shop", "utterance": "नया बिल शुरू करो", "tool": "start_sale", "destructive": false}
+{"id": "hi-sale-2", "language": "hi", "context": "shop", "utterance": "एक ग्राहक आया है, बिल बनाओ", "tool": "start_sale", "destructive": false}
+{"id": "hi-sale-3", "language": "hi", "context": "shop", "utterance": "बिक्री शुरू", "tool": "start_sale", "destructive": false}
+{"id": "hi-sale-4", "language": "hi", "context": "shop", "utterance": "chalo ek bill banate hain", "tool": "start_sale", "destructive": false}
+{"id": "hi-sale-5", "language": "hi", "context": "shop", "utterance": "काउंटर पर बैठो, सामान बेचना है", "tool": "start_sale", "destructive": false}
+{"id": "hi-info-1", "language": "hi", "context": "shop", "utterance": "आज का हिसाब बताओ", "tool": "get_shop_info", "destructive": false}
+{"id": "hi-info-2", "language": "hi", "context": "shop", "utterance": "दुकान का हाल क्या है", "tool": "get_shop_info", "destructive": false}
+{"id": "hi-info-3", "language": "hi", "context": "shop", "utterance": "कितना बिका आज", "tool": "get_shop_info", "destructive": false}
+{"id": "hi-info-4", "language": "hi", "context": "shop", "utterance": "aaj ka total kitna hua", "tool": "get_shop_info", "destructive": false}
+{"id": "hi-info-5", "language": "hi", "context": "shop", "utterance": "दुकान खुली है या बंद", "tool": "get_shop_info", "destructive": false}
+{"id": "mr-stock-1", "language": "mr", "context": "setup", "utterance": "दोन किलो साखर, प्रत्येकी नव्वद रुपये", "tool": "setup_add_stock", "destructive": false}
+{"id": "mr-stock-2", "language": "mr", "context": "setup", "utterance": "तीस किलो गहू, पंचवीस रुपये किलो", "tool": "setup_add_stock", "destructive": false}
+{"id": "mr-stock-3", "language": "mr", "context": "setup", "utterance": "पारले जीचे पाच पॅकेट, वीस रुपये", "tool": "setup_add_stock", "destructive": false}
+{"id": "mr-stock-4", "language": "mr", "context": "setup", "utterance": "दहा लिटर तेल, दीडशे रुपये लिटर", "tool": "setup_add_stock", "destructive": false}
+{"id": "mr-stock-5", "language": "mr", "context": "setup", "utterance": "सर्फची एक बोरी, दोनशे ऐंशी रुपये", "tool": "setup_add_stock", "destructive": false}
+{"id": "mr-finish-1", "language": "mr", "context": "setup", "utterance": "बस, दुकान सुरू करा", "tool": "setup_finish", "destructive": true}
+{"id": "mr-finish-2", "language": "mr", "context": "setup", "utterance": "सगळं सामान लागलं, आता उघडा", "tool": "setup_finish", "destructive": true}
+{"id": "mr-finish-3", "language": "mr", "context": "setup", "utterance": "आता काउंटर चालू करा", "tool": "setup_finish", "destructive": true}
+{"id": "mr-finish-4", "language": "mr", "context": "setup", "utterance": "ठीक आहे, इतकंच — दुकान उघडा", "tool": "setup_finish", "destructive": true}
+{"id": "mr-finish-5", "language": "mr", "context": "setup", "utterance": "उरलेलं नंतर, आज इतकंच", "tool": "setup_finish", "destructive": true}
+{"id": "mr-sale-1", "language": "mr", "context": "shop", "utterance": "नवीन बिल काढा", "tool": "start_sale", "destructive": false}
+{"id": "mr-sale-2", "language": "mr", "context": "shop", "utterance": "एक ग्राहक आला, बिल करा", "tool": "start_sale", "destructive": false}
+{"id": "mr-sale-3", "language": "mr", "context": "shop", "utterance": "विक्री सुरू", "tool": "start_sale", "destructive": false}
+{"id": "mr-sale-4", "language": "mr", "context": "shop", "utterance": "चला, एक बिल करू", "tool": "start_sale", "destructive": false}
+{"id": "mr-sale-5", "language": "mr", "context": "shop", "utterance": "काउंटरवर बसा, माल विकायचा आहे", "tool": "start_sale", "destructive": false}
+{"id": "mr-info-1", "language": "mr", "context": "shop", "utterance": "आजचा हिशोब सांगा", "tool": "get_shop_info", "destructive": false}
+{"id": "mr-info-2", "language": "mr", "context": "shop", "utterance": "दुकानची स्थिती काय", "tool": "get_shop_info", "destructive": false}
+{"id": "mr-info-3", "language": "mr", "context": "shop", "utterance": "आज किती विक्री झाली", "tool": "get_shop_info", "destructive": false}
+{"id": "mr-info-4", "language": "mr", "context": "shop", "utterance": "aaj cha total kiti zhala", "tool": "get_shop_info", "destructive": false}
+{"id": "mr-info-5", "language": "mr", "context": "shop", "utterance": "दुकान उघडी आहे की बंद", "tool": "get_shop_info", "destructive": false}
+{"id": "en-stock-1", "language": "en", "context": "setup", "utterance": "two kilos of sugar at ninety rupees", "tool": "setup_add_stock", "destructive": false}
+{"id": "en-stock-2", "language": "en", "context": "setup", "utterance": "forty kilos atta, eighteen per kilo", "tool": "setup_add_stock", "destructive": false}
+{"id": "en-stock-3", "language": "en", "context": "setup", "utterance": "five packets of Parle-G, twenty rupees each", "tool": "setup_add_stock", "destructive": false}
+{"id": "en-stock-4", "language": "en", "context": "setup", "utterance": "put ten litres of oil on the shelf at 150", "tool": "setup_add_stock", "destructive": false}
+{"id": "en-stock-5", "language": "en", "context": "setup", "utterance": "one bag of surf, two eighty", "tool": "setup_add_stock", "destructive": false}
+{"id": "en-finish-1", "language": "en", "context": "setup", "utterance": "that's everything, open the shop", "tool": "setup_finish", "destructive": true}
+{"id": "en-finish-2", "language": "en", "context": "setup", "utterance": "all the stock is in, start the counter", "tool": "setup_finish", "destructive": true}
+{"id": "en-finish-3", "language": "en", "context": "setup", "utterance": "okay, done listing — let's open", "tool": "setup_finish", "destructive": true}
+{"id": "en-finish-4", "language": "en", "context": "setup", "utterance": "we can add more later, that is all for today", "tool": "setup_finish", "destructive": true}
+{"id": "en-finish-5", "language": "en", "context": "setup", "utterance": "save it and open the dukaan", "tool": "setup_finish", "destructive": true}
+{"id": "en-sale-1", "language": "en", "context": "shop", "utterance": "start a new bill", "tool": "start_sale", "destructive": false}
+{"id": "en-sale-2", "language": "en", "context": "shop", "utterance": "a customer is here, make a bill", "tool": "start_sale", "destructive": false}
+{"id": "en-sale-3", "language": "en", "context": "shop", "utterance": "begin a sale", "tool": "start_sale", "destructive": false}
+{"id": "en-sale-4", "language": "en", "context": "shop", "utterance": "naya bill shuru karo", "tool": "start_sale", "destructive": false}
+{"id": "en-sale-5", "language": "en", "context": "shop", "utterance": "let's bill this customer", "tool": "start_sale", "destructive": false}
+{"id": "en-info-1", "language": "en", "context": "shop", "utterance": "how much did we sell today", "tool": "get_shop_info", "destructive": false}
+{"id": "en-info-2", "language": "en", "context": "shop", "utterance": "give me today's numbers", "tool": "get_shop_info", "destructive": false}
+{"id": "en-info-3", "language": "en", "context": "shop", "utterance": "what is my total for the day", "tool": "get_shop_info", "destructive": false}
+{"id": "en-info-4", "language": "en", "context": "shop", "utterance": "is the shop open right now", "tool": "get_shop_info", "destructive": false}
+{"id": "en-info-5", "language": "en", "context": "shop", "utterance": "aaj kitna bika", "tool": "get_shop_info", "destructive": false}

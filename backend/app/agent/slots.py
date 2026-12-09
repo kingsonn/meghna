@@ -11,7 +11,7 @@ import re
 
 from sqlalchemy.orm import Session
 
-from app import messages, spoken
+from app import lexicon, messages, spoken
 from app.agent import drafts
 from app.services import units
 
@@ -20,7 +20,8 @@ KIND = "catalog_batch"
 FIELDS = ("name", "quantity", "price")
 
 _DROP_WORDS = ("hata", "hatao", "nikal", "nikaal", "remove", "delete", "हटा", "हटाओ", "काढ")
-_BULK_PHRASES = ("yeh sab", "ye sab", "yeh saara", "ye saara", "sab samaan", "sab saman", "सारा सामान", "सगळं")
+_BULK_PHRASES = ("yeh sab", "ye sab", "yeh saara", "ye saara", "sab samaan", "sab saman", "सारा सामान", "सगळं",
+                 "यह सब", "ये सब", "सब सामान", "सगळं सामान")
 _SOURCE_WORDS = {
     "camera": ("camera", "photo", "tasveer", "फोटो", "कैमरा", "कॅमेरा", "shelf", "baghun", "बघून"),
     "voice": ("bol", "bolo", "bata", "batao", "sun", "बोल", "बता", "सांग"),
@@ -174,6 +175,42 @@ def _named_unit(text: str) -> str:
     return "pc"
 
 
+_PRICE_WORDS = {
+    "rupee", "rupees", "rupaye", "rupaya", "rs", "paisa", "paise", "pais", "only", "each",
+    "रुपये", "रुपया", "पैसे", "पैसा", "रुपयांचे",
+}
+_FILLER = {
+    "ka", "ke", "ki", "me", "hai", "hain", "hoga", "hogi", "per", "par", "rate", "price",
+    "karo", "kar", "kardo", "do", "de", "dedo", "rakho", "lagao", "likho", "set", "make", "only",
+    "का", "के", "की", "में", "है", "हैं", "प्रति", "दर", "किंमत", "करो", "कर", "दो", "डालो", "लिखो",
+}
+
+
+def _is_value_token(token: str) -> bool:
+    if spoken.parse_number(token) is not None:
+        return True
+    if token in _PRICE_WORDS or token in _FILLER:
+        return True
+    if token in _UNIT_WORDS or token in units.COUNT_UNITS:
+        return True
+    return bool(lexicon.unit_words().get(token))
+
+
+def answer_shaped(text: str) -> bool:
+    """True when the whole turn is the value the open question asked for — "bees", "24 rupaye kilo".
+
+    A sentence that merely contains a number ("aadha packet hata do", "yeh sab hatao, sirf cheeni")
+    is not an answer to "what is its rate?": that turn belongs to the planner, and this reader is
+    only the fallback when the planner had nothing to say about the slot.
+    """
+    tokens = [token for token in re.findall(r"[^\s,;।]+", text.lower()) if token not in ("₹",)]
+    if not tokens or len(tokens) > 8:
+        return False
+    if spoken.parse_number(text) is None:
+        return False
+    return all(_is_value_token(token) for token in tokens)
+
+
 def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, str | None]:
     """Fill the open slot from one short answer. (handled, next question or read-back)."""
     payload = load(db, shop_id)
@@ -215,6 +252,27 @@ def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, s
     return True, ask_next(db, shop_id, language)
 
 
+_CLAUSE_SPLIT = re.compile(r"(?:[,;।]|\s+aur\s+|\s+और\s+|\s+and\s+)")
+
+
+def _clauses(lowered: str) -> list[str]:
+    """One sentence can carry two corrections: the price of one item and the drop of another."""
+    return [part.strip() for part in _CLAUSE_SPLIT.split(lowered) if part.strip()]
+
+
+def names_new_items(db: Session, shop_id: int, transcript: str) -> bool:
+    """True when the sentence lists stock the parked read-back did not already cover."""
+    payload = load(db, shop_id)
+    parked = {folded(item.get("name")) for item in payload.get("items") or []}
+    for line in spoken.parse_stock_lines(transcript):
+        name = folded(line.name)
+        if not name:
+            continue
+        if not any(other and (name in other or other in name) for other in parked):
+            return True
+    return False
+
+
 def edit(
     db: Session,
     shop_id: int,
@@ -223,37 +281,51 @@ def edit(
     *,
     parked_index: int | None = None,
 ) -> str | None:
-    """A correction to the queue: "biscuit hata do", "doosre wale ka rate 25".
+    """Corrections to the queue: "biscuit hata do", "doosre wale ka rate 25".
 
     `parked_index` is the item the open question is about, used when the sentence names no place:
     "rate 28 karo" while the queue is asking item 2's price edits item 2.
+
+    Each clause picks its own target, so "doosre wale ka rate 25 karo, aur biscuit hata do" prices
+    the second item and drops the biscuit instead of dropping the second item.
     """
     payload = load(db, shop_id)
     if not payload["items"]:
         return None
     lowered = transcript.lower()
-    target = _target_index(payload, lowered)
-    if target is None and parked_index is not None and parked_index < len(payload["items"]):
-        target = parked_index
-    if any(word in lowered for word in _DROP_WORDS) and target is not None:
+    replies: list[str] = []
+    # Prices first: a drop moves the indices the other clauses were resolved against.
+    for clause in _clauses(lowered):
+        marker = re.search(r"(rate|price|daam|भाव|रेट)", clause)
+        if not marker:
+            continue
+        target = _target_index(payload, clause, parked_index)
+        # The words after "rate" carry the amount: "doosre wale ka rate pachhees" must not read as 2.
+        number = _number(clause[marker.end():]) or _number(clause)
+        if target is None or not number:
+            continue
+        item = payload["items"][target]
+        item["price_paise"] = number if "pais" in clause else number * 100
+        payload["ask"] = None
+        replies.append(
+            messages.setup_price_changed(name=item["name"], price_paise=item["price_paise"], language=language)
+        )
+    for clause in _clauses(lowered):
+        if not any(word in clause for word in _DROP_WORDS):
+            continue
+        target = _target_index(payload, clause, parked_index)
+        if target is None:
+            continue
         dropped = payload["items"].pop(target)
         payload["ask"] = None
-        save(db, shop_id, payload)
-        return messages.setup_item_dropped(name=dropped["name"], language=language)
-    if target is not None and re.search(r"(rate|price|daam|भाव|रेट)", lowered):
-        number = _number(transcript)
-        if number:
-            item = payload["items"][target]
-            item["price_paise"] = number if "pais" in lowered else number * 100
-            payload["ask"] = None
-            save(db, shop_id, payload)
-            return messages.setup_price_changed(
-                name=item["name"], price_paise=item["price_paise"], language=language
-            )
-    return None
+        replies.append(messages.setup_item_dropped(name=dropped["name"], language=language))
+    if not replies:
+        return None
+    save(db, shop_id, payload)
+    return " ".join(replies)
 
 
-def _target_index(payload: dict, lowered: str) -> int | None:
+def _target_index(payload: dict, lowered: str, parked_index: int | None = None) -> int | None:
     spoken_index = spoken.ordinal(lowered)
     if spoken_index is not None and spoken_index < len(payload["items"]):
         return spoken_index
@@ -261,6 +333,8 @@ def _target_index(payload: dict, lowered: str) -> int | None:
         key = folded(item["name"])
         if key and key in lowered:
             return index
+    if parked_index is not None and parked_index < len(payload["items"]):
+        return parked_index
     return None
 
 

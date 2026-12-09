@@ -58,6 +58,9 @@ class SaleOut(BaseModel):
 class TodaySummary(BaseModel):
     count: int
     total_paise: int
+    cash_paise: int = 0
+    upi_paise: int = 0
+    credit_paise: int = 0
 
 
 class LedgerResponse(BaseModel):

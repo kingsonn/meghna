@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, Field
@@ -33,6 +34,7 @@ from app.services.errors import (
     CashShort,
     CreditOverpaid,
     CustomerRequired,
+    InsufficientStock,
     InvalidQuantity,
     MeghnaError,
     ProductNotFound,
@@ -74,7 +76,7 @@ class ShopInfoArgs(BaseModel):
 
 
 class RecordSaleArgs(BaseModel):
-    product_name: str = Field(min_length=1, max_length=80, description="Product as the worker said it")
+    product_name: str = Field(min_length=1, max_length=80, description="Just the product, as the worker named it: no quantity, price or customer words")
     quantity: int = Field(default=1, ge=1, le=999, description="Whole units sold")
     payment_mode: Literal["cash", "upi", "credit"] = "cash"
     customer_name: str | None = Field(default=None, max_length=80, description="Only for credit sales")
@@ -84,7 +86,7 @@ class RecordSaleArgs(BaseModel):
 
 
 class BasketLineArgs(BaseModel):
-    product_name: str = Field(min_length=1, max_length=80, description="Product as the owner said it")
+    product_name: str = Field(min_length=1, max_length=80, description="Just the product, as the owner named it: no quantity, price or customer words")
     quantity: int = Field(default=1, ge=1, le=999, description="Whole units sold")
 
 
@@ -97,7 +99,9 @@ class RecordBasketSaleArgs(BaseModel):
         description="Every product in this one sale, one entry each.",
     )
     payment_mode: Literal["cash", "upi", "credit"] = "cash"
-    customer_name: str | None = Field(default=None, max_length=80, description="Needed for credit")
+    customer_name: str | None = Field(
+        default=None, max_length=80, description="Whoever the bill belongs to; needed for credit"
+    )
     extra_credit_paise: int = Field(
         default=0,
         ge=0,
@@ -107,7 +111,7 @@ class RecordBasketSaleArgs(BaseModel):
 
 
 class CheckStockArgs(BaseModel):
-    product_name: str = Field(min_length=1, max_length=80, description="Product as the worker said it")
+    product_name: str = Field(min_length=1, max_length=80, description="Just the product, as the worker named it: no quantity, price or customer words")
 
 
 class UpdateStockArgs(BaseModel):
@@ -153,6 +157,13 @@ class CustomerOutstandingArgs(BaseModel):
         default=None,
         max_length=80,
         description="Leave empty to hear the shop's total credit and the largest balances",
+    )
+    period: Literal["today", "week"] | None = Field(
+        default=None,
+        description=(
+            "Set when the question is about movement in a window ('what went on the khata today', "
+            "'who took credit today') rather than the balance itself: answers that window instead"
+        ),
     )
 
 
@@ -336,6 +347,7 @@ def _preflight_basket(ctx: ToolContext, args: RecordBasketSaleArgs) -> str:
         total_paise=total,
         mode=args.payment_mode,
         extra_credit_paise=args.extra_credit_paise,
+        customer_name=(args.customer_name or "").strip(),
         language=ctx.language,
     )
 
@@ -474,7 +486,7 @@ def _preflight_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> str:
     owed = customers.outstanding_paise(ctx.db, customer)
     if args.amount_paise > owed:
         raise CreditOverpaid(
-            f"{customer.name} owes {owed} paise; a payment of {args.amount_paise} is too much",
+            messages.credit_overpaid(customer=customer.name, outstanding_paise=owed, language=ctx.language),
             customer=customer.name,
             outstanding_paise=owed,
         )
@@ -512,6 +524,18 @@ def _record_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> ToolRes
 
 
 def _customer_outstanding(ctx: ToolContext, args: CustomerOutstandingArgs) -> ToolResult:
+    if args.period:
+        since = customers.start_of_today(ctx.db)
+        if args.period == "week":
+            since = since - timedelta(days=6)
+        moves = customers.moves_since(ctx.db, ctx.shop.id, since)
+        if args.customer_name:
+            customer = customers.require_customer(ctx.db, ctx.shop.id, args.customer_name)
+            moves = [move for move in moves if move["customer"] == customer.name]
+        return ToolResult(
+            reply=messages.khata_moves(moves=moves, period=args.period, language=ctx.language),
+            data={"outstanding": {"period": args.period, "moves": moves}},
+        )
     if args.customer_name:
         customer = customers.require_customer(ctx.db, ctx.shop.id, args.customer_name)
         owed = customers.outstanding_paise(ctx.db, customer)
@@ -856,9 +880,10 @@ def _reorder_suggest(ctx: ToolContext, args: ReorderArgs) -> ToolResult:
 
 def _setup_status(ctx: ToolContext, args: SetupStatusArgs) -> ToolResult:
     state = setup.context(ctx.db, ctx.shop, ctx.language)
-    reply = messages.setup_progress(items_count=state["items_count"], language=ctx.language)
-    if state["status"] != setup.READY:
-        reply = f"{reply} {state['next_step']}"
+    if state["on_shelf"]:
+        reply = messages.setup_shelf(items=state["on_shelf"], language=ctx.language)
+    else:
+        reply = messages.setup_needs_stock(ctx.language)
     return ToolResult(reply=reply, data={"setup": state, "lifecycle": lifecycle.state(ctx.db, ctx.shop).value})
 
 
@@ -937,13 +962,22 @@ def _setup_add_stock(ctx: ToolContext, args: SetupStockArgs) -> ToolResult:
 
 
 def _preflight_setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> str:
-    count = setup.product_count(ctx.db, ctx.shop.id)
+    # The queue counts as shelf: "save kar do" reads back the items it is about to write, not zero.
+    queued = len(slots.priced_items(slots.load(ctx.db, ctx.shop.id)))
+    count = setup.product_count(ctx.db, ctx.shop.id) + queued
     if count == 0:
         raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
     return messages.read_back_setup_finish(items_count=count, language=ctx.language)
 
 
 def _setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> ToolResult:
+    # One confirmation, two writes: the priced queue becomes the catalogue and the shop opens. The
+    # owner said "haan" to the read-back that named both, so neither write happens off a bare word.
+    priced = slots.priced_items(slots.load(ctx.db, ctx.shop.id))
+    if priced:
+        setup.add_stock(ctx.db, ctx.shop, priced, ctx.language)
+        setup.mark_collecting(ctx.db, ctx.shop, priced)
+        slots.clear(ctx.db, ctx.shop.id)
     row = setup.finish(ctx.db, ctx.shop, ctx.language)
     shops.set_open(ctx.db, ctx.shop, open=True)
     return ToolResult(
@@ -974,31 +1008,53 @@ def _open_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
 
 def _preflight_close_shop(ctx: ToolContext, args: NoArgs) -> str:
     payload = slots.load(ctx.db, ctx.shop.id)
+    totals = lifecycle.day_totals(ctx.db, ctx.shop)
     return messages.read_back_shop_close(
         draft_items=len(payload["items"]),
         cart_lines=len(_cart(ctx)),
         language=ctx.language,
+        sales_count=totals.sales_count,
+        total_paise=totals.total_paise,
     )
 
 
 def _close_shop(ctx: ToolContext, args: NoArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         return ToolResult(reply=messages.shop_already_closed(ctx.language), data={"is_open": False})
+    # The bill the owner rang up before saying "close" is money already earned: it is written first,
+    # then the shop closes, instead of vanishing with the cart.
+    bill_reply = ""
+    cart = _cart(ctx)
+    if cart:
+        name = ((ctx.session.bill_customer if ctx.session is not None else None) or "").strip()
+        basket = RecordBasketSaleArgs(
+            lines=[BasketLineArgs(product_name=line["product_name"], quantity=int(line["quantity"])) for line in cart],
+            payment_mode="cash",
+            customer_name=name or None,
+        )
+        try:
+            bill_reply = _record_basket(ctx, basket).reply
+        except MeghnaError as exc:
+            logger.info("bill could not be saved before closing: %s", exc)
+        else:
+            if ctx.session is not None:
+                ctx.session.cart = []
     totals = lifecycle.day_totals(ctx.db, ctx.shop)
     shops.set_open(ctx.db, ctx.shop, open=False)
     if ctx.session is not None:
         ctx.session.mode = "IDLE"
         ctx.session.cart = []
+    ack = messages.shop_closed_ack(
+        ctx.language,
+        sales_count=totals.sales_count,
+        total_paise=totals.total_paise,
+        cash_paise=totals.cash_paise,
+        upi_paise=totals.upi_paise,
+        credit_paise=totals.credit_paise,
+        khata_paid_paise=totals.khata_paid_paise,
+    )
     return ToolResult(
-        reply=messages.shop_closed_ack(
-            ctx.language,
-            sales_count=totals.sales_count,
-            total_paise=totals.total_paise,
-            cash_paise=totals.cash_paise,
-            upi_paise=totals.upi_paise,
-            credit_paise=totals.credit_paise,
-            khata_paid_paise=totals.khata_paid_paise,
-        ),
+        reply=f"{bill_reply} {ack}".strip() if bill_reply else ack,
         data={
             "is_open": False,
             "lifecycle": lifecycle.Lifecycle.CLOSED.value,
@@ -1019,9 +1075,10 @@ LEGACY_TOOLS: dict[str, ToolSpec] = {
     "get_shop_info": ToolSpec(
         name="get_shop_info",
         description=(
-            "Read-only. Returns the shop's name, owner, address, today's sales count and total, "
-            "product count, low-stock count and outstanding customer credit. Use for questions like "
-            "'aaj ka hisaab', 'how is the shop doing', 'kitni sale hui'."
+            "Read-only. Returns the shop's name, owner, address, today's sales count and total split "
+            "by how the money came in (cash, UPI, on credit), product count, low-stock count and "
+            "outstanding customer credit. Use for questions like 'aaj ka hisaab', 'how is the shop "
+            "doing', 'kitni sale hui', 'how much came by UPI today'."
         ),
         args_model=ShopInfoArgs,
         run=_get_shop_info,
@@ -1228,9 +1285,13 @@ class StartSaleArgs(BaseModel):
         default_factory=list, max_length=12, description="All the items when the owner names several"
     )
     payment_mode: Literal["cash", "upi", "credit"] | None = Field(
-        default=None, description="Only when the owner said how they are paying"
+        default=None,
+        description="How they pay when the owner said it: cash, upi, or credit for khata / udhaar / "
+                    "'on the book' / 'on <name>'s account' — credit means the bill goes on that person's khata",
     )
-    customer_name: str | None = Field(default=None, max_length=80, description="When paying by khata")
+    customer_name: str | None = Field(
+        default=None, max_length=80, description="Whoever the bill belongs to: a name, a relation, a house"
+    )
 
 
 class CartRemoveArgs(BaseModel):
@@ -1389,6 +1450,8 @@ def _cart_total_paise(ctx: ToolContext) -> int:
 def _store_cart(ctx: ToolContext, lines: list[dict[str, Any]]) -> None:
     if ctx.session is not None:
         ctx.session.cart = lines
+        if not lines:
+            ctx.session.bill_customer = None
 
 
 def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
@@ -1396,13 +1459,20 @@ def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     if ctx.session is not None:
         ctx.session.cart = []
-    reply = messages.sale_mode(ctx.language)
+        ctx.session.bill_customer = (args.customer_name or "").strip() or None
     lines = list(args.items)
     if args.product_name.strip():
         lines.insert(0, SaleLineArgs(product_name=args.product_name, quantity=args.quantity))
+    # With the goods in hand, "what are we selling?" is a question the owner already answered.
+    reply = "" if lines else messages.sale_mode(ctx.language)
     for line in lines:
         added = _add_item(ctx, CartAddArgs(product_name=line.product_name, quantity=line.quantity))
-        reply = f"{reply} {added.reply}"
+        reply = f"{reply} {added.reply}".strip()
+    if args.customer_name and args.customer_name.strip():
+        note = messages.customer_on_bill(
+            customer=args.customer_name.strip(), credit=args.payment_mode == "credit", language=ctx.language
+        )
+        reply = f"{reply} {note}".strip()
     data: dict[str, Any] = {"mode": "SALE", "cart": _cart(ctx), "total_paise": _cart_total_paise(ctx)}
     if lines and args.payment_mode:
         data["payment_mode"] = args.payment_mode
@@ -1418,6 +1488,21 @@ class PackSizeUnknown(MeghnaError):
     def __init__(self, label: str, language: str) -> None:
         super().__init__(messages.setup_ask_pack(label=label, language=language))
         self.label = label
+
+
+def _with_spoken_count(ctx: ToolContext, args: CartAddArgs, product: Product) -> CartAddArgs:
+    """A line the plan left at one, while the words put a count beside the goods: use the words.
+
+    The plan is the reader of meaning; this is only the case where it defaulted a number it heard —
+    "do maggi" read as the verb, an English item name against a Hindi one.
+    """
+    if args.quantity != 1 or not ctx.transcript:
+        return args
+    for name in (args.product_name, product.name):
+        found = spoken.quantity_near(ctx.transcript, name)
+        if found:
+            return args.model_copy(update={"quantity": found})
+    return args
 
 
 def _packed_quantity(ctx: ToolContext, product: Product, args: CartAddArgs) -> int:
@@ -1454,8 +1539,20 @@ def _add_item(ctx: ToolContext, args: CartAddArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
-    quantity = _packed_quantity(ctx, product, args)
+    quantity = _packed_quantity(ctx, product, _with_spoken_count(ctx, args, product))
     cart = _cart(ctx)
+    already = sum(int(line["quantity"]) for line in cart if line["product_id"] == product.id)
+    if already + quantity > int(product.stock_qty):
+        raise InsufficientStock(
+            messages.insufficient_stock(
+                _spoken_product(product, ctx.language), int(product.stock_qty), already + quantity,
+                product.unit, ctx.language,
+            ),
+            item=product.name,
+            have=int(product.stock_qty),
+            want=already + quantity,
+            unit=product.unit,
+        )
     for line in cart:
         if line["product_id"] == product.id:
             line["quantity"] = int(line["quantity"]) + quantity
@@ -1525,17 +1622,37 @@ def _cart_basket_args(ctx: ToolContext, args: TakePaymentArgs) -> RecordBasketSa
     return RecordBasketSaleArgs(
         lines=[BasketLineArgs(product_name=line["product_name"], quantity=int(line["quantity"])) for line in cart],
         payment_mode=args.payment_mode,
-        customer_name=args.customer_name,
+        customer_name=args.customer_name or getattr(ctx.session, "bill_customer", None),
         extra_credit_paise=args.extra_credit_paise,
     )
 
 
+def _split_shortfall(ctx: ToolContext, args: TakePaymentArgs, total: int) -> TakePaymentArgs:
+    """Cash short of the bill, with a person named, is the rest on that person's khata.
+
+    An owner says the cash they took and who it was for; which part went on the book is arithmetic
+    the tool can do. Without a name there is nobody to owe the difference, so it stays a question.
+    """
+    received = args.cash_received_paise
+    customer = (args.customer_name or getattr(ctx.session, "bill_customer", None) or "").strip()
+    if (
+        args.payment_mode == "cash"
+        and received is not None
+        and received < total
+        and not args.extra_credit_paise
+        and customer
+    ):
+        return args.model_copy(update={"extra_credit_paise": total - received})
+    return args
+
+
 def _preflight_take_payment(ctx: ToolContext, args: TakePaymentArgs) -> str:
+    total = _cart_total_paise(ctx)
+    args = _split_shortfall(ctx, args, total)
     readback = _preflight_basket(ctx, _cart_basket_args(ctx, args))
     received = args.cash_received_paise
     if args.payment_mode == "cash" and received is not None:
-        total = _cart_total_paise(ctx)
-        if received < total:
+        if received < total and not args.extra_credit_paise:
             raise CashShort(total_paise=total, received_paise=received)
         if received > total:
             readback = f"{readback} {messages.cash_change(total_paise=total, received_paise=received, change_paise=received - total, language=ctx.language)}"
@@ -1546,6 +1663,7 @@ def _take_payment(ctx: ToolContext, args: TakePaymentArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     total = _cart_total_paise(ctx)
+    args = _split_shortfall(ctx, args, total)
     result = _record_basket(ctx, _cart_basket_args(ctx, args))
     _store_cart(ctx, [])
     received = args.cash_received_paise

@@ -43,7 +43,9 @@ SKILL = Skill(
     },
     body=(
         "A balance is what the khata says it is — never trust a mirrored number. A payment larger "
-        "than the debt is refused with a spoken reason, not an error. When a sale sentence also "
+        "add_credit is an old hand-out with no goods sold this turn; goods leaving the shelf now "
+        "are a SALE on credit (start_sale / take_payment, payment_mode credit or extra_credit). "
+        "A payment is capped at what is owed and the read-back says what is left. When a sale sentence also "
         "charges the khata ('do kilo cheeni aur Ramesh ke udhaar mein likh do'), this skill and the "
         "sale skill load together and both steps queue."
     ),

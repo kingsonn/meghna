@@ -33,10 +33,25 @@ def _score(skill: Skill, text: str) -> int:
     return hits
 
 
+def _fold(value: str) -> str:
+    return " ".join((value or "").lower().split())
+
+
+def _mentions_product(text: str, product_names: tuple[str, ...]) -> bool:
+    """A catalogue name in the sentence is evidence of a sale, in every language the shelf carries."""
+    haystack = f" {_fold(text)} "
+    for name in product_names:
+        shown = _fold(name)
+        if shown and f" {shown} " in haystack:
+            return True
+    return False
+
+
 def select(
     transcript: str,
     last_skills: tuple[str, ...] = (),
     model_break_tie=None,
+    product_names: tuple[str, ...] = (),
 ) -> Selection:
     """Pick 1-3 skills for this turn.
 
@@ -59,6 +74,12 @@ def select(
 
     scored = sorted(((s, _score(s, text)) for s in ALL), key=lambda pair: -pair[1])
     best = [pair for pair in scored if pair[1] > 0]
+
+    # "do kilo maggi Fatima ke khate mein" names no verb the trigger list knows, but every word of
+    # the job is there. The catalogue is the language-independent evidence: a product on the shelf
+    # in the sentence means the sale skill rides along with whatever else matched.
+    if product_names and _mentions_product(text, product_names) and all(s.name != "sale" for s, _ in best):
+        best.insert(0, (ALL_BY_NAME["sale"], 1))
 
     if len(best) == 1:
         return Selection((best[0][0],), "triggers")

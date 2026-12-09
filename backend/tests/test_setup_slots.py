@@ -152,3 +152,24 @@ def test_the_ordinal_grammar_is_shared(client, empty_shop):
     assert spoken.ordinal("koi bhi nahi") is None
     with SessionLocal() as db:
         assert db.scalar(select(Product.id)) is None
+
+
+def test_one_sentence_prices_one_item_and_drops_another(client, empty_shop):
+    _seed_queue(
+        [
+            {"name": "Biscuit", "quantity": 3, "unit": "packet", "price_paise": 1500},
+            {"name": "Soap", "quantity": 10, "unit": "pc", "price_paise": 0},
+        ]
+    )
+    sid = _session(client)
+
+    body = _turn(
+        client,
+        sid,
+        "doosre wale ka rate pachhees rupaye kar do, aur biscuit hata do, woh dukaan mein nahi hai",
+    )
+
+    assert body["status"] in ("answer", "needs_confirmation")
+    queue = _queue()
+    assert [item["name"] for item in queue] == ["Soap"], "the biscuit is dropped, not the second item"
+    assert queue[0]["price_paise"] == 2500

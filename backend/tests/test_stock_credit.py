@@ -215,3 +215,34 @@ def test_expired_session_is_gone(client, session_id):
     assert response.status_code == 404
     with SessionLocal() as db:
         assert db.get(VoiceSession, session_id) is None
+
+
+def test_a_khata_payment_needs_no_mode_opened_first(client, session_id):
+    """A settlement sentence from idle is understood: the skill is the permission, not a mode wall."""
+    before = customer_row("Savita Devi").credit_paise
+
+    proposal = turn(client, session_id, "savita ne 500 rupaye jama kiye", language="hi").json()
+
+    assert proposal["tool"] == "record_payment", proposal
+    assert proposal["status"] == "needs_confirmation"
+    confirmed = turn(client, session_id, "हाँ", language="hi").json()
+    assert confirmed["status"] == "saved"
+    assert customer_row("Savita Devi").credit_paise == before - 50000
+
+
+def test_cash_short_of_the_bill_goes_on_the_named_customers_khata():
+    """The owner says the cash taken and who took it; which part is on the book is arithmetic."""
+    from types import SimpleNamespace
+
+    from app.orchestrator.tools import TakePaymentArgs, _split_shortfall
+
+    ctx = SimpleNamespace(session=None)
+    split = _split_shortfall(ctx, TakePaymentArgs(cash_received_paise=20000, customer_name="Savita Devi"), 21500)
+    assert split.extra_credit_paise == 1500
+    assert split.cash_received_paise == 20000
+
+    nameless = _split_shortfall(ctx, TakePaymentArgs(cash_received_paise=20000), 21500)
+    assert nameless.extra_credit_paise == 0
+
+    exact = _split_shortfall(ctx, TakePaymentArgs(cash_received_paise=21500, customer_name="Savita Devi"), 21500)
+    assert exact.extra_credit_paise == 0
