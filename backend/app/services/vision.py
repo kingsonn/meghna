@@ -37,6 +37,10 @@ CATALOG_SCHEMA = {
                     "product_name": {"type": "string", "description": "Item name exactly as printed"},
                     "quantity": {"type": "integer", "description": "Whole units visible or printed"},
                     "unit_label": {"type": "string", "description": "kg, packet, bottle, dozen... else empty"},
+                    "mrp_paise": {
+                        "type": "integer",
+                        "description": "Printed price per unit in paise (₹20 = 2000). 0 when no price is visible.",
+                    },
                 },
                 "required": ["product_name", "quantity"],
             },
@@ -65,8 +69,9 @@ CASH_SCHEMA = {
 
 CATALOG_INSTRUCTION = (
     "Read this shop shelf or carton photo. Return every product you can actually see or read, with the "
-    "name exactly as printed (do not translate, do not invent) and the whole-unit quantity. Indian notes "
-    "and coins are not products. If nothing is readable, return an empty items list."
+    "name exactly as printed (do not translate, do not invent), the whole-unit quantity, and the price "
+    "printed on the pack as mrp_paise (₹20 = 2000); when no price is visible put 0, never guess. "
+    "Indian notes and coins are not products. If nothing is readable, return an empty items list."
 )
 CASH_INSTRUCTION = (
     "Count the Indian rupee notes and coins in this photo. Return each denomination in paise "
@@ -79,6 +84,7 @@ class CatalogLine(BaseModel):
     product_name: str = Field(min_length=1, max_length=80)
     quantity: int = Field(default=1, ge=1, le=9999)
     unit_label: str = Field(default="", max_length=20)
+    mrp_paise: int = Field(default=0, ge=0, le=10_000_000)
 
 
 class CatalogScan(BaseModel):
@@ -101,23 +107,33 @@ class CashScan(BaseModel):
 
 PURPOSES = {
     "catalog": (CatalogScan, CATALOG_SCHEMA, CATALOG_INSTRUCTION),
+    # "shelf" is the setup word for the same read: a shelf photo while the shop is being taught.
+    "shelf": (CatalogScan, CATALOG_SCHEMA, CATALOG_INSTRUCTION),
     "cash": (CashScan, CASH_SCHEMA, CASH_INSTRUCTION),
 }
 
 
-def _gemini(settings, spec):
-    from app.providers.gemini import GeminiVisionProvider
+def _azure(settings, spec):
+    from app.providers.azure import vision
 
-    return GeminiVisionProvider(api_key=settings.gemini_api_key or "", model=spec.model)
-
-
-def _groq(settings, spec):
-    from app.providers.groq_vision import GroqVisionProvider
-
-    return GroqVisionProvider(api_key=settings.groq_api_key or "", model=spec.model)
+    return vision(settings)
 
 
-_CLIENTS = {"gemini": _gemini, "groq": _groq}
+def _cerebras(settings, spec):
+    from app.providers.openai_compat import OpenAICompatibleVisionProvider
+
+    return OpenAICompatibleVisionProvider(
+        provider_name="cerebras",
+        base_url="https://api.cerebras.ai/v1",
+        api_key=settings.cerebras_api_key or "",
+        model=settings.cerebras_vision_model,
+        timeout=settings.vision_timeout_seconds,
+        attempts=settings.provider_max_attempts,
+        max_tokens=settings.vision_max_tokens,
+    )
+
+
+_CLIENTS = {"azure": _azure, "cerebras": _cerebras}
 
 
 def scan(

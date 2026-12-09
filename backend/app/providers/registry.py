@@ -4,17 +4,18 @@ import logging
 from dataclasses import dataclass
 
 from app.config import Settings
+from app.providers import azure
 from app.providers.base import InferenceProvider, ReasoningProvider, SpeechProvider
-from app.providers.gemini import GeminiReasoningProvider, GeminiVisionProvider, GroqWhisperProvider
 from app.providers.mock import MockInferenceProvider, MockReasoningProvider, MockSpeechProvider
 from app.providers.openai_compat import OpenAICompatibleReasoningProvider
 from app.providers.sarvam import SarvamSpeechProvider
+from app.routing.catalog import provider_key_configured
 
 logger = logging.getLogger(__name__)
 
-REASONING_CHOICES = ("mock", "auto", "gemini", "groq", "cerebras")
-SPEECH_CHOICES = ("mock", "auto", "sarvam", "groq_whisper")
-INFERENCE_CHOICES = ("mock", "gemini_vision")
+REASONING_CHOICES = ("mock", "auto", "azure", "cerebras")
+SPEECH_CHOICES = ("mock", "auto", "sarvam")
+INFERENCE_CHOICES = ("mock", "auto", "azure", "cerebras")
 
 
 @dataclass(frozen=True)
@@ -29,42 +30,33 @@ class Providers:
         return "mock" if all(name == "mock" for name in names) else "live"
 
 
+def cerebras_reasoning(settings: Settings) -> OpenAICompatibleReasoningProvider:
+    return OpenAICompatibleReasoningProvider(
+        provider_name="cerebras",
+        base_url="https://api.cerebras.ai/v1",
+        api_key=settings.cerebras_api_key,
+        model=settings.cerebras_text_model,
+        timeout=settings.provider_timeout_seconds,
+        attempts=settings.provider_max_attempts,
+        max_tokens=settings.plan_max_tokens,
+    )
+
+
 def build_reasoning(settings: Settings) -> ReasoningProvider:
     choice = settings.reasoning_provider.lower()
     if choice == "mock":
         return MockReasoningProvider()
     if choice in ("auto", "routed"):
-        if not any((settings.gemini_api_key, settings.groq_api_key, settings.cerebras_api_key)):
-            logger.warning("no model keys configured; reasoning falls back to the deterministic mock")
+        if not any(provider_key_configured(settings, name) for name in ("azure", "cerebras")):
+            logger.warning("no Azure or Cerebras key configured; reasoning falls back to the deterministic mock")
             return MockReasoningProvider()
         from app.routing.router import RoutedReasoningProvider
 
         return RoutedReasoningProvider(settings)
-    if choice == "gemini":
-        return GeminiReasoningProvider(
-            api_key=settings.gemini_api_key,
-            model=settings.gemini_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
-    if choice == "groq":
-        return OpenAICompatibleReasoningProvider(
-            provider_name="groq",
-            base_url="https://api.groq.com/openai/v1",
-            api_key=settings.groq_api_key,
-            model=settings.groq_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
+    if choice == "azure":
+        return azure.reasoning(settings)
     if choice == "cerebras":
-        return OpenAICompatibleReasoningProvider(
-            provider_name="cerebras",
-            base_url="https://api.cerebras.ai/v1",
-            api_key=settings.cerebras_api_key,
-            model=settings.cerebras_text_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
+        return cerebras_reasoning(settings)
     raise ValueError(f"Unknown reasoning provider '{choice}'. Choose one of: {', '.join(REASONING_CHOICES)}")
 
 
@@ -73,13 +65,10 @@ def build_speech(settings: Settings) -> SpeechProvider:
     if choice == "mock":
         return MockSpeechProvider()
     if choice == "auto":
-        if settings.sarvam_api_key:
-            choice = "sarvam"
-        elif settings.groq_api_key:
-            choice = "groq_whisper"
-        else:
-            logger.warning("no Sarvam or Groq key configured; speech falls back to the mock transcriber")
+        if not settings.sarvam_api_key:
+            logger.warning("no Sarvam key configured; speech falls back to the mock transcriber")
             return MockSpeechProvider()
+        choice = "sarvam"
     if choice == "sarvam":
         return SarvamSpeechProvider(
             api_key=settings.sarvam_api_key,
@@ -87,28 +76,30 @@ def build_speech(settings: Settings) -> SpeechProvider:
             timeout=settings.provider_timeout_seconds * 2,
             attempts=2,
         )
-    if choice == "groq_whisper":
-        return GroqWhisperProvider(
-            api_key=settings.groq_api_key,
-            model=settings.groq_speech_model,
-            timeout=settings.provider_timeout_seconds,
-            attempts=settings.provider_max_attempts,
-        )
     raise ValueError(f"Unknown speech provider '{choice}'. Choose one of: {', '.join(SPEECH_CHOICES)}")
 
 
 def build_inference(settings: Settings) -> InferenceProvider:
     choice = (settings.inference_provider or "").lower()
     if choice in ("", "auto"):
-        choice = "gemini_vision" if settings.gemini_api_key else "mock"
+        from app.routing.catalog import priority
+
+        choice = next((name for name in priority(settings) if provider_key_configured(settings, name)), "mock")
     if choice == "mock":
         return MockInferenceProvider()
-    if choice == "gemini_vision":
-        return GeminiVisionProvider(
-            api_key=settings.gemini_api_key,
-            model=settings.gemini_vision_model,
-            timeout=settings.provider_timeout_seconds,
+    if choice == "azure":
+        return azure.vision(settings)
+    if choice == "cerebras":
+        from app.providers.openai_compat import OpenAICompatibleVisionProvider
+
+        return OpenAICompatibleVisionProvider(
+            provider_name="cerebras",
+            base_url="https://api.cerebras.ai/v1",
+            api_key=settings.cerebras_api_key,
+            model=settings.cerebras_vision_model,
+            timeout=settings.vision_timeout_seconds,
             attempts=settings.provider_max_attempts,
+            max_tokens=settings.vision_max_tokens,
         )
     raise ValueError(f"Unknown inference provider '{choice}'. Choose one of: {', '.join(INFERENCE_CHOICES)}")
 

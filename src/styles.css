@@ -539,6 +539,13 @@ img {
   text-wrap: pretty;
 }
 
+.answer-meta {
+  margin: var(--space-1) 0 0;
+  color: var(--accent);
+  font-size: var(--step--1);
+  letter-spacing: 0.02em;
+}
+
 .confirm-row {
   display: flex;
   gap: var(--space-3);
@@ -2002,4 +2009,346 @@ img {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* The door: one lit button and nothing else. Blind owners hear what to do, everyone else sees one
+   thing to press — no words, no choices, no reading. */
+.door {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: clamp(12px, 3vw, 40px);
+  background: var(--paper);
+}
+
+.door-press {
+  display: grid;
+  place-items: center;
+  width: min(88vmin, 620px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.door-orb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 26%, #e97a48 0%, #d05d2d 32%, #b4441f 64%, #8b3116 100%);
+  box-shadow:
+    inset -16px -24px 54px rgba(66, 19, 5, 0.42),
+    inset 18px 20px 46px rgba(255, 216, 188, 0.32),
+    0 34px 90px -14px rgba(180, 68, 31, 0.5),
+    0 2px 0 rgba(255, 240, 230, 0.35);
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: door-breathe 4.6s ease-in-out infinite;
+}
+
+.door-press:hover .door-orb {
+  transform: scale(1.015);
+  box-shadow:
+    inset -16px -24px 54px rgba(66, 19, 5, 0.42),
+    inset 18px 20px 46px rgba(255, 216, 188, 0.34),
+    0 40px 100px -12px rgba(180, 68, 31, 0.56),
+    0 2px 0 rgba(255, 240, 230, 0.4);
+}
+
+.door-press:active .door-orb {
+  transform: scale(0.975);
+  animation-play-state: paused;
+}
+
+.door-press:focus-visible {
+  outline: none;
+}
+
+.door-press:focus-visible .door-orb {
+  outline: 4px solid var(--ink);
+  outline-offset: 10px;
+}
+
+@keyframes door-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.022);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door-orb,
+  .door-press:hover .door-orb {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* The allow screen: the browser's own dialog is the real question, so the page repeats it in words. */
+.gate-allow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-5);
+}
+
+.gate-allow .gate-button,
+.gate-allow button {
+  min-height: 72px;
+}
+
+/* The spoken number: one big button above the keypad, and what was heard underneath. */
+.gate-hear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 64px;
+  margin-bottom: var(--space-4);
+  padding: 0 var(--space-5);
+  border: 1px solid var(--accent);
+  border-radius: var(--pill);
+  background: transparent;
+  color: var(--accent-deep);
+  font-size: var(--step-0);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background var(--fast) var(--ease-out),
+    color var(--fast) var(--ease-out);
+}
+
+.gate-hear:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--paper);
+}
+
+.gate-hear:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.gate-hear:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.gate-heard {
+  margin-bottom: var(--space-3);
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+/* The gate: number, PIN, name. Big targets, spoken prompts, no literacy required. */
+.gate {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--space-5) var(--space-4) var(--space-7);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+}
+
+.gate-mark {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--step-3);
+  letter-spacing: 0.02em;
+  color: var(--accent);
+}
+
+.gate-prompt {
+  margin: 0;
+  max-width: 22ch;
+  font-size: var(--step-2);
+  line-height: 1.3;
+  min-height: 2.6em;
+}
+
+.gate-note {
+  margin: 0;
+  max-width: 26ch;
+  color: var(--bad);
+  font-size: var(--step-0);
+}
+
+.gate-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, 100%);
+}
+
+.gate-choice {
+  min-height: 68px;
+  padding: var(--space-3) var(--space-5);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--step-1);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gate-choice.is-quiet {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.gate-choice:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.gate-choice-lang {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.gate-choice-lang small {
+  font-size: var(--step--1);
+  opacity: 0.7;
+}
+
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, 100%);
+}
+
+.gate-label {
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+.gate-input {
+  min-height: 60px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--step-1);
+}
+
+.gate-digits {
+  font-family: var(--font-display);
+  font-size: var(--step-3);
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gate-pin {
+  letter-spacing: 0.4em;
+}
+
+.gate-pad {
+  width: min(360px, 100%);
+}
+
+.gate-keys {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-2);
+}
+
+.gate-key {
+  min-height: 64px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: var(--step-2);
+  cursor: pointer;
+}
+
+.gate-key.is-quiet {
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.gate-key.is-go {
+  background: var(--accent);
+  color: var(--paper);
+}
+
+.gate-key:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.gate-inline {
+  width: min(360px, 100%);
+}
+
+.gate :focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gate-who {
+  margin: 0;
+  font-size: var(--step--1);
+  color: var(--muted);
+}
+
+.gate-dots {
+  display: flex;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+
+.gate-dots span {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+}
+
+.gate-dots span.is-set {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.gate-link {
+  margin-top: var(--space-4);
+  padding: var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--step--1);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+
+.gate-link:hover {
+  color: var(--ink);
+}
+
+.gate-link:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
 }

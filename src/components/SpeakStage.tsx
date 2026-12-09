@@ -130,6 +130,12 @@ export function SpeakStage({
               {copy.yourWords}: “{turn.transcript}”
             </p>
             <p className="answer-reply">{turn.reply}</p>
+            {turn.trace?.skills?.length ? (
+              <p className="answer-meta">
+                {turn.trace.skills.map((skill) => copy.skillNames[skill] ?? skill).join(' · ')}
+                {turn.trace.queued > 0 ? ` — ${copy.queueLeft(turn.trace.queued)}` : ''}
+              </p>
+            ) : null}
           </>
         ) : (
           <p className="answer-reply">{copy.idleReply}</p>

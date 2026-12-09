@@ -34,9 +34,26 @@ class Shop(Base):
     address: Mapped[str] = mapped_column(String, nullable=False, default="")
     currency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
     preferred_language: Mapped[str] = mapped_column(String, nullable=False, default="hi", server_default="hi")
+    is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     products: Mapped[list["Product"]] = relationship(back_populates="shop", cascade="all, delete-orphan")
+
+
+class ProductUnit(Base):
+    """A pack word this shop uses ("peti") and how many base units it holds."""
+
+    __tablename__ = "product_units"
+    __table_args__ = (UniqueConstraint("shop_id", "label"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    label: Mapped[str] = mapped_column(String, nullable=False)
+    base_unit: Mapped[str] = mapped_column(String, nullable=False, default="pc", server_default="pc")
+    factor: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Product(Base):
@@ -259,6 +276,8 @@ class VoiceSession(Base):
     # When the open cart last moved: a bill left untouched this long belonged to a customer who
     # walked away, so the next sale starts empty instead of growing that one (0019).
     cart_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The steps of this turn still to run once the parked write is confirmed (0026).
+    plan_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     proposal_id: Mapped[str | None] = mapped_column(String, nullable=True)
     context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -616,3 +635,26 @@ class Device(Base):
     shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Draft(Base):
+    """One durable draft (0025): a sale, a catalogue batch or a supplier order parked mid-flight.
+
+    The live sale cart stays on the voice session; a draft is the same idea written down so it
+    survives a restart, a photo batch can be corrected line by line, and an order can be edited
+    today and sent tomorrow. One open row per (shop, kind) — a "haan" always applies to exactly
+    one thing.
+    """
+
+    __tablename__ = "drafts"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="open")
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_by: Mapped[str] = mapped_column(String, nullable=False, default="voice")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

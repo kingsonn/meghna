@@ -3,6 +3,8 @@
 import logging
 import re
 from collections.abc import Iterator
+from contextlib import contextmanager
+import threading
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -17,8 +19,54 @@ class Base(DeclarativeBase):
 
 
 _settings = get_settings()
-engine = create_engine(_settings.database_url, pool_pre_ping=True, future=True)
+# psycopg2's pre_ping costs a round trip on every checkout; over a pooler with ~150 ms RTT that was
+# 0.5-0.7 s of a turn. The pool recycles instead, so a server-side timeout is the only way a
+# connection goes bad between checkouts.
+engine = create_engine(
+    _settings.database_url,
+    pool_pre_ping=False,
+    pool_recycle=_settings.db_pool_recycle_seconds,
+    pool_size=_settings.db_pool_size,
+    max_overflow=_settings.db_max_overflow,
+    future=True,
+)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, future=True)
+
+# One turn, one connection: `handle_turn` binds its session for the whole turn and everything that
+# runs underneath it (ack audio, router spend, setup state, working memory) reuses it through here.
+# Thread-local, not a context var: the turn is one synchronous call on one thread, and FastAPI runs a
+# sync dependency and its endpoint on worker threads where a context token cannot be reset.
+_bound = threading.local()
+
+
+def current_session() -> Session | None:
+    """The session bound to the turn running on this thread, if any."""
+    return getattr(_bound, "db", None)
+
+
+@contextmanager
+def turn_scope(db: Session) -> Iterator[Session]:
+    """Bind `db` as this thread's turn session for the duration of the block."""
+    previous = getattr(_bound, "db", None)
+    _bound.db = db
+    try:
+        yield db
+    finally:
+        _bound.db = previous
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    """The turn's session, or a short-lived one owned (and closed) by this block."""
+    db = current_session()
+    if db is not None:
+        yield db
+        return
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
 
 def get_db() -> Iterator[Session]:

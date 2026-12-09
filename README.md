@@ -64,7 +64,7 @@ Three rules shaped the product:
 |---|---|---|
 | Client | React 19, TypeScript, Vite, MediaPipe tasks-vision | One orb, camera stills on request, no router or state library needed |
 | Speech | Pipecat pipeline, Sarvam (STT + Bulbul TTS), Silero VAD | Streaming Indian-language speech with local endpointing for low latency |
-| Brain | Gemini Flash-Lite / Groq / Cerebras via an internal router | Free-tier budgets respected per task, automatic failover, every call logged |
+| Brain | Azure GPT-OSS 120B, Cerebras as the fallback, via an internal router | Per-model budgets, automatic failover, every call logged |
 | Logic | FastAPI, Pydantic v2, plain Python | Validation and money maths stay deterministic |
 | Data | PostgreSQL (Supabase in production), SQLAlchemy 2 + psycopg2 | One source of truth; migrations are plain SQL |
 | Back office | LangGraph with a Postgres checkpointer | Multi-step workflows that pause, resume and survive restarts |
@@ -90,7 +90,7 @@ flowchart LR
     L2 -.->|"spoken receipt"| VOICE
     DB -.->|"outbox events"| L3["Layer 3 · Back office<br/>LangGraph worker"]
     L3 -.->|"inbox item"| API
-    L1 --- RT["Model router<br/>Gemini · Groq · Cerebras"]
+    L1 --- RT["Model router<br/>Azure · Cerebras"]
     VOICE --- SARVAM[("Sarvam AI<br/>STT + TTS")]
 ```
 
@@ -186,7 +186,7 @@ Open the app, tap the orb and say one of:
 
 | Variable | Effect |
 |---|---|
-| `DATABASE_URL` | Postgres DSN; for Supabase use the pooler address (`...pooler.supabase.com:5432`, `sslmode=require`) |
+| `DATABASE_URL` | Postgres DSN. For Supabase use the pooler (`postgresql+psycopg2://postgres.<ref>:<pw>@<region>.pooler.supabase.com:6543/postgres?sslmode=require`); the direct `db.<ref>.supabase.co` host is IPv6-only, and a container has no route to it. `GET /api/health` names the host it reached |
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY` | The brain; any subset works, the router skips what is missing |
 | `SARVAM_API_KEY` | Streaming speech in and out; without it the app uses browser speech |
 | `REASONING_PROVIDER`, `SPEECH_PROVIDER`, `INFERENCE_PROVIDER` | Force a provider, or `auto` to route |

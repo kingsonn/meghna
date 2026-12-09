@@ -414,6 +414,7 @@ class MockReasoningProvider:
         tools: list[ToolDoc],
         shop_context: dict,
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan:
         text = transcript.strip().lower()
         if not text:
@@ -524,7 +525,7 @@ class MockInferenceProvider(InferenceProvider):
         """
         if not hints:
             raise ProviderError(
-                "Mock mode cannot see the camera. Set INFERENCE_PROVIDER=gemini_vision to read photos."
+                "Mock mode cannot see the camera. Set INFERENCE_PROVIDER=azure (or cerebras) to read photos."
             )
         return SceneRead(
             kind="other",

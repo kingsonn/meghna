@@ -137,9 +137,9 @@ class PostgresMemory:
         self._down = False
 
     def _session(self):
-        from app.db import SessionLocal
+        from app.db import session_scope
 
-        return SessionLocal()
+        return session_scope()
 
     def _available(self) -> bool:
         if self._down and time.monotonic() < self._next_attempt:

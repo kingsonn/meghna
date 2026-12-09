@@ -1,116 +1,114 @@
 # Meghna — architecture
 
 Voice-first kirana back office. Frontend React+TS+Vite at the repo root (`src/`), backend FastAPI in
-`backend/app`, PostgreSQL via SQLAlchemy 2 + psycopg2 (Supabase in production). Working memory is
-also Postgres now; Redis is no longer used. No auth yet, one shop per deployment (`DEMO_SHOP_SLUG`).
+`backend/app`, PostgreSQL via SQLAlchemy 2 + psycopg2 (Supabase Mumbai `ap-south-1` in production).
+Working memory is Postgres; Redis is unused. A shop belongs to an owner who signs in with a mobile
+number and a 4-digit PIN.
+
+## Identity and login
+`0020_auth.sql` + `0021_auth_onboarding.sql` + `0022_entry.sql`, HTTP in `app/api/auth.py`.
+- `owners` (phone is the username), `owner_credentials` (bcrypt PIN, separate table),
+  `auth_sessions` (sha256 of a 180-day sliding token; raw token only in the httpOnly cookie
+  `meghna_session`), `auth_attempts` (5 wrong PINs → 15 min, then 60; 20 per IP per 15 min),
+  `onboarding_sessions` (15 min, no PIN).
+- Sign-up is one transaction, `meghna_owner_register_new`: shop (or the phone's existing unowned
+  prototype shop) + owner + PIN hash + device binding + session. Nothing is written earlier, so an
+  abandoned sign-up leaves no empty shop.
+- The door asks one question at a time: `POST /api/auth/phone` (`meghna_phone_lookup`) says whether
+  the number already has a shop, so an existing owner gets the PIN pad and only a new number goes on
+  to language, name and PIN setup. `meghna_device_login` signs in with the PIN alone when the device
+  is already bound, so the number is never stored or resent by the app. Lookups are logged in
+  `auth_phone_lookups` (RLS on, no policy) and capped at 30 per IP per 15 min.
+- `meghna_device_status` → `needs_choice` (unknown phone), `needs_registration` (bound, no owner),
+  `needs_login` (owner exists). A phone never gets a shop without signing up.
+- Non-GET calls need `X-Device-Id` matching the session's device: the cookie proves the phone is
+  signed in, the header proves it is the same phone's app.
+- `current_shop()`: session cookie → `devices` binding → `DEMO_SHOP_SLUG` (curl, tests). `shop_id`
+  never comes from the client.
 
 ## Request path
 `POST /api/sessions` → in-process `SessionStore` (TTL, `orchestrator/session_manager.py`)
-→ `POST /api/sessions/{id}/turn` → optional `SpeechProvider.transcribe` (`Transcript(text, language)`)
-→ `Orchestrator.handle_turn` → first-run setup gate (below) → `ReasoningProvider.plan` returns a
-Pydantic `Plan(tool, arguments, reply)` → args validated against the tool's Pydantic model in
-`orchestrator/tools.py` → the engine (below) → `ToolSpec.run` → `app/services/*` → SQLAlchemy.
+→ `POST /api/sessions/{id}/turn` → optional `SpeechProvider.transcribe`
+→ `Orchestrator.handle_turn` → first-run setup gate → `ReasoningProvider.plan` returns a Pydantic
+`Plan(tool, arguments, reply)` → args validated against the tool's Pydantic model in
+`orchestrator/tools.py` → the engine → `ToolSpec.run` → `app/services/*` → SQLAlchemy.
 
 Rules that must not be broken:
-- The model never touches SQL or the DB. Only registered `ToolSpec`s can call services.
-- Write tools return a spoken read-back and park validated args on the session; the write happens
-  only on a later "yes" turn (`detect_confirmation`). Never write on a plan turn.
+- The model never touches SQL. Only registered `ToolSpec`s call services.
+- Write tools speak a read-back and park args on the session; the write happens only on a later
+  "yes" turn (`detect_confirmation`). Never write on a plan turn.
 - Money is integer paise; totals in `services/sales.py`; prices always from the DB.
-- `shop_id` comes from `DEMO_SHOP_SLUG`, never from the client.
+- `shop_id` comes from the session or device binding, never from the client.
 - The model returns only `tool` / `arguments` / `reply` (`plan_response_schema`).
-- Spoken copy lives in `app/messages.py`, never a raw exception string: bad tool arguments speak
-  `messages.unclear_arguments` (pydantic's text is logged, not said).
+- Spoken copy lives in `app/messages.py`, never a raw exception string.
 
 ## Three layers
-- `app/engine/` — the conductor's engine: `modes.py` (which tools a mode offers), `engine.py`
-  (`begin` parks a proposal, `apply` runs it), `proposals.py` (durable proposals in Postgres,
-  idempotent on shop+tool+arguments), `idempotency.py` (`run_once` write-once guard keyed by
-  proposal id, and `emit`, the outbox).
-- `app/backoffice/` — the worker (`worker.tick` claims unpublished `events` with
-  `FOR UPDATE SKIP LOCKED`, runs the matching workflow, checkpoints every step in `workflow_runs`)
-  and the inbox (`list_inbox`, `answer`; approving runs once and closes the run).
-- `app/services/` — the only code that touches tables.
-
-A confirmed tool write emits an `events` row with `event_type` = tool name; the worker routes on
-that name (`record_sale`/`update_stock` → `stock_watch`, etc.). `POST /api/backoffice/tick` runs one
-batch; `GET /api/backoffice/inbox` lists what waits; `POST /api/backoffice/inbox/{id}` answers it.
+`app/engine/` (`modes.py` tools per mode, `engine.py` begin/apply, `proposals.py` durable and
+idempotent on shop+tool+arguments, `idempotency.py` `run_once` and `emit`); `app/backoffice/`
+(worker claims unpublished `events` with `FOR UPDATE SKIP LOCKED`, checkpoints in `workflow_runs`;
+inbox lists and answers, approving runs once); `app/services/` — the only code that touches tables.
+A confirmed write emits an `events` row named after the tool; the worker routes on it.
+`POST /api/backoffice/tick` runs one batch.
 
 ## Money: ledger and khata
 - `services/ledger.py` is the only writer of `ledger_entries`: one balanced debit/credit pair per
-  business move (sale: till or `customer_khata` → `sales`; khata payment: till → `customer_khata`).
-- `khata_entries` is the customer balance's source of truth; `customer_balances` (SQL view) sums it.
-  `customers.credit_paise` is kept as a mirror for old readers only — never read it for a balance.
-- `ledger_entries` is append-only (UPDATE raises). DELETE is allowed only while its shop is already
-  gone, so a shop delete still works (migration 0010).
-- `seed.py` writes an opening khata charge for demo credit so seeded balances match the view.
+  move (sale: till or `customer_khata` → `sales`; khata payment: till → `customer_khata`).
+- `khata_entries` is the balance's source of truth; `customer_balances` sums it.
+  `customers.credit_paise` is a mirror for old readers — never read it for a balance.
+- `ledger_entries` is append-only; DELETE is allowed only while its shop is gone (0010).
 
 ## First-run setup
-The shop starts empty. `shop_setup` (`supabase/migrations/0003_setup.sql`) tracks
-`pending → collecting → ready`. While not ready, `Orchestrator._setup_turn` owns the turn: it asks
-for the products, reads back stock + prices, writes the shelf only on "yes", then
-`setup_finish` asks "shall I open the shop?" and marks the shop ready. Tools:
-`setup_status`, `setup_add_stock`, `setup_finish` (`orchestrator/tools.py`), services in
-`services/setup.py`, live-model script from `providers/prompt.py`. `python3 -m app.seed --empty`
-creates an unstocked shop to exercise it; plain `python3 -m app.seed` loads the 10-product demo.
+`shop_setup` (`0003_setup.sql`) tracks `pending → collecting → ready`. While not ready,
+`Orchestrator._setup_turn` owns the turn: asks for products, reads back stock + prices, writes the
+shelf only on "yes", then `setup_finish` marks the shop ready. `python3 -m app.seed --empty` makes
+an unstocked shop; plain `python3 -m app.seed` loads the 10-product demo.
+
+## Voice transport
+One websocket, `/api/voice/ws` (`app/voice/pipeline.py`, `serializer.py`). Binary frames are 16 kHz
+mono PCM16 both ways; control frames are JSON. Every control frame carries `{v, seq, ts, turn}`:
+`seq` lets the browser drop an out-of-order frame after a reconnect, `turn` starts an answer and
+tells the browser to flush the interrupted one. The server pings every 15 s, closes a socket silent
+for 45 s; the client answers `pong` and reconnects with backoff (0.5 s → 8 s) on the same session id
+(turn state is server-side). `Connections` caps a shop at three sockets. Uplink frames are 60 ms.
 
 ## Working memory
-`app/memory.py` `WorkingMemory` is the agent's scratchpad (setup draft, last exchange) in the
-`agent_memory` table (`0009`), keyed by shop, TTL `MEMORY_TTL_MINUTES` (180), renewed on every
-`set`. The key carries the shop id and the row has an FK to `shops`, so every key must be
-shop-scoped. On a database error it falls back to an in-process dict for 60 seconds and logs a
-warning — durable truth still lives in the business tables. `MEMORY_BACKEND` selects supabase (the
-default) or process memory.
-
-## Schema
-`supabase/migrations/` is the single source, applied in order by `apply_schema()` in `app/db.py`
-(also runnable on Supabase): `0001_init`, `0002_back_office`, `0003_setup` (shop_setup, RLS),
-`0004_core_gaps` (inventory truth, aliases, khata, payments, ledger), `0005_sales` (sales header +
-items, `sales` → `sales_legacy`), `0006_purchase` (PO, deliveries), `0007_engine` (proposals,
-idempotency, events, confirm functions, RLS), `0008_sale_lines` (view), `0009_agent_engine`
-(agent_memory, workflow_runs, backoffice_inbox view, RLS), `0010_ledger_cascade`. Rollbacks in
-`down/`. `app/seed.py` is idempotent (`--reset` reloads) and clears purchase history before
-products (those FKs are RESTRICT).
-
-## Providers
-`providers/base.py` protocols: `ReasoningProvider` (mock, gemini, groq, cerebras via
-`openai_compat.py`) and `SpeechProvider` (mock, groq_whisper, sarvam). Registry in
-`providers/registry.py`, selected by env (`REASONING_PROVIDER`, `SPEECH_PROVIDER`, plus `routing/`
-model routing). Mock needs no keys but cannot decode audio and fills no customer name on a sale.
-Live Gemini calls use `responseMimeType: application/json` + `responseSchema` from the tools'
-Pydantic fields. Groq Whisper uses `verbose_json`; `app/language.py` settles Hindi vs Marathi from
-script markers. All provider HTTP goes through `providers/http.py` `request_json` (retries
-timeouts, dropped connections, 429/5xx with backoff; never 4xx), raising `ProviderError`, spoken
-via `messages.provider_failed`.
+`app/memory.py` `WorkingMemory` in `agent_memory` (`0009`), keyed by shop, TTL
+`MEMORY_TTL_MINUTES` (180). Keys must be shop-scoped. On a database error it falls back to an
+in-process dict for 60 s. `MEMORY_BACKEND` selects supabase or process.
 
 ## Frontend
-One screen, one button (`src/App.tsx`): the orb opens the rear camera (`lib/camera.ts`), MediaPipe
-detector + hand landmarks run on the preview (`lib/vision.ts`, assets in `public/mediapipe` and
-`public/models`), "Meghna" is detected in `lib/ear.ts`, chimes in `lib/beep.ts`, VAD recording in
-`lib/capture.ts`. A frame goes to `POST /api/sessions/{id}/invoice`, spoken turns to `/turn`.
-The session id is kept in `localStorage` (`meghna.session`) and resumed through
-`GET /api/sessions/{id}` (404 → new session). Tokens are CSS variables in `src/styles.css`;
-UI copy in `src/i18n.ts`; prices/dates via `formatPaise` / `formatTime` in `src/api.ts` (Intl).
+`src/App.tsx` is the gate plus one counter. `fetchAuthStatus()` decides: no session → `SignIn`
+(`src/components/SignIn.tsx`). `SignIn` opens on the door — the whole page is one button, editorial
+copy in the owner's language — and on that press goes straight to the PIN pad when
+`device.known && has_owner`, else to a ten-digit number: a number that exists leads to its PIN, a
+new one is read back digit by digit, then language, name, 4-digit PIN twice
+(`startSignUp`/`saveSignUpDetails`/`finishSignUp`; nothing is written before the last step). Keypad
+or typing, prompts spoken with `speechSynthesis`, the PIN never spoken or stored. Signed in →
+`Counter`: the orb opens the rear camera (`lib/camera.ts`), MediaPipe runs on the preview
+(`lib/vision.ts`), "Meghna" detected in `lib/ear.ts`, chimes `lib/beep.ts`, VAD `lib/capture.ts`.
+Session id in `localStorage` (`meghna.session`), resumed via `GET /api/sessions/{id}` (404 → new).
+The design system is one ink-and-paper token set at the top of `src/styles.css` (paper `#FBF8F2`,
+ink `#14110E`, accent `#B4441F`, Newsreader display, Inter UI, pill radius).
 
-## Back office
-Read endpoints: `/api/ledger`, `/api/products`, `/api/orders`, `/api/audit`, `/api/dashboard`,
-`/api/routing`; services in `services/{catalog,orders,audit,analytics,insights,usage,ledger,
-supplier_orders}.py`. `/api/ledger` reads sales, not `ledger_entries`.
-
-## Running
+## Running and tests
 `npm run dev` (Vite :3000, proxies /api to :8000) plus `npm run dev:api`, or `npm run dev:all`.
-Postgres: `mlai-service start postgres`. Tests: `cd backend && python3 -m pytest -q` against
-`meghna_test` with Postgres running.
+Tests: `cd backend && python3 -m pytest -q` against `meghna_test`. `GET /api/health` names the
+database host it reached. Suites: `test_voice_session`, `test_setup`, `test_setup_eval`,
+`test_intent_eval` (add a transcript before changing keyword handling), `test_back_office`,
+`test_stock_credit`, `test_invoices_dashboard`, `test_language`, `test_provider_resilience`,
+`test_ledger_khata` (every money move posts a khata line and a balanced pair), `test_backoffice_flow`,
+`test_auth_login`, `test_auth_onboarding`, `test_auth_entry`, `test_voice_protocol`.
 
-## Tests
-`test_voice_session.py` (end-to-end API path), `test_setup.py` (first-run setup, spoken copy,
-working memory), `test_setup_eval.py` over `fixtures/setup_transcripts.json`, `test_intent_eval.py`
-over `fixtures/transcripts.json` (add a transcript before changing keyword handling),
-`test_back_office.py`, `test_stock_credit.py`, `test_invoices_dashboard.py`, `test_language.py`,
-`test_provider_resilience.py`, `test_ledger_khata.py` (every sale and khata payment posts a khata
-line and a balanced pair; the append-only guard), `test_backoffice_flow.py` (low stock → event →
-tick → inbox → approval → one purchase order).
+## Schema
+`supabase/migrations/`, applied in order by `apply_schema()` (`app/db.py`): `0001_init`,
+`0002_back_office`, `0003_setup`, `0004_core_gaps`, `0005_sales`, `0006_purchase`, `0007_engine`,
+`0008_sale_lines`, `0009_agent_engine`, `0010_ledger_cascade`, `0019_devices`, `0020_auth`,
+`0021_auth_onboarding`, `0022_entry`. Rollbacks in `down/`. `app/seed.py` is idempotent (`--reset`
+reloads).
 
 ## Known limits
-Sessions are in-process (lost on restart; the client opens a new session on 404). "Today" is UTC.
-Single shop, no auth or RLS policies on most tables yet (Phase 4). Language detection is heuristic
-and audio-only. Sales recorded before `0009` have no ledger rows (the journal is forward-only).
+Sessions are in-process (lost on restart). "Today" is UTC. One shop per owner. RLS is on everywhere
+with no permissive policy; `auth.uid()` policies and Supabase Auth do not exist, so a second shop on
+one database needs them. Language detection is heuristic and audio-only. Sales before `0009` have
+no ledger rows. A number lookup tells a stranger whether a phone has a shop (rate-limited, no other
+owner data), which is the cost of choosing PIN login over PIN setup.

@@ -69,7 +69,12 @@ def _checkpointer() -> PostgresSaver:
     global _connection, _saver
     with _lock:
         if _saver is None:
-            _connection = psycopg.connect(_dsn(), autocommit=True, row_factory=dict_row)
+            # prepare_threshold=None: a transaction pooler may hand the next statement to a different
+            # backend, which does not have the statement this one prepared ("prepared statement
+            # _pg3_1 does not exist"). No server-side prepares means the DSN can be either pooler port.
+            _connection = psycopg.connect(
+                _dsn(), autocommit=True, row_factory=dict_row, prepare_threshold=None
+            )
             _saver = PostgresSaver(_connection)
         return _saver
 

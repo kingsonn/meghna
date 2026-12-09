@@ -1,0 +1,378 @@
+"""The ten setup scenarios, end to end: voice, camera, slots, packs, and the counter itself.
+
+The planner is the offline mock except where a scenario needs a specific tool call, in which case a
+tiny fake model returns that call — the orchestrator, tools and services under test stay real.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select
+
+from app.agent import slots
+from app.config import get_settings
+from app.db import SessionLocal
+from app.memory import WorkingMemory, reset_memory, working_memory
+from app.models import Product, ProductUnit, Shop, ShopSetup
+from app.seed import load_empty_shop, reset_demo_data
+from app.services import setup, vision
+
+
+@pytest.fixture()
+def empty_shop():
+    slug = get_settings().demo_shop_slug
+    with SessionLocal() as db:
+        reset_demo_data(db, slug)
+        load_empty_shop(db, slug)
+        return slug
+
+
+@pytest.fixture()
+def scratchpad():
+    reset_memory(WorkingMemory(url=""))
+    yield working_memory()
+    reset_memory(None)
+
+
+def _shop(db) -> Shop:
+    return db.scalars(select(Shop).where(Shop.slug == get_settings().demo_shop_slug)).one()
+
+
+def _session(client, language="hi") -> str:
+    return client.post("/api/sessions", params={"language": language}).json()["session_id"]
+
+
+def _turn(client, sid, text, language="hi"):
+    return client.post(f"/api/sessions/{sid}/turn", data={"text": text, "language": language}).json()
+
+
+class _Planner:
+    """A model that returns exactly one plan, so a scenario can pin the tool call."""
+
+    name = "fake"
+
+    def __init__(self, tool, arguments):
+        self._tool, self._arguments = tool, arguments
+
+    def plan(self, **_kwargs):
+        from app.providers.base import Plan
+
+        return Plan(tool=self._tool, arguments=self._arguments)
+
+
+def _seed_queue(lines, language="hi") -> None:
+    with SessionLocal() as db:
+        shop = _shop(db)
+        slots.merge(db, shop.id, lines, source="voice")
+        slots.ask_next(db, shop.id, language)
+        db.commit()
+
+
+# 1. Morning greeting ---------------------------------------------------------
+
+
+def test_morning_greeting_hands_over_to_the_setup_script(client, empty_shop, scratchpad):
+    sid = _session(client)
+
+    body = _turn(client, sid, "Good morning Meghna, aaj kya haal hai? Chalo dukaan shuru karte hain.")
+
+    assert body["status"] == "answer"
+    assert body["data"]["setup"]["status"] == "pending"
+    assert any(word in body["reply"] for word in ("सामान", "नाम", "बताइए"))
+
+
+# 2. "Yeh sab samaan" --------------------------------------------------------
+
+
+def test_bulk_words_ask_camera_or_voice_before_anything_is_written(client, empty_shop, scratchpad):
+    sid = _session(client)
+
+    first = _turn(client, sid, "yeh sab samaan stock mein daal do")
+
+    assert first["status"] == "answer"
+    assert first["data"]["camera_choice"] is True
+    assert "फोटो" in first["reply"] and "बोल" in first["reply"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+        assert slots.load(db, _shop(db).id)["items"] == []
+
+    routed = _turn(client, sid, "camera se dekh lo")
+    assert routed["data"]["camera"] == "catalog"
+
+
+# 3. Marathi shelf photo -----------------------------------------------------
+
+
+def test_a_shelf_photo_feeds_the_queue_and_never_the_catalogue(
+    client, empty_shop, scratchpad, monkeypatch
+):
+    def fake_scan(db, *, purpose, image, mime_type, shop_id=None):
+        assert purpose == "shelf"
+        return vision.CatalogScan(
+            items=[
+                vision.CatalogLine(product_name="atta", quantity=5, unit_label="kg", mrp_paise=0),
+                vision.CatalogLine(product_name="sugar", quantity=2, unit_label="kg", mrp_paise=4800),
+            ]
+        )
+
+    monkeypatch.setattr(vision, "scan", fake_scan)
+    sid = _session(client, "mr")
+
+    body = client.post(
+        f"/api/sessions/{sid}/camera",
+        data={"purpose": "shelf"},
+        files={"image": ("shelf.jpg", b"jpeg-bytes", "image/jpeg")},
+    ).json()
+
+    assert body["status"] == "answer"
+    assert "भाव" in body["reply"]  # the first line has no printed price
+    with SessionLocal() as db:
+        payload = slots.load(db, _shop(db).id)
+        assert [item["name"] for item in payload["items"]] == ["atta", "sugar"]
+        assert payload["items"][1]["price_paise"] == 4800
+        assert db.scalar(select(Product.id)) is None
+
+
+# 4. Four items, no prices ---------------------------------------------------
+
+
+def test_every_item_gets_its_own_question_and_nothing_is_dropped(
+    client, empty_shop, scratchpad, monkeypatch
+):
+    from app.api import routes
+
+    plan = _Planner(
+        "setup_add_stock",
+        {
+            "items": [
+                {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 0},
+                {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 0},
+                {"name": "tea", "quantity": 1, "unit": "packet", "price_paise": 0},
+                {"name": "salt", "quantity": 1, "unit": "packet", "price_paise": 0},
+            ]
+        },
+    )
+    monkeypatch.setattr(routes.orchestrator, "reasoning", plan)
+    sid = _session(client)
+
+    first = _turn(client, sid, "atta sugar tea salt stock mein daal do")
+    assert first["status"] == "answer"
+    assert "atta" in first["reply"] and "sugar" not in first["reply"]
+    with SessionLocal() as db:
+        assert len(slots.load(db, _shop(db).id)["items"]) == 4
+        assert db.scalar(select(Product.id)) is None
+
+    second = _turn(client, sid, "30")
+    assert "sugar" in second["reply"] and "tea" not in second["reply"]
+    third = _turn(client, sid, "40")
+    assert "tea" in third["reply"]
+    fourth = _turn(client, sid, "50")
+    assert "salt" in fourth["reply"]
+    fifth = _turn(client, sid, "60")
+    assert fifth["status"] == "needs_confirmation"
+
+    saved = _turn(client, sid, "हाँ")
+    assert saved["status"] == "saved"
+    with SessionLocal() as db:
+        products = {row.name: row for row in db.scalars(select(Product))}
+        assert set(products) == {"atta", "sugar", "tea", "salt"}
+        assert products["sugar"].price_paise == 4000
+
+
+# 5. Dozen -------------------------------------------------------------------
+
+
+def test_ten_dozen_is_answer_arithmetic(client, empty_shop, scratchpad, monkeypatch):
+    from app.api import routes
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {"items": [{"name": "अंडे", "quantity": 10, "unit": "dozen", "price_paise": 700}]},
+        ),
+    )
+    sid = _session(client)
+
+    asked = _turn(client, sid, "10 dozen ande saat rupaye")
+    assert asked["status"] == "needs_confirmation"  # no pack question: a dozen is 12
+    assert "पेटी" not in asked["reply"]
+
+    saved = _turn(client, sid, "हाँ")
+    assert saved["status"] == "saved"
+    with SessionLocal() as db:
+        eggs = db.scalars(select(Product).where(Product.name == "अंडे")).one()
+        assert eggs.stock_qty == 120 and eggs.unit == "pc" and eggs.price_paise == 700
+
+
+# 6. Peti --------------------------------------------------------------------
+
+
+def test_a_pack_word_is_asked_once_then_remembered(client, empty_shop, scratchpad, monkeypatch):
+    from app.api import routes
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {"items": [{"name": "Thums Up", "quantity": 2, "unit": "peti", "price_paise": 0}]},
+        ),
+    )
+    sid = _session(client)
+
+    asked_pack = _turn(client, sid, "2 peti Thums Up daal do")
+    assert asked_pack["status"] == "answer"
+    assert "peti" in asked_pack["reply"]
+
+    asked_price = _turn(client, sid, "12 bottle")
+    with SessionLocal() as db:
+        print("QUEUE", slots.load(db, _shop(db).id))
+    assert "दाम" in asked_price["reply"] or "rate" in asked_price["reply"].lower()
+
+    read_back = _turn(client, sid, "20")
+    assert read_back["status"] == "needs_confirmation"
+    _turn(client, sid, "हाँ")
+
+    with SessionLocal() as db:
+        shop = _shop(db)
+        row = db.scalars(select(ProductUnit).where(ProductUnit.shop_id == shop.id)).one()
+        assert (row.label, row.base_unit, row.factor) == ("peti", "bottle", 12)
+        assert db.scalars(select(Product).where(Product.name == "Thums Up")).one().stock_qty == 24
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {"items": [{"name": "Thums Up", "quantity": 2, "unit": "peti", "price_paise": 2000}]},
+        ),
+    )
+    second = _turn(client, sid, "2 peti Thums Up bees rupaye")
+    assert second["status"] == "needs_confirmation"
+    assert "peti में" not in second["reply"]  # learned: no second question
+
+
+# 7. Corrections -------------------------------------------------------------
+
+
+def test_rate_edit_and_drop_touch_the_draft_not_the_catalogue(client, empty_shop, scratchpad):
+    _seed_queue(
+        [
+            {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 3000},
+            {"name": "biscuit", "quantity": 1, "unit": "packet", "price_paise": 0},
+        ]
+    )
+    sid = _session(client)
+
+    priced = _turn(client, sid, "doosre wale ka rate 25")
+    assert "biscuit" in priced["reply"]
+    with SessionLocal() as db:
+        payload = slots.load(db, _shop(db).id)
+        assert payload["items"][1]["price_paise"] == 2500
+
+    dropped = _turn(client, sid, "biscuit hata do")
+    assert "biscuit" in dropped["reply"]
+    with SessionLocal() as db:
+        payload = slots.load(db, _shop(db).id)
+        assert [item["name"] for item in payload["items"]] == ["atta"]
+        assert db.scalar(select(Product.id)) is None
+
+
+# 8. A question mid-setup ----------------------------------------------------
+
+
+def test_a_question_is_answered_and_the_queue_question_rides_along(client, empty_shop, scratchpad):
+    _seed_queue([{"name": "atta", "quantity": 0, "unit": "pc", "price_paise": 0}])
+    sid = _session(client)
+
+    filled = _turn(client, sid, "30 packet")
+    assert "दाम" in filled["reply"] or "rate" in filled["reply"].lower()
+    with SessionLocal() as db:
+        item = slots.load(db, _shop(db).id)["items"][0]
+        assert (item["quantity"], item["unit"]) == (30, "packet")
+
+    answered = _turn(client, sid, "cricket ka score kya hai")
+    assert answered["status"] == "answer"
+    assert "atta" in answered["reply"]  # the open slot is still asked
+    with SessionLocal() as db:
+        assert slots.load(db, _shop(db).id)["items"][0]["price_paise"] == 0
+
+
+# 9. Closing with an unfinished draft ---------------------------------------
+
+
+def test_closing_warns_about_the_draft_and_waits_for_yes(client, empty_shop, scratchpad):
+    _seed_queue([{"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 3000}])
+    sid = _session(client)
+
+    warned = _turn(client, sid, "dukaan band kar do")
+    assert warned["status"] == "needs_confirmation"
+    assert "बंद" in warned["reply"] and "सामान" in warned["reply"]
+    with SessionLocal() as db:
+        assert _shop(db).is_open is True
+
+    closed = _turn(client, sid, "हाँ")
+    assert closed["status"] == "saved"
+    with SessionLocal() as db:
+        assert _shop(db).is_open is False
+
+
+# 10. Save and open in one turn ---------------------------------------------
+
+
+def test_save_and_open_commits_the_batch_and_opens_the_counter(client, empty_shop, scratchpad):
+    _seed_queue(
+        [
+            {"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 3000},
+            {"name": "sugar", "quantity": 2, "unit": "kg", "price_paise": 4200},
+        ]
+    )
+    sid = _session(client)
+
+    body = _turn(client, sid, "save kar do aur dukaan chalu kar do")
+
+    assert body["status"] == "saved"
+    with SessionLocal() as db:
+        shop = _shop(db)
+        assert {row.name for row in db.scalars(select(Product))} == {"atta", "sugar"}
+        assert setup.current(db, shop).status == "ready"
+        assert shop.is_open is True
+
+
+# The model call itself ------------------------------------------------------
+
+
+def test_shelf_scan_calls_the_vision_model_with_the_price_schema(monkeypatch):
+    """The app, not the photo, decides what the model is asked: price schema, mime, deployment."""
+    captured: dict = {}
+
+    class Recorder:
+        model = "vision"
+
+        def read_structured(self, **kwargs):
+            captured.update(kwargs)
+            return (
+                '{"items":[{"product_name":"atta","quantity":5,"unit_label":"kg","mrp_paise":4500}]}',
+                120,
+                30,
+            )
+
+    spec = SimpleNamespace(provider="azure", model="vision", key="azure:vision")
+    monkeypatch.setattr(vision.router, "available", lambda db, task, settings=None: [spec])
+    monkeypatch.setattr(vision, "_CLIENTS", {"azure": lambda settings, spec: Recorder()})
+
+    with SessionLocal() as db:
+        scan = vision.scan(db, purpose="shelf", image=b"jpeg-bytes", mime_type="image/jpeg")
+
+    assert scan.items[0].mrp_paise == 4500
+    assert captured["mime_type"] == "image/jpeg"
+    assert "mrp_paise" in str(captured["schema"])
+    assert "price" in captured["instruction"].lower()
+
+
+def test_every_shelf_photo_needs_a_visible_price_or_a_zero(monkeypatch):
+    """A missing price must arrive as 0, never as a guessed number."""
+    line = vision.CatalogLine(product_name="atta", quantity=5, unit_label="kg")
+    assert line.mrp_paise == 0

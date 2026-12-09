@@ -1,14 +1,18 @@
 """Provider abstractions. Everything the app calls a model goes through these two protocols.
 
-Swapping Gemini for Groq, Cerebras, or a Sarvam/Bhashini adapter later means adding one class and
+Swapping Azure for Cerebras, or a Sarvam/Bhashini adapter later, means adding one class and
 registering it — no orchestration or service code changes.
 """
 
-from typing import Any, Protocol, runtime_checkable
+import json
+import logging
+from typing import Any, Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.schemas import Language
+
+logger = logging.getLogger(__name__)
 
 
 class ToolDoc(BaseModel):
@@ -19,14 +23,42 @@ class ToolDoc(BaseModel):
     arguments_schema: dict[str, Any]
 
 
+class PlanStep(BaseModel):
+    """One instruction in a multi-step plan: run a tool, speak a line, or ask a question."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["tool", "say", "ask"]
+    tool: str | None = Field(default=None, description="Tool name when kind is 'tool'")
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    text: str | None = Field(default=None, description="Spoken line when kind is 'say' or 'ask'")
+
+
 class Plan(BaseModel):
-    """The only thing a reasoning model may return. Validated before any handler runs."""
+    """The only thing a reasoning model may return. Validated before any handler runs.
+
+    `steps` carries a queued turn (two tools in one breath, or a say after a tool). When it is
+    empty the turn is the single `tool`/`reply` contract every provider already speaks; the
+    executor normalises both shapes into the same step queue.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     tool: str | None = Field(default=None, description="Name of a registered tool, or null to only reply")
     arguments: dict[str, Any] = Field(default_factory=dict)
     reply: str | None = Field(default=None, description="Spoken answer when no tool is called")
+    steps: list[PlanStep] = Field(default_factory=list, description="Optional queued steps; at most three")
+
+    @model_validator(mode="after")
+    def _steps_shape(self) -> "Plan":
+        if len(self.steps) > 3:
+            raise ValueError("at most three steps per turn")
+        for i, step in enumerate(self.steps):
+            if step.kind == "tool" and not step.tool:
+                raise ValueError(f"step {i}: kind 'tool' needs a tool name")
+            if step.kind in {"say", "ask"} and not step.text:
+                raise ValueError(f"step {i}: kind '{step.kind}' needs text")
+        return self
 
 
 class HistoryTurn(BaseModel):
@@ -63,6 +95,7 @@ class ReasoningProvider(Protocol):
         tools: list[ToolDoc],
         shop_context: dict[str, Any],
         history: list[HistoryTurn],
+        active_skills: list[str] | None = None,
     ) -> Plan: ...
 
 
@@ -91,7 +124,12 @@ class InferenceProvider(Protocol):
 
 
 def parse_plan_json(raw: str) -> Plan:
-    """Tolerate fenced or chatty JSON from a model, then validate strictly."""
+    """Tolerate fenced or chatty JSON from a model, then validate strictly.
+
+    Extra top-level keys are dropped rather than rejected: open models add a field of their own now
+    and then (`final`, `confidence`), and losing a whole turn — plus the fallback's time — over one
+    unknown key is not worth it. The three fields the contract names are still validated strictly.
+    """
     text = raw.strip()
     if text.startswith("```"):
         text = text.split("```")[1] if "```" in text[3:] else text.strip("`")
@@ -99,4 +137,20 @@ def parse_plan_json(raw: str) -> Plan:
     start, end = text.find("{"), text.rfind("}")
     if start >= 0 and end > start:
         text = text[start : end + 1]
-    return Plan.model_validate_json(text)
+    try:
+        payload = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"plan was not JSON: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("plan was not a JSON object")
+    # gpt-oss on Azure wraps the whole plan as {"final": {...}}; any single wrapper object that holds
+    # the contract's fields is unwrapped rather than throwing the turn away.
+    if not set(payload) & set(Plan.model_fields):
+        wrapped = [value for value in payload.values() if isinstance(value, dict) and set(value) & set(Plan.model_fields)]
+        if len(wrapped) == 1:
+            logger.info("plan arrived wrapped in %r; unwrapped", next(iter(payload)))
+            payload = wrapped[0]
+    unexpected = sorted(set(payload) - set(Plan.model_fields))
+    if unexpected:
+        logger.info("plan had unexpected keys, dropped: %s", ", ".join(unexpected))
+    return Plan.model_validate({key: payload[key] for key in payload if key in Plan.model_fields})

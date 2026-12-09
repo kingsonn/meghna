@@ -1,5 +1,7 @@
 """Shop service: the single place that resolves which shop a request belongs to."""
 
+from datetime import datetime, timezone
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -18,6 +20,22 @@ def get_by_slug(db: Session, slug: str) -> Shop:
 
 def to_context(shop: Shop) -> ShopContext:
     return ShopContext.model_validate(shop)
+
+
+def is_open(shop: Shop) -> bool:
+    """A shop created before the lifecycle migration counts as open."""
+    return shop.is_open is not False
+
+
+def set_open(db: Session, shop: Shop, *, open: bool) -> Shop:
+    shop.is_open = open
+    now = datetime.now(timezone.utc)
+    if open:
+        shop.opened_at = now
+    else:
+        shop.closed_at = now
+    db.flush()
+    return shop
 
 
 def info(db: Session, shop: Shop) -> dict:
