@@ -51,14 +51,15 @@ SKILL = Skill(
     body=(
         "The cart is a durable draft: it survives a dropped call and another worker. Several "
         "products in one breath are one add_item per product — queue them in steps, then read the "
-        "total. Payment lands only after the read-back is confirmed with 'haan'. If the customer "
-        "took goods on credit, this skill and the khata skill load together."
+        "total. Payment lands only after the read-back is confirmed with 'haan'. An item the shop "
+        "list does not have is not a product to price: say it is not in the list, never ask for or "
+        "invent a price. Goods taken on credit are the khata skill's job."
     ),
     asks={
         "take_payment": {
-            ("hi"): "नकद मिला या उधार लिखूं?",
-            ("mr"): "रोख मिळाले की उधारी लिहू?",
-            ("en"): "Was it cash, or on khata?",
+            ("hi"): "नकद मिला या UPI?",
+            ("mr"): "रोख मिळाले की UPI?",
+            ("en"): "Was it cash or UPI?",
         },
     },
 )

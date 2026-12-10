@@ -1578,14 +1578,15 @@ img {
   animation: orb-breathe 1.7s ease-in-out infinite;
 }
 
-/* She sleeps between jobs: the ball dims down so "not listening" is visible at a glance. */
-.one-button[data-phase='sleeping'] .orb {
+/* At rest between turns: the ball dims so "not mid-turn" is visible at a glance. It is still on
+   the ear — the name starts a turn from here, and so does a tap. */
+.one-button[data-phase='awake'] .orb {
   opacity: 0.6;
   filter: saturate(0.45) brightness(0.96);
 }
 
-.one-button[data-phase='sleeping'] .orb-heard,
-.one-button[data-phase='sleeping'] .thought {
+.one-button[data-phase='awake'] .orb-heard,
+.one-button[data-phase='awake'] .thought {
   opacity: 0.55;
 }
 
@@ -1743,22 +1744,13 @@ img {
   color: #fbf6ef;
 }
 
-.camera,
-.camera-boxes {
+.camera {
   position: fixed;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.camera {
   z-index: 0;
-}
-
-.camera-boxes {
-  z-index: 1;
-  pointer-events: none;
 }
 
 .camera-chip {
@@ -1847,7 +1839,7 @@ img {
     0 0 0 10px rgb(180 68 31 / 9%);
 }
 
-.one-button[data-phase='sleeping'] .orb {
+.one-button[data-phase='awake'] .orb {
   opacity: 0.58;
   filter: grayscale(0.55);
 }
@@ -2037,11 +2029,14 @@ img {
 
 .door-orb {
   display: block;
+  grid-area: 1 / 1;
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 26%, #e97a48 0%, #d05d2d 32%, #b4441f 64%, #8b3116 100%);
+  /* A solid tone under the gradient: a checker that reads one colour gets the one the words sit on. */
+  background-color: #8f3313;
+  background-image:
+    radial-gradient(circle at 34% 26%, #bb4a1e 0%, #b0431b 34%, #9a3815 68%, #782811 100%);
   box-shadow:
     inset -16px -24px 54px rgba(66, 19, 5, 0.42),
     inset 18px 20px 46px rgba(255, 216, 188, 0.32),
@@ -2065,6 +2060,45 @@ img {
 .door-press:active .door-orb {
   transform: scale(0.975);
   animation-play-state: paused;
+}
+
+/* The button says what it does, in words big enough to be read at arm's length. */
+.door-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  grid-area: 1 / 1;
+  /* The words carry their own dark well, so they read over the orb's highlight and over the paper
+     if a wide script ever pushes them past its edge. It is solid, not a wash: at #fff6ef on this
+     ground the words hold about 8:1, and a translucent well measured as the paper behind it did not. */
+  width: min(80%, 360px);
+  padding: var(--space-5) var(--space-4);
+  border-radius: 50%;
+  background-color: #6f2711;
+  box-shadow: 0 0 0 1px rgb(255 214 186 / 18%), 0 18px 40px rgb(66 19 5 / 28%);
+  pointer-events: none;
+  position: relative;
+  text-align: center;
+  /* The orb animates its transform, which lifts it into its own layer: the words need to be above it. */
+  z-index: 1;
+}
+
+.door-tap {
+  color: #fff6ef;
+  font-family: 'Noto Sans Devanagari Variable', 'Inter Variable', sans-serif;
+  font-size: clamp(1.35rem, 4.6vmin, 2.4rem);
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 2px 12px rgb(66 19 5 / 45%);
+}
+
+.door-hint {
+  color: rgb(255 244 236 / 92%);
+  font-size: clamp(0.95rem, 2.7vmin, 1.3rem);
+  font-weight: 500;
+  text-shadow: 0 1px 8px rgb(66 19 5 / 55%);
 }
 
 .door-press:focus-visible {
@@ -2129,6 +2163,63 @@ img {
     color var(--fast) var(--ease-out);
 }
 
+/* Hands-free: the door shows that it is listening, and nothing here can be pressed. */
+.gate-ear {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(104px, 28vmin, 152px);
+  aspect-ratio: 1;
+  margin: var(--space-5) auto var(--space-3);
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--accent-deep);
+}
+
+.gate-ear-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+}
+
+.gate-ear[data-listening='true'] .gate-ear-ring {
+  animation: gate-hear-ring 2s var(--ease-out) infinite;
+}
+
+.gate-ear[data-listening='true'] {
+  background: var(--accent);
+  color: var(--paper);
+}
+
+@keyframes gate-hear-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.gate-listen {
+  margin: 0 0 var(--space-3);
+  color: var(--accent-deep);
+  font-size: var(--step-1);
+  font-weight: 600;
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-ear[data-listening='true'] .gate-ear-ring {
+    animation: none;
+    opacity: 0.4;
+  }
+}
+
+
 .gate-hear:hover:not(:disabled) {
   background: var(--accent);
   color: var(--paper);
@@ -2168,6 +2259,8 @@ img {
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--step-3);
+  /* A heading, so a screen reader has one, but the same weight the line had as a paragraph. */
+  font-weight: inherit;
   letter-spacing: 0.02em;
   color: var(--accent);
 }
@@ -2329,6 +2422,132 @@ img {
 .gate-dots span.is-set {
   border-color: var(--accent);
   background: var(--accent);
+}
+
+/* The screen is the control: three thirds for a language, twelve equal cells for a number or a PIN.
+   Both fill what is left of the screen so a thumb finds them without looking. */
+.gate.is-split,
+.gate.is-pad {
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-5) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom));
+}
+
+.gate-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.gate.is-split .gate-mark,
+.gate.is-pad .gate-mark {
+  font-size: var(--step-1);
+}
+
+.gate.is-split .gate-prompt,
+.gate.is-pad .gate-prompt {
+  max-width: 30ch;
+  min-height: 0;
+  font-size: var(--step-0);
+  line-height: 1.35;
+}
+
+.gate-thirds {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  gap: var(--space-3);
+}
+
+.gate-third {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: 84px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease-out,
+    transform 140ms ease-out;
+}
+
+.gate-third:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.gate-third:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.gate-third:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gate-third-label {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 9vw, 46px);
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.gate-third-hint {
+  font-size: var(--step--1);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.gate-pad.is-full {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gate-pad.is-full .gate-dots {
+  justify-content: center;
+  margin: 0;
+}
+
+.gate-pad.is-full .gate-keys {
+  flex: 1;
+  grid-template-rows: repeat(4, minmax(56px, 1fr));
+}
+
+.gate-pad.is-full .gate-key {
+  min-height: 0;
+  font-size: clamp(26px, 8vw, 40px);
+  transition:
+    background 140ms ease-out,
+    transform 120ms ease-out;
+}
+
+.gate-pad.is-full .gate-key:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gate-third,
+  .gate-pad.is-full .gate-key {
+    transition: none;
+  }
+  .gate-third:active:not(:disabled),
+  .gate-pad.is-full .gate-key:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .gate-link {

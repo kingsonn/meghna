@@ -61,6 +61,9 @@ logger = logging.getLogger(__name__)
 # Conversation steering, not work: offered in every mode and handled before any tool queue runs.
 GLOBAL_TOOL_NAMES = ("confirm", "reject", "help", "back_to_idle")
 
+# The supplier inbox tools: a turn that used one has already said what the inbox holds.
+INBOX_TOOLS = ("open_inbox", "next_item", "approve", "reject_inbox_item")
+
 
 # The name the shopkeeper says to wake the assistant. It is stripped from any turn it slips into, so
 # "Meghna, do kilo cheeni" is a sale, not a mention of a person.
@@ -106,6 +109,14 @@ def _unit_family(unit: str | None) -> str:
 detect_closing = spoken.detect_closing
 detect_confirmation = spoken.detect_confirmation
 
+# Tools that only mean something while a read-back waits for its answer. Offered with nothing
+# parked they invite a command to be answered as a "yes" — "gud bech do" came back as confirm.
+ANSWERS_A_READBACK = frozenset({"confirm", "reject"})
+
+# A run of six digits however it is grouped and whatever script it is typed in (Latin "98123 45670",
+# Devanagari "९८१२३ ४५६७०"): a phone number, which is a record's detail and not a remembered fact.
+_PHONE_LIKE = re.compile(r"(?:\d[\s\-]?){6,}")
+
 
 class Orchestrator:
     def __init__(self, *, reasoning: ReasoningProvider, settings: Settings) -> None:
@@ -128,9 +139,36 @@ class Orchestrator:
             response = self._handle_turn(
                 db=db, shop=shop, session=session, transcript=transcript, scene=scene
             )
+            if response.status == "saved" and (response.tool or "") in self.PAYMENT_TOOLS:
+                self._close_bill(session)
+            if session.cart:
+                # The bill keeps the money words it was told; no bill means no mode to remember, so
+                # the next customer is never paid with what this one said.
+                session.bill_payment = session.turn_payment or session.bill_payment
+            else:
+                session.bill_payment = None
+            session.turn_payment = None
             session.cart_at = time.time() if session.cart else None
             self._sync_sale_draft(db=db, shop=shop, session=session, response=response)
             return self._mention_inbox(db=db, shop=shop, session=session, response=response)
+
+    @staticmethod
+    def _close_bill(session: SessionState) -> None:
+        """A paid bill is over: the cart, the customer and the parked step belong to it, not the next.
+
+        Without this the counter kept the finished bill's lines and customer, so the next customer's
+        "teen pen" was added to the previous customer's notebook.
+        """
+        session.cart = []
+        session.cart_at = None
+        session.bill_customer = None
+        session.bill_payment = None
+        session.turn_payment = None
+        session.pending = None
+        session.proposal_id = None
+        session.plan_state = None
+        session.queued = 0
+        session.mode = "IDLE"
 
     def _sync_sale_draft(
         self, *, db: Session, shop: Shop, session: SessionState, response: TurnResponse
@@ -141,10 +179,12 @@ class Orchestrator:
         if session.cart:
             drafts.put(db, shop.id, "sale", {"cart": session.cart})
             return
-        if response.tool == "take_payment":
-            drafts.mark(db, shop.id, "sale", "confirmed")
-        elif response.tool in {"cancel_sale", "clear_cart"}:
+        # An empty cart is no open bill: whatever emptied it — a payment, a close, a clear — the
+        # draft must not survive to be restored and billed a second time.
+        if response.tool in {"cancel_sale", "clear_cart"}:
             drafts.mark(db, shop.id, "sale", "cancelled")
+        elif response.tool is not None:
+            drafts.mark(db, shop.id, "sale", "confirmed")
 
     def _restore_sale_draft(self, *, db: Session, shop: Shop, session: SessionState) -> None:
         """A bill this shop had open comes back when the session lost it, but never a stale one."""
@@ -189,6 +229,10 @@ class Orchestrator:
         ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
         if purpose == "cash":
             return self._park_cash(db=db, shop=shop, session=session, ctx=ctx, scan=scan, transcript=transcript)
+        if purpose == "supplier_card":
+            return self._park_supplier_card(db=db, shop=shop, session=session, ctx=ctx, scan=scan, transcript=transcript)
+        if purpose == "supplier_bill":
+            return self._park_supplier_bill(db=db, shop=shop, session=session, scan=scan, transcript=transcript)
         if setup.needs_setup(db, shop):
             return self._park_setup_scan(db=db, shop=shop, session=session, scan=scan, transcript=transcript)
         return self._park_catalog(db=db, shop=shop, session=session, ctx=ctx, scan=scan, transcript=transcript)
@@ -298,6 +342,88 @@ class Orchestrator:
             data={"catalog_scan": scan.model_dump()},
         )
 
+    def _park_supplier_card(
+        self,
+        *,
+        db: Session,
+        shop: Shop,
+        session,
+        ctx: ToolContext,
+        scan,
+        transcript: str,
+    ) -> TurnResponse:
+        """A visiting card: the strict gate still applies, so no number means no supplier."""
+        from app.orchestrator.session_manager import PendingIntent
+        from app.orchestrator.tools import TOOLS
+        from app.providers.whatsapp import normalize_phone
+
+        name = (scan.supplier_name or scan.firm_name or "").strip()
+        phone = (scan.phone or "").strip()
+        if not name or not normalize_phone(phone):
+            return self._respond(
+                session,
+                "answer",
+                messages.supplier_phone_needed(
+                    supplier=name or messages.supplier_unknown(language=session.language),
+                    language=session.language,
+                ),
+                transcript,
+            )
+        readback = messages.supplier_readback(supplier=name, phone=phone, language=session.language)
+        spec = TOOLS["add_supplier"]
+        arguments = {"name": name, "phone": phone, "notes": (scan.firm_name or scan.address or "").strip()}
+        row = self.engine.begin(
+            db, shop=shop, session=session, spec=spec, arguments=arguments, readback=readback
+        )
+        session.pending = PendingIntent(
+            tool="add_supplier",
+            arguments=arguments,
+            proposal=readback,
+            transcript=transcript,
+            proposal_id=row.id,
+        )
+        return self._respond(
+            session,
+            "needs_confirmation",
+            readback,
+            transcript,
+            tool="add_supplier",
+            data={"supplier_scan": scan.model_dump()},
+        )
+
+    def _park_supplier_bill(
+        self, *, db: Session, shop: Shop, session, scan, transcript: str
+    ) -> TurnResponse:
+        """A bill photo: kept against the supplier it names; stock moves only when the goods come."""
+        from app.services import supplier_bills, supplier_channel
+        from app.services.errors import MeghnaError
+
+        try:
+            supplier = supplier_channel.match_supplier(db, shop.id, scan.supplier_name)
+        except MeghnaError:
+            return self._respond(
+                session,
+                "answer",
+                messages.supplier_unknown(language=session.language),
+                transcript,
+            )
+        if not scan.items:
+            return self._respond(session, "error", messages.camera_unclear("supplier_bill", session.language), transcript)
+        invoice = supplier_bills.store_invoice(db, shop=shop, supplier=supplier, scan=scan)
+        lines = supplier_bills.match_items(db, shop.id, list(invoice.items or []))
+        invoice.items = lines
+        db.commit()
+        reply = messages.supplier_bill_waiting(
+            supplier=supplier.name, total_paise=invoice.total_paise, language=session.language
+        )
+        return self._respond(
+            session,
+            "answer",
+            reply,
+            transcript,
+            data={"invoice_id": invoice.id, "supplier": supplier.name},
+        )
+
     def _handle_turn(
         self,
         *,
@@ -318,6 +444,9 @@ class Orchestrator:
         session.queued = len((session.plan_state or {}).get("steps") or [])
 
         session.remember("user", cleaned, self.settings.max_turn_history)
+        # What the owner said about money on this breath, heard once and kept for this bill only
+        # (`bill_payment`). Reset every turn so a mode named three bills ago is never reused.
+        session.turn_payment = self._payment_cue(cleaned)
 
         # A read-back nobody answered must never fire late. Only a session that holds one can have a
         # stale proposal, so the sweep is skipped on every other turn (it used to be an UPDATE per
@@ -382,17 +511,24 @@ class Orchestrator:
 
     # ---- internal ---------------------------------------------------------
     def _mention_inbox(self, *, db: Session, shop: Shop, session: SessionState, response: TurnResponse) -> TurnResponse:
-        """IDLE answers nod at what waits in the inbox: at most two, the oldest first."""
+        """A message that arrived since the last breath is read out once, then never again.
+
+        The inbox is the supplier channel and nothing else, so this only ever speaks a supplier's
+        message. A turn that already talked about the inbox (opened it, answered it) is left alone:
+        the tool has said what it had to say and has stamped those messages as read.
+        """
         if str(session.mode).upper() != "IDLE" or response.status != "answer":
             return response
-        items = inbox.list_inbox(db, shop.id, limit=20)
-        if not items:
+        if (response.tool or "") in INBOX_TOOLS:
             return response
-        mention = messages.inbox_waiting(total=len(items), first=items[0]["prompt"], language=session.language)
+        fresh = inbox.take_fresh(db, shop.id, limit=2)
+        if not fresh:
+            return response
+        mention = messages.inbox_arrived(new=len(fresh), first=fresh[0]["prompt"], language=session.language)
         return response.model_copy(
             update={
                 "reply": f"{response.reply} {mention}".strip(),
-                "data": {**(response.data or {}), "inbox": items[:2]},
+                "data": {**(response.data or {}), "inbox": fresh},
             }
         )
 
@@ -440,6 +576,28 @@ class Orchestrator:
         "credit": ("credit", "udhaar", "udhar", "उधार", "उधारी", "khata", "खाता", "बाकी", "baaki"),
     }
 
+    # What the owner's own words say about the money, so the model can never invent a payment mode.
+    # Only words an Indian shop actually says in every language: UPI is UPI in Hindi, Marathi and
+    # English. Everything else about understanding the turn comes from the model.
+    PAYMENT_WORDS: dict[str, tuple[str, ...]] = {
+        "cash": ("cash", "nakad", "नकद", "नगद", "रोख"),
+        "upi": ("upi", "gpay", "googlepay", "phonepe", "paytm", "यूपीआई", "युपीआय"),
+        "credit": ("credit", "udhaar", "udhar", "उधार", "उधारी", "khata", "खाता", "बाकी", "baaki"),
+    }
+
+    def _payment_cue(self, text: str) -> str | None:
+        """The money word this one sentence said, if any. Nothing is inferred from the others."""
+        words = f" {' '.join(text.lower().split())} "
+        best: tuple[int, str] | None = None
+        for mode, cues in self.PAYMENT_WORDS.items():
+            for cue in cues:
+                at = words.find(f" {cue} ")
+                if at < 0:
+                    at = words.find(f" {cue},")
+                if at >= 0 and (best is None or at < best[0]):
+                    best = (at, mode)
+        return best[1] if best is not None else None
+
     def _expire_cart(self, session: SessionState) -> None:
         """An abandoned bill must not grow the next customer's order, so it is dropped, not resumed."""
         if not session.cart:
@@ -455,6 +613,8 @@ class Orchestrator:
         )
         session.cart = []
         session.cart_at = None
+        session.bill_payment = None
+        session.bill_customer = None
         if session.pending is not None and session.pending.tool in {"start_sale", "add_item", "take_payment"}:
             session.pending = None
             session.proposal_id = None
@@ -462,29 +622,82 @@ class Orchestrator:
             session.mode = "IDLE"
 
     def _heard_payment(self, session: SessionState) -> str | None:
-        """The payment method the owner actually said in this bill, most recent first."""
-        for turn in reversed(session.history):
-            if turn.role != "user":
-                continue
-            words = turn.text.lower()
-            for mode, cues in self.PAYMENT_WORDS.items():
-                if any(cue in words for cue in cues):
-                    return mode
-        return None
+        """The payment method said for *this* bill: this breath first, then the bill's own words.
+
+        Scoped to the bill on purpose. Reading the whole session history is how a "nakad" from the
+        last customer quietly paid the next one's bill in cash.
+        """
+        return session.turn_payment or session.bill_payment
 
     PAYMENT_TOOLS = frozenset({"take_payment", "record_sale", "record_basket_sale"})
 
+    @staticmethod
+    def _re_prices_the_bill(session: SessionState, transcript: str) -> bool:
+        """Whether a yes turn also states a rate the open bill does not already have."""
+        prices = {int(line.get("unit_price_paise") or 0) for line in (getattr(session, "cart", None) or [])}
+        if not prices:
+            return False
+        return any(
+            item.price_paise and item.unit and item.price_paise not in prices
+            for item in spoken.parse_stock_lines(transcript)
+        )
+
     def _missing_payment_details(self, session: SessionState, tool_name: str, args: Any) -> str | None:
-        """Money is never guessed: the mode, and the name for credit, must be heard before saving."""
+        """Money is never guessed from an older bill, and a bare "haan" is never asked to repeat it.
+
+        Three cases: the owner named a mode for this bill (it wins); they are answering a parked
+        payment read-back that already carries one (leave it alone); or nothing was said at all —
+        then the question is asked, because the model's default is not evidence of anything.
+        """
         if tool_name not in self.PAYMENT_TOOLS:
             return None
         heard = self._heard_payment(session)
-        if heard is None:
+        parked_here = session.pending is not None and session.pending.tool == tool_name
+        if heard is not None:
+            args.payment_mode = heard
+        elif parked_here:
+            # Answering a payment read-back: the parked arguments already carry the mode the owner
+            # heard and is confirming, so this turn must not ask for it again.
+            pass
+        else:
             return messages.ask_payment_mode(session.language)
-        if heard == "credit" and not (getattr(args, "customer_name", None) or "").strip():
-            return messages.ask_customer_name(session.language)
-        args.payment_mode = heard
+        if args.payment_mode == "credit" and not (getattr(args, "customer_name", None) or "").strip():
+            named = (getattr(session, "bill_customer", None) or "").strip()
+            if named:
+                args.customer_name = named
+            else:
+                return messages.ask_customer_name(session.language)
         return None
+
+    def _payment_only_turn(
+        self, *, session: SessionState, plan: Plan, transcript: str, products: list[Any]
+    ) -> Plan | None:
+        """A breath that only names the money is a payment, never another line on the bill.
+
+        "nakad" once re-added the last product, because the planner looked for goods in a sentence
+        that had none. Nothing here is a word list of products: the shop's own catalogue decides
+        whether any goods were named, so a real "do kilo chini udhaar" is still a sale.
+        """
+        cue = session.turn_payment
+        if not cue or not session.cart:
+            return None
+        if plan.tool in self.PAYMENT_TOOLS or any(step.tool in self.PAYMENT_TOOLS for step in plan.steps):
+            return None
+        if plan.tool not in {"", None, "add_item", "start_sale", "confirm", "reject"}:
+            return None
+        said = " ".join(transcript.lower().split())
+        for row in products:
+            for alias in (row.name, row.name_hi, row.name_mr):
+                if alias and " ".join(alias.lower().split()) in said:
+                    return None
+        return plan.model_copy(
+            update={
+                "tool": "take_payment",
+                "steps": [],
+                "arguments": {"payment_mode": cue, "customer_name": session.bill_customer or ""},
+                "reading": "command",
+            }
+        )
 
     def _setup_turn(
         self,
@@ -753,12 +966,21 @@ class Orchestrator:
         from app.agent.selector import select
 
         selection = select(transcript, last_skills=tuple(session.last_skills or ()), product_names=catalogue)
+        # Memory is always on the table (its tools are global), so its rules and examples always ride
+        # along: a question about what the shop was told is not a trigger word, it is a way of asking.
         session.last_skills = [skill.name for skill in selection.skills]
+        if "memory" not in session.last_skills:
+            session.last_skills.append("memory")
 
         from app.agent.skills import ALL
 
         setup_tools = {tool for skill in ALL if skill.name == "setup" for tool in skill.tools}
-        offered = [doc for doc in all_docs if doc.name not in setup_tools]
+        parked = session.pending is not None
+        offered = [
+            doc
+            for doc in all_docs
+            if doc.name not in setup_tools and (parked or doc.name not in ANSWERS_A_READBACK)
+        ]
         return offered or [doc for doc in all_docs if doc.name in modes.tools_for(mode, [d.name for d in all_docs])]
 
     def _permits(self, session: SessionState, mode: "modes.Mode", tool: str, *, setup: bool = False) -> bool:
@@ -811,6 +1033,11 @@ class Orchestrator:
             # The book, with what each khata owes: "700 now, rest later" needs the balance in front
             # of the model to say what is still owed, and today's moves answer "aaj kis ka chadha".
             shop_context["customers"] = customers.book(db, shop.id)
+            # The supplier message just read out, so a bare "haan" answers that one instead of the
+            # model guessing which of several messages the owner means.
+            heard = inbox.last_heard(db, shop.id)
+            if heard is not None:
+                shop_context["inbox_just_heard"] = {"id": str(heard.id), "message": heard.reply}
             moves = customers.moves_since(db, shop.id, customers.start_of_today(db))
             if moves:
                 shop_context["khata_today"] = moves[:20]
@@ -880,6 +1107,15 @@ class Orchestrator:
                 if (repaired.tool and repaired.tool not in {"confirm", "reject"}) or repaired.steps:
                     plan = repaired
 
+        # "nakad" / "UPI" on an open bill is the money being handed over, never another line: it is
+        # turned into the payment before the reading steers the turn, so a model that read it as a
+        # rejection or another item cannot drop the bill instead of settling it.
+        payment_turn = self._payment_only_turn(
+            session=session, plan=plan, transcript=transcript, products=products
+        )
+        if payment_turn is not None:
+            plan = payment_turn
+
         # The provider has said what it thinks the turn is. A reading is a decision, not a hint: it
         # is the only place a short "haan"/"nahi"/"bas" is allowed to end the conversation.
         steered = self._steer_by_reading(session=session, plan=plan, transcript=transcript, setup_state=setup_state)
@@ -937,6 +1173,33 @@ class Orchestrator:
             else:
                 self._record_usage(db, shop, transcript, repaired, repair_started)
                 if (repaired.arguments or {}).get("customer_name"):
+                    plan = repaired
+
+        record = self._record_left_out(plan, transcript)
+        if record is not None:
+            # "yaad rakhna Bansal Traders naya supplier hai, number 9812345670": the words open with
+            # "remember" but carry a record's own detail. A supplier is filed with her number and a
+            # product with its rate, so the sentence is put to the model once more before a number
+            # lands in a note nothing can dial. A fact with no number or rate is left as it is.
+            repair_started = time.monotonic()
+            try:
+                repaired = self.reasoning.plan(
+                    transcript=f"{spoken}\n\n[that sentence carries {record}, and remember_note keeps"
+                    " knowledge, never a record. A name with a phone number is add_supplier (she"
+                    " sells to the shop) or add_customer (she buys from it); a new item with a rate"
+                    " is add_product. If this turn files that record, call its tool; if it is only"
+                    " a fact, keep remember_note.]",
+                    language=session.language,
+                    tools=docs,
+                    shop_context=shop_context,
+                    history=session.history[:-1],
+                    active_skills=list(session.last_skills),
+                )
+            except ProviderError as exc:
+                logger.warning("repair call failed: %s", exc.message)
+            else:
+                self._record_usage(db, shop, transcript, repaired, repair_started)
+                if repaired.tool and repaired.tool not in {"remember_note", *ANSWERS_A_READBACK}:
                     plan = repaired
 
         if plan.tool is None and setup_state is not None:
@@ -1029,7 +1292,13 @@ class Orchestrator:
             )
 
         return self._run_tool(
-            db=db, shop=shop, session=session, spec=spec, arguments=dict(plan.arguments), transcript=transcript
+            db=db,
+            shop=shop,
+            session=session,
+            spec=spec,
+            arguments=dict(plan.arguments),
+            transcript=transcript,
+            reading=plan.reading or "",
         )
 
     def _run_tool(
@@ -1041,6 +1310,7 @@ class Orchestrator:
         spec: Any,
         arguments: dict[str, Any],
         transcript: str,
+        reading: str = "",
     ) -> TurnResponse:
         """Validate, park a read-back for a write, or run a read — the one path a tool takes."""
         try:
@@ -1072,7 +1342,22 @@ class Orchestrator:
             missing = self._missing_payment_details(session, spec.name, args)
             if missing is not None:
                 return self._respond(session, "answer", missing, transcript, tool=spec.name)
-            if spec.requires_confirmation:
+            answered = (
+                tools.answers_parked(session.pending.arguments, args)
+                if spec.requires_confirmation
+                and session.pending is not None
+                and session.pending.tool == spec.name
+                and (reading or "").strip().lower() not in {"reject", "decline", "no", "cancel"}
+                else None
+            )
+            if answered is not None:
+                # That write is already on the counter and this turn answers it: the model calling
+                # the same tool again is the owner's "haan" in their own words, not a second job,
+                # and a detail the read-back asked for ("nakad") rides into the parked arguments.
+                # A field the parked call had changed is a new read-back, as before.
+                session.pending.arguments = answered
+                return self._resolve_pending(db=db, shop=shop, session=session, transcript=transcript)
+            if spec.requires_confirmation and not self._settles_on_this_yes(spec, session, transcript, reading):
                 proposal = spec.preflight(ctx, args) if spec.preflight else messages.confirmation_not_understood(session.language)
                 row = self.engine.begin(
                     db, shop=shop, session=session, spec=spec, arguments=args.model_dump(), readback=proposal
@@ -1136,6 +1421,22 @@ class Orchestrator:
             return self._respond(session, "error", messages.generic_failure(session.language), transcript, "internal_error", tool=spec.name)
 
         return self._result(db, shop, session, result, transcript, tool=spec.name)
+
+    def _settles_on_this_yes(
+        self, spec: tools.ToolSpec, session: SessionState, transcript: str, reading: str | None
+    ) -> bool:
+        """A payment the owner has already agreed to, in the same breath that names the money.
+
+        The read-back exists so nothing is written on the model's say-so alone. But "haan, nakad de
+        do" over a bill that was just read out has already said both halves of that question, and
+        asking "सही है?" again is the same question twice; the sale is written now. A bare "nakad"
+        still read-backs, and so does any tool that is not settling an open bill.
+        """
+        if spec.name != "take_payment" or session.pending is not None or not session.cart:
+            return False
+        if (reading or "").strip().lower() == "confirm":
+            return True
+        return detect_confirmation(transcript) == "yes"
 
     def _first_missing(self, spec: Any, arguments: dict[str, Any]) -> str | None:
         """The single required field left blank, when exactly one is — the one to ask for."""
@@ -1260,7 +1561,19 @@ class Orchestrator:
         if setup_state is not None:
             # Setup is a script with one open question; a bare "haan" there is an answer to it.
             return None
-        if reading in {"close", "farewell", "goodbye", "reject", "decline"}:
+        if reading in {"close", "farewell", "goodbye"}:
+            return self._respond(session, "closed", plan.reply or messages.going_quiet(session.language), transcript)
+        if reading in {"reject", "decline"}:
+            # A "no" while the bill is still on the counter is about the bill, not about the shop.
+            # This used to close the session: the read-back stayed standing, nothing was written,
+            # and the owner was asked cash/UPI again with the goods still in the cart.
+            if session.cart or session.pending is not None or str(session.mode).upper() == "SALE":
+                session.pending = None
+                session.proposal_id = None
+                return self._respond(
+                    session, "answer", messages.read_back_dropped(session.language), transcript,
+                    "read_back_dropped", next_action="command",
+                )
             return self._respond(session, "closed", plan.reply or messages.going_quiet(session.language), transcript)
         if reading == "confirm":
             return self._respond(
@@ -1284,7 +1597,9 @@ class Orchestrator:
         if names:
             session.last_product = names[-1]
 
-    KEEPS_A_NAME = {"start_sale", "take_payment", "add_credit", "record_payment"}
+    # Goods alone are named here. A payment never needs a product name: filling one in turned
+    # "nakad" into a second line of the last product.
+    KEEPS_A_NAME = {"start_sale", "add_credit", "record_payment"}
 
     def _product_left_out(self, plan: Plan, transcript: str, products: list[Any], last_product: str | None) -> str | None:
         """A sale with no product named anywhere in the sentence, while the shop knows the last one.
@@ -1315,6 +1630,24 @@ class Orchestrator:
             name = str(row.get("name") or "").strip()
             if len(name) >= 3 and name.lower() in said:
                 return name
+        return None
+
+    def _record_left_out(self, plan: Plan, transcript: str) -> str | None:
+        """What in this sentence belongs to a record and not to a kept fact, or None.
+
+        Two shapes, and neither is a word list: a run of six digits or more (a phone number, typed
+        in any script) and a price the lexicon can read in whatever language the shop speaks
+        ("पचास रुपये किलो"). Either one is a detail only a record tool can keep — remember_note
+        holds knowledge, and a number or a rate filed as knowledge cannot be dialled or billed.
+        """
+        if plan.tool != "remember_note":
+            return None
+        if _PHONE_LIKE.search(transcript):
+            return "a phone number"
+        for segment in re.split(r"[,।?;]|\band\b", transcript):
+            item = spoken.parse_line(segment)
+            if item is not None and item.price_paise:
+                return "a price"
         return None
 
     def _literal_mismatch(self, spec: tools.ToolSpec, plan: Plan, transcript: str) -> tuple[str, int, int] | None:
@@ -1391,6 +1724,40 @@ class Orchestrator:
             )
 
         last = report.outcomes[-1] if report.outcomes else None
+        if last is not None and last.kind == "ran" and last.tool == "start_sale":
+            # A queue that opened the bill and named the mode in the same breath has the total in
+            # hand: the payment is read back here, so the owner's "haan" closes it.
+            chained = self._sale_ready_to_confirm(
+                db=db,
+                shop=shop,
+                session=session,
+                spec=tools.resolve("start_sale"),
+                result=ToolResult(reply=last.text, data=last.data, status=last.status),
+                transcript=transcript,
+            )
+            if chained is not None:
+                rest = report.remaining or []
+                session.plan_state = {"steps": [step.model_dump(mode="json") for step in rest]} if rest else None
+                session.queued = len(rest)
+                return chained
+        if last is not None and last.kind == "ran" and last.tool in {"draft_order", "edit_order"}:
+            # A queue that drafted the order and stopped has still asked "send it?": the send is
+            # parked here, so the owner's next "haan" sends instead of the model drafting again.
+            spec = tools.resolve(last.tool)
+            if spec is not None:
+                chained = self._order_ready_to_send(
+                    db=db,
+                    shop=shop,
+                    session=session,
+                    spec=spec,
+                    result=ToolResult(reply=last.text, data=last.data, status=last.status),
+                    transcript=transcript,
+                )
+                if chained is not None:
+                    rest = report.remaining or []
+                    session.plan_state = {"steps": [step.model_dump(mode="json") for step in rest]} if rest else None
+                    session.queued = len(rest)
+                    return chained
         if last is not None and last.kind == "repair" and last.tool:
             spec = tools.resolve(last.tool)
             step = next((s for s in queue if s.tool == last.tool), None)
@@ -1487,6 +1854,41 @@ class Orchestrator:
         )
         return self._respond(session, "needs_confirmation", f"{result.reply} {readback}", transcript, tool=payment.name)
 
+    def _settle_with_the_mode(
+        self, *, db: Session, shop: Shop, session: SessionState, pending: Any, transcript: str
+    ) -> TurnResponse:
+        """A payment method restated on its own read-back settles the bill with that method.
+
+        The amount, the customer and the lines were already read out; the owner is correcting the
+        one thing wrong ("nahi, UPI se diya"). Nothing is written on the old method and the bill is
+        not cancelled, which is what "change to UPI" used to do.
+        """
+        corrected = {**(pending.arguments or {}), "payment_mode": session.turn_payment}
+        spec = tools.resolve(pending.tool)
+        if spec is None:
+            session.pending = None
+            session.proposal_id = None
+            return self._respond(
+                session, "error", messages.generic_failure(session.language), transcript, "tool_not_found"
+            )
+        try:
+            result, _ = self.engine.apply(
+                db,
+                shop=shop,
+                session=session,
+                spec=spec,
+                arguments=corrected,
+                transcript=transcript,
+                proposal_id=pending.proposal_id,
+            )
+        except Exception as exc:  # noqa: BLE001 - the parked write stays parked on any failure
+            logger.warning("corrected %s failed: %s", pending.tool, exc)
+            return self._error(session, exc, transcript, tool=pending.tool)
+        logger.info("payment corrected to %s on the parked read-back", session.turn_payment)
+        session.pending = None
+        session.proposal_id = None
+        return self._respond(session, "saved", result.reply, transcript, tool=pending.tool, data=result.data)
+
     def _resolve_pending(self, *, db: Session, shop: Shop, session: SessionState, transcript: str) -> TurnResponse | None:
         pending = session.pending
         assert pending is not None
@@ -1515,6 +1917,11 @@ class Orchestrator:
             # everything said so far.
             self.engine.reject(db, session, session.language)
             return None
+        if pending.tool in self.PAYMENT_TOOLS and session.turn_payment:
+            # "nahi, UPI se diya" corrects the money; it is not a yes or a no on the old read-back.
+            # The bill, the customer and the amount were already read out, so only the method is
+            # new and the bill settles now instead of asking cash/UPI all over again.
+            return self._settle_with_the_mode(db=db, shop=shop, session=session, pending=pending, transcript=transcript)
         if verdict is None:
             # Not a yes and not a no: answer this turn normally and keep the park for the next
             # "haan" instead of repeating the read-back at the owner.
@@ -1529,6 +1936,10 @@ class Orchestrator:
             session.plan_state = None
             session.queued = 0
             return self._respond(session, "cancelled", messages.sale_cancelled(session.language), transcript, tool=pending.tool)
+        if pending.tool == "take_payment" and self._re_prices_the_bill(session, transcript):
+            # "haan, 45 rupaye kilo karke bech do" agrees and re-prices in the same breath: the turn
+            # is planned so the new rate reaches the bill first, and the parked sale still answers it.
+            return None
 
         spec = tools.resolve(pending.tool)
         if spec is None:
@@ -1609,6 +2020,11 @@ class Orchestrator:
     ) -> TurnResponse:
         """The write is done: run the steps it held back, and read back the whole sentence as one."""
         steps = (session.plan_state or {}).get("steps") or []
+        applied_payment = (applied.tool or "") in self.PAYMENT_TOOLS and applied.status == "saved"
+        if applied_payment:
+            # The bill is settled: a payment step still queued for it would write the same sale
+            # twice and read the same sentence back twice.
+            steps = [step for step in steps if step.get("tool") not in self.PAYMENT_TOOLS]
         session.plan_state = None
         session.queued = 0
         if not steps:
@@ -1631,6 +2047,10 @@ class Orchestrator:
                 )
                 wrote = wrote or outcome.status == "saved"
         tail = report.spoken.strip()
+        # The close says its own complete sentence: the day's numbers, then the shut counter. A
+        # queued "say" behind it only narrates the same tool, and the owner heard it twice.
+        if tail and (applied.tool == "close_shop" or spoken.already_said(tail, applied.reply)):
+            tail = ""
         reply = f"{applied.reply} {tail}".strip() if tail else applied.reply
         if report.parked and report.pending is not None:
             rest = [step.model_dump(mode="json") for step in report.remaining] or steps[int(report.parked_at or 0) + 1 :]

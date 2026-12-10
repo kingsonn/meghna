@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -44,6 +45,16 @@ class Settings(BaseSettings):
     azure_vision_endpoint: str = ""
     azure_vision_deployment: str = "vision"
 
+    # Memory recall finds a saved fact by meaning, not only by the words it was said with, so each
+    # note carries an embedding. `auto` uses Azure when its key and an endpoint exist, `hashing` is
+    # a language-agnostic stand-in for tests and a machine with no key, `none` keeps keyword search
+    # only. The deployment is an embedding model, never the chat one.
+    embedding_provider: str = "auto"
+    azure_embedding_deployment: str = ""
+    embedding_model_dir: str = ""
+    embedding_allow_download: bool = True
+    embedding_timeout_seconds: float = 12.0
+
     cerebras_api_key: str = ""
     cerebras_text_model: str = "gpt-oss-120b"
     cerebras_vision_model: str = "qwen-3.8-27b"
@@ -51,6 +62,9 @@ class Settings(BaseSettings):
     # Sarvam Saarika reads Hinglish and Marathi as spoken; preferred over Whisper when the key is set.
     sarvam_api_key: str = ""
     sarvam_speech_model: str = "saaras:v4"
+    # Supplier messages arrive in the supplier's language; this turns them into the owner's.
+    sarvam_translate_model: str = "sarvam-translate:v1"
+    sarvam_timeout_seconds: float = 20.0
     # The reply voice, and whether the browser uses the Pipecat pipeline ("pipecat") or the old
     # in-browser Web Speech loop ("browser"). Pipecat is primary; the browser path is the fallback.
     sarvam_tts_model: str = "bulbul:v4-flash"
@@ -60,11 +74,11 @@ class Settings(BaseSettings):
     voice_pipeline: str = "pipecat"
     # Silero's stop window: how much silence ends a turn. Lower is snappier and cuts a slow talker.
     voice_stop_secs: float = 0.4
-    # A turn still unanswered after this long says "ठीक है।" from disk; 0 turns the ack off.
-    voice_ack_delay_secs: float = 0.35
     voice_latency_target_ms: int = 1200
 
-    provider_timeout_seconds: float = 4.0
+    # Azure answers gpt-oss plans in 1.5-3.4 s observed; 4 s killed slow turns and starved the
+    # fallback. 10 s only bites a stalled provider — normal turns never wait this long.
+    provider_timeout_seconds: float = 10.0
     # One try per model, then the next model at once. A retry on the same model spends the owner's
     # patience on a provider that has already answered slowly once; the fallback is usually faster.
     # A throttle is the exception: `providers/http.py` spends one extra try on it, spaced by
@@ -73,12 +87,14 @@ class Settings(BaseSettings):
     # gpt-oss reasons before it answers, so a plan's cap covers reasoning tokens plus the JSON.
     plan_max_tokens: int = 700
     # A camera read is one image and one object; a shelf photo can be a longer list than a plan.
-    vision_max_tokens: int = 900
+    # A shelf read returns ~360 tokens of JSON; 900 let a confused model ramble for seconds longer.
+    vision_max_tokens: int = 600
     vision_timeout_seconds: float = 15.0
     provider_retry_backoff_seconds: float = 0.5
     # Wall clock for the whole plan stage (all models together). Past this the turn answers with an
-    # apology instead of stalling the voice.
-    plan_deadline_seconds: float = 6.0
+    # apology instead of stalling the voice. Two models at up to ~10 s each used to fit in 6 s,
+    # which meant a slow first answer left the fallback no time at all.
+    plan_deadline_seconds: float = 15.0
     session_ttl_minutes: int = 60
     max_turn_history: int = 12
     # Redis is the agent's working memory (setup scratchpad, last exchange). Empty url = in-process.
@@ -94,6 +110,21 @@ class Settings(BaseSettings):
     backoffice_tick_seconds: int = 15
     # The morning brief is queued once a day, after this hour in India time.
     brief_hour_ist: int = 8
+
+    # WhatsApp Cloud API (Meta): the supplier channel. The token and the business number live on the
+    # host, never in the repo. With no token the outbox still records what it would have sent, so a
+    # shop without WhatsApp configured loses no order; the dispatcher reports `skipped`.
+    whatsapp_token: str = Field("", validation_alias=AliasChoices("WHATSAPP_TOKEN", "WHATSAPP_ACCESS_TOKEN"))
+    whatsapp_phone_number_id: str = ""
+    # The string Meta's "Verify and save" sends back; must match this exactly.
+    whatsapp_verify_token: str = "meghna-supplier-inbox"
+    # Meta signs every webhook body with this (App settings > Basic > App secret). Empty means the
+    # signature check is skipped, which is only acceptable on a local machine.
+    whatsapp_app_secret: str = ""
+    whatsapp_api_version: str = "v23.0"
+    whatsapp_timeout_seconds: float = 10.0
+    # A supplier's bill photo is a few hundred KB; this is the ceiling before it is refused.
+    whatsapp_media_max_bytes: int = 16_000_000
     log_level: str = "INFO"
 
     @property

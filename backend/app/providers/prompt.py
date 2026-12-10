@@ -81,20 +81,20 @@ SKILL_EXAMPLES: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
     },
     "sale": {
         "hi": (
-            ("सुनीता को दो किलो चीनी और एक साबुन उधार",
+            ("सुनीता को दो किलो चीनी और एक साबुन उधार लिख दो",
              '{{"tool": "start_sale", "arguments": {{"items": [{{"product_name": "चीनी", "quantity": 2}}, {{"product_name": "साबुन", "quantity": 1}}], "payment_mode": "credit", "customer_name": "सुनीता"}}, "reply": null}}'),
             ("दो सौ नकद दिए, बाकी पंद्रह रुपये सविता के खाते में",
              '{{"tool": "take_payment", "arguments": {{"payment_mode": "cash", "cash_received_paise": 20000, "extra_credit_paise": 1500, "customer_name": "सविता"}}, "reply": null}}'),
         ),
         "mr": (
-            ("सुनीताला दोन किलो साखर आणि एक साबण उधारीवर द्या",
+            ("सुनीताला दोन किलो साखर आणि एक साबण उधारीवर लिही",
              '{{"tool": "start_sale", "arguments": {{"items": [{{"product_name": "साखर", "quantity": 2}}, {{"product_name": "साबण", "quantity": 1}}], "payment_mode": "credit", "customer_name": "सुनीता"}}, "reply": null}}'),
             ("दोनशे रोख मिळाले, पंधरा सविताच्या खात्यावर टाका",
              '{{"tool": "take_payment", "arguments": {{"payment_mode": "cash", "cash_received_paise": 20000, "extra_credit_paise": 1500, "customer_name": "सविता"}}, "reply": null}}'),
         ),
         "en": (
-            ("two kilos of sugar and a soap for Sunita on credit",
-             '{{"tool": "start_sale", "arguments": {{"items": [{{"product_name": "sugar", "quantity": 2}}, {{"product_name": "soap", "quantity": 1}}], "payment_mode": "credit", "customer_name": "Sunita"}}, "reply": null}}'),
+            ("teen maggi Ramesh ke khate me likh do",
+             '{{"tool": "start_sale", "arguments": {{"items": [{{"product_name": "maggi", "quantity": 3}}], "payment_mode": "credit", "customer_name": "Ramesh"}}, "reply": null}}'),
             ("she gave 200 in cash, the other 15 on Fatima's khata",
              '{{"tool": "take_payment", "arguments": {{"payment_mode": "cash", "cash_received_paise": 20000, "extra_credit_paise": 1500, "customer_name": "Fatima"}}, "reply": null}}'),
         ),
@@ -119,11 +119,33 @@ SKILL_EXAMPLES: dict[str, dict[str, tuple[tuple[str, str], ...]]] = {
              '{{"tool": "record_payment", "arguments": {{"customer_name": "Savita", "amount_paise": 50000}}, "reply": null}}'),
         ),
     },
+    "memory": {
+        # Both sides of one skill: a fact to keep, and a question only memory can answer. Note what
+        # these do *not* show — rupees, goods, a quantity or a supplier — because a sentence with
+        # those belongs to another skill even when it says "yaad rakho".
+        "hi": (
+            ("याद रखना, अता शर्मा जी से आता है, सोमवार को आता है",
+             '{{"tool": "remember_note", "arguments": {{"content": "अता शर्मा जी से आता है, सोमवार को", "tags": ["शर्मा जी", "अता", "सप्लायर"]}}, "reply": null}}'),
+            ("दुकान कब खुलती है, याद है?",
+             '{{"tool": "recall_notes", "arguments": {{"query": "दुकान खुलने का समय opening time"}}, "reply": null}}'),
+        ),
+        "mr": (
+            ("लक्षात ठेव, साखर गुप्ता जी कडून येते, सोमवारी",
+             '{{"tool": "remember_note", "arguments": {{"content": "साखर गुप्ता जी कडून सोमवारी येते", "tags": ["गुप्ता जी", "साखर", "सप्लायर"]}}, "reply": null}}'),
+            ("दुकान किती वाजता उघडते, आठवतं का?",
+             '{{"tool": "recall_notes", "arguments": {{"query": "दुकान उघडण्याची वेळ opening time"}}, "reply": null}}'),
+        ),
+        "en": (
+            ("remember the flour comes from Sharma ji on Mondays",
+             '{{"tool": "remember_note", "arguments": {{"content": "flour comes from Sharma ji, delivered on Mondays", "tags": ["Sharma ji", "flour", "supplier"]}}, "reply": null}}'),
+            ("do you remember what time we open",
+             '{{"tool": "recall_notes", "arguments": {{"query": "opening time dukan khulne ka time"}}, "reply": null}}'),
+        ),
+    },
     "supplier": {
         "hi": (
             ("राम ट्रेडर्स को कितना देना है",
-             '{{"tool": "supplier_dues", "arguments": {{}}, "reply": null}}'),
-            ("राम ट्रेडर्स को 2000 रुपये दे दिए",
+             '{{"tool": "supplier_dues", "arguments": {{}}, "reply": null}}'),            ("राम ट्रेडर्स को 2000 रुपये दे दिए",
              '{{"tool": "pay_supplier", "arguments": {{"supplier_name": "राम ट्रेडर्स", "amount_paise": 200000}}, "reply": null}}'),
         ),
         "mr": (
@@ -283,6 +305,29 @@ RULES
   maggi with payment_mode credit, not 28 rupees added to her account.
 - A customer's own balance is read_balance with their name; get_shop_info is the shop-wide picture.
   "how much does she owe" is read_balance, never a guess from the shop total.
+- The shop keeps facts it was told, and that memory is not a ledger. A fact worth keeping — a
+  supplier's habit, who delivers what and when, where something is kept, how a regular pays, a day
+  and a time — is remember_note in the same breath it was said, even when the owner only
+  talks and expects you to nod. Never answer "I will remember that" without the tool: nothing is kept
+  unless remember_note runs.
+- A question about something the shop was *told* rather than something it *wrote* — "who supplies
+  the flour", "when does the shop open", "what did Sharma ji say" — is recall_notes with the words of
+  the question, in the language it was asked. It is never answered from your own guess, and never
+  read_balance, check_stock or get_shop_info: those read the books. If recall_notes finds nothing, say
+  the shop has not been told that; do not invent a time, a name or a number.
+- Memory only holds knowledge. Goods, stock, a price, a sale, a khata balance, a supplier and a
+  supplier order are their own tools even when the owner says "remember": a new supplier with a
+  phone number is add_supplier, a new item with a price is add_product, goods arriving is
+  receive_delivery, money owed is add_credit, a bill is start_sale. A note never carries contact
+  details or a person's number: a name and a phone number together are a record, so they go to the
+  tool that keeps that record. Ask yourself what the shop must *do* with the sentence, not what word
+  it starts with.
+- A delivery arriving and an order going out are opposite directions: goods coming in from a supplier
+  is receive_delivery (and add_supplier first if the supplier is new), goods asked for from a
+  supplier is order_from_supplier. A sale is goods leaving to a customer, and it is never a supplier
+  order, whatever the quantities.
+- Forgetting is forget_note with the words that name the fact. It retires the note the owner meant
+  and keeps the rest; when two notes fit, the tool asks which and nothing is deleted until she says.
 - A question about *movement* rather than a balance — "aaj kis kis ka udhaar chadha", "who paid
   today", "is hafte kitna udhaar gaya" — is read_balance with period "today" or "week". SHOP carries
   khata_today when there was movement, but the number you say comes from the tool.

@@ -475,7 +475,8 @@ export async function lookupPhone(phone: string): Promise<PhoneStatus> {
 }
 
 /** The same question asked by ear: one recording in, the digits the owner said back. */
-export async function readPhoneByVoice(
+/** The door's ear for digits: the mobile number and the PIN both arrive as four to ten digits. */
+export async function readDigitsByVoice(
   audio: Blob,
   language: Language,
 ): Promise<{ digits: string; heard: string }> {
@@ -485,6 +486,16 @@ export async function readPhoneByVoice(
   const response = await apiFetch('/api/auth/phone/voice', { method: 'POST', body: form });
   const body = await authJson<{ digits?: string; heard?: string }>(response);
   return { digits: body.digits ?? '', heard: body.heard ?? '' };
+}
+
+/** The door's ear for a spoken answer that is words, not digits: the language, the name. */
+export async function hearAnswer(audio: Blob, language: Language): Promise<string> {
+  const form = new FormData();
+  form.set('language', language);
+  form.set('audio', audio, audio.type.includes('wav') ? 'answer.wav' : 'answer.webm');
+  const response = await apiFetch('/api/auth/hear', { method: 'POST', body: form });
+  const body = await authJson<{ text?: string }>(response);
+  return (body.text ?? '').trim();
 }
 
 export async function signOut(): Promise<void> {

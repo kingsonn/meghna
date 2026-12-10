@@ -102,3 +102,21 @@ def test_money_beside_the_goods_is_not_a_count():
     assert quantity_near("maggi 40 ka", "maggi") == 0
     assert quantity_near("maggi bech do", "maggi") == 0
     assert quantity_near("Savita ko 500 diye", "maggi") == 0
+
+
+def test_a_tail_that_only_restates_the_ack_is_not_said_twice():
+    """Closing spoke "aaj koi bikri nahi… dukaan band kar di" and the queued say repeated it."""
+    from app.spoken import already_said
+
+    ack = "आज कोई बिक्री दर्ज नहीं हुई। दुकान बंद कर दी, खाता सुरक्षित है।"
+    assert already_said("दुकान बंद कर दी गई है।", ack)
+    assert already_said("The shop is closed.", "No sales recorded today. The shop is closed and the books are safe.")
+    assert already_said("दुकान बंद।", "दुकान बंद कर दी, खाता सुरक्षित है।")
+
+
+def test_a_tail_that_adds_something_is_kept():
+    from app.spoken import already_said
+
+    ack = "दुकान बंद कर दी, खाता सुरक्षित है।"
+    assert not already_said("कल सुबह नौ बजे खोलिए।", ack)
+    assert not already_said("Do cartons doodh kal aayenge.", ack)

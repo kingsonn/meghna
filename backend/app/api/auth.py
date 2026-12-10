@@ -359,6 +359,43 @@ async def phone_by_voice(
     return _json(200, {"ok": True, "digits": digits, "heard": heard.text})
 
 
+@router.post("/hear")
+async def hear(
+    audio: Annotated[UploadFile, File()],
+    language: Annotated[Language, Form()] = "hi",
+) -> Response:
+    """The door's ear for answers that are words, not digits: the language said, the name said.
+
+    Same recording path as the number, and the answer is the transcript itself. Nothing is stored
+    and nothing is decided here: the screen reads the words and writes only what it was told.
+    """
+    from app.api.routes import providers  # routes imports this module, so read it at call time
+
+    payload = await audio.read()
+    if not payload:
+        return _json(200, {"ok": True, "text": ""})
+    if len(payload) > MAX_VOICE_BYTES:
+        return _json(413, {"ok": False, "error": {"code": "too_long", "message": "Recording too long."}})
+    if providers is None:
+        return _json(
+            503,
+            {"ok": False, "error": {"code": "no_speech", "message": "Speech is not configured."}},
+        )
+
+    try:
+        heard = await run_in_threadpool(
+            providers.speech.transcribe,
+            audio=payload,
+            filename=audio.filename or 'answer.webm',
+            language=language,
+        )
+    except Exception as exc:  # noqa: BLE001 - a provider that cannot listen must not break the door
+        logger.warning("hear: speech failed: %s", exc)
+        return _json(200, {"ok": True, "text": ""})
+
+    return _json(200, {"ok": True, "text": heard.text})
+
+
 @router.post("/logout")
 def logout(
     request: Request,

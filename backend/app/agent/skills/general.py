@@ -7,7 +7,7 @@ SKILL = Skill(
     name="general",
     description="Shop facts, the brief, the counter itself, and the control words.",
     tools=frozenset(
-        {"get_shop_info", "morning_brief", "help", "confirm", "back_to_idle", "open_shop", "close_shop"}
+        {"get_shop_info", "morning_brief", "help", "confirm", "reject", "back_to_idle", "open_shop", "close_shop"}
     ),
     triggers={
         ("hi"): ("सुबह की जानकारी", "ब्रीफ", "दुकान की जानकारी", "मदद", "रद्द", "बंद", "दुकान खोलो", "दुकान बंद"),

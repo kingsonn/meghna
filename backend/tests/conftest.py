@@ -12,6 +12,9 @@ os.environ.setdefault("SPEECH_PROVIDER", "mock")
 os.environ.setdefault("INFERENCE_PROVIDER", "mock")
 # The API starts the Layer 3 worker thread; tests drive worker.tick themselves.
 os.environ.setdefault("BACKOFFICE_WORKER", "false")
+# Memory notes embed by default. Hashing is deterministic, offline and script-agnostic, so the suite
+# exercises the real hybrid path (vector plus words) without downloading a model or calling a model.
+os.environ.setdefault("EMBEDDING_PROVIDER", "hashing")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

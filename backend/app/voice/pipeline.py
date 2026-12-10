@@ -108,14 +108,10 @@ class MeghnaProcessor(FrameProcessor):
         # knows which turn every following frame belongs to.
         await self._control.start_turn()
         trace: dict = {}
-        # The model needs the better part of a second. Its task starts now, and if it is still
-        # thinking after the ack delay, the owner hears one warm word from memory instead of silence.
+        # The model needs the better part of a second, and its task starts now. Nothing is spoken
+        # before the answer: a filler word on every turn is the "ठीक है, ठीक है" the owner hears as
+        # noise, so one turn is one spoken line.
         turn = asyncio.create_task(asyncio.to_thread(self._turn, text))
-        ack = self._ack_audio(language)
-        if ack is not None and self._settings.voice_ack_delay_secs > 0:
-            await asyncio.wait({turn}, timeout=self._settings.voice_ack_delay_secs)
-            if not turn.done():
-                await self.push_frame(OutputAudioRawFrame(audio=ack[0], sample_rate=ack[1], num_channels=1))
         db = None
         try:
             reply, audio, trace, camera = await turn
@@ -158,12 +154,6 @@ class MeghnaProcessor(FrameProcessor):
                 finally:
                     db.close()
                     self._turn_db = None
-
-    def _ack_audio(self, language: str) -> tuple[bytes, int] | None:
-        """The short "ठीक है।" from process memory (loaded at boot), or None when it was never made."""
-        from app.services import reply_templates
-
-        return reply_templates.memory_audio_for("ack", language)
 
     async def _reply_audio(self, db, reply: str, language: str) -> tuple[bytes, int] | None:
         """PCM for a hot reply: memory first, the database only if this exact line was never cached."""

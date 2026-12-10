@@ -28,6 +28,7 @@ from app.agent.skills.catalogue import SKILL as CATALOGUE
 from app.agent.skills.general import SKILL as GENERAL
 from app.agent.skills.inbox import SKILL as INBOX
 from app.agent.skills.khata import SKILL as KHATA
+from app.agent.skills.memory import SKILL as MEMORY
 from app.agent.skills.order import SKILL as ORDER
 from app.agent.skills.sale import SKILL as SALE
 from app.agent.skills.setup import SKILL as SETUP
@@ -42,6 +43,7 @@ ALL: tuple[Skill, ...] = (
     KHATA,
     SUPPLIER,
     ORDER,
+    MEMORY,
     INBOX,
     GENERAL,
 )

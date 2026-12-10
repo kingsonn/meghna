@@ -445,6 +445,26 @@ def _same_name(left: str, right: str) -> bool:
     return SequenceMatcher(None, left, right).ratio() >= 0.62
 
 
+_SENTENCE = re.compile(r"[.।!?]+")
+
+
+def already_said(tail: str, spoken: str) -> bool:
+    """True when `tail` only rephrases a sentence `spoken` already carried.
+
+    A plan often ends with a "say" step that repeats the write's own sentence ("dukaan band kar
+    di gayi hai" right behind the close acknowledgement), so the owner heard the same thing twice.
+    Compared on words, not phrases: any language, no word list.
+    """
+    words = [word for word in _tokens(_norm(tail)) if len(word) > 1]
+    if not words:
+        return True
+    for sentence in _SENTENCE.split(spoken):
+        bank = {word for word in _tokens(_norm(sentence)) if len(word) > 1}
+        if bank and sum(1 for word in words if word in bank) / len(words) >= 0.7:
+            return True
+    return False
+
+
 def merge_stock(model_items: list[dict], transcript: str) -> list[dict]:
     """Spoken values fill what the model left out, and lines the model missed are kept.
 
@@ -542,3 +562,42 @@ def spoken_pack(text: str) -> tuple[int | None, str] | None:
                 count = _WORDS[previous]
         return count, label
     return None
+
+
+# Devanagari consonants in Latin letters. A name is compared on the letters that survive both the
+# script it is written in and the vowels each spelling adds: "शर्मा जी" and "Sharma Distributors"
+# share "shrm", so the owner naming one is naming the other. The table is letters, not words.
+_DEVA_LETTERS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "ळ": "l", "व": "v",
+    "श": "sh", "ष": "sh", "स": "s", "ह": "h",
+    "क़": "k", "ख़": "kh", "ग़": "g", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+    "ं": "n", "ँ": "n", "ः": "h",
+}
+_VOWELS = set("aeiou")
+
+
+def name_key(text: str) -> str:
+    """A name on the letters that survive spelling and script: "शर्मा" and "Sharma" are both "shrm".
+
+    Vowel signs are dropped, because each spelling of a spoken name writes its vowels differently,
+    and Latin vowels are dropped for the same reason. Two names with the same key are the same name
+    said in two scripts; the caller still refuses to guess when more than one name shares a key.
+    """
+    latin = []
+    for char in (text or "").lower():
+        if char in _DEVA_LETTERS:
+            latin.append(_DEVA_LETTERS[char])
+        elif "a" <= char <= "z":
+            latin.append(char)
+        elif char.isdigit():
+            latin.append(char)
+        elif char.isspace():
+            latin.append(" ")
+        # A vowel sign, a virama or anything else says nothing about the name's letters.
+    words = ["".join(c for c in word if c not in _VOWELS) for word in "".join(latin).split()]
+    return " ".join(word for word in words if word)

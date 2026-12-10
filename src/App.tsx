@@ -15,10 +15,8 @@ import { CameraError, attach, openCamera } from './lib/camera';
 import { LiveVoice } from './lib/live';
 import { Microphone } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
-import { playEntryBell, playNudge, playSleep, playWake, primeAudio } from './lib/beep';
+import { playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
-import { startWatching, type Scene, type Watcher } from './lib/vision';
-import { countPeople, createPresenceBell, type PresenceBell } from './lib/presence';
 
 const LANG_KEY = 'meghna.lang';
 /** Whether the owner already picked a language, read before the first render persists a default. */
@@ -27,10 +25,11 @@ const hadStoredLanguage =
 /** Where the live session id is parked, so a reload continues the same conversation. */
 const SESSION_KEY = 'meghna.session';
 
-/** How long the assistant waits for an answer to "anything else?" before it goes quiet itself. */
-const FOLLOWUP_WINDOW_MS = 9000;
-
-type Phase = 'sleeping' | 'listening' | 'thinking' | 'speaking' | 'followup';
+/**
+ * The counter has no sleeping state. It stays on the ear the whole shift: after a turn the next
+ * sentence needs no name, "Meghna" still starts a turn from anywhere, and a tap never sleeps it.
+ */
+type Phase = 'awake' | 'listening' | 'thinking' | 'speaking' | 'followup';
 
 const SPEECH_LANG = speechLang;
 
@@ -41,39 +40,9 @@ function readLanguage(): Language {
   return stored === 'hi' || stored === 'mr' || stored === 'en' ? stored : 'hi';
 }
 
-/** Draw what MediaPipe found, mapped from the video's pixels onto the covered preview. */
-function paint(canvas: HTMLCanvasElement, video: HTMLVideoElement, scene: Scene) {
-  const rect = canvas.getBoundingClientRect();
-  const ratio = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * ratio);
-  canvas.height = Math.round(rect.height * ratio);
-  const context = canvas.getContext('2d');
-  if (!context || !video.videoWidth) return;
-  context.setTransform(ratio, 0, 0, ratio, 0, 0);
-  context.clearRect(0, 0, rect.width, rect.height);
-  // object-fit: cover — the video is scaled to fill the stage and cropped evenly on both sides.
-  const scale = Math.max(rect.width / video.videoWidth, rect.height / video.videoHeight);
-  const shownWidth = video.videoWidth * scale;
-  const shownHeight = video.videoHeight * scale;
-  const offsetX = (rect.width - shownWidth) / 2;
-  const offsetY = (rect.height - shownHeight) / 2;
-  context.lineWidth = 3;
-  context.strokeStyle = 'rgba(255, 209, 102, 0.9)';
-  context.fillStyle = 'rgba(255, 209, 102, 0.95)';
-  context.font = '600 13px "Space Grotesk", system-ui, sans-serif';
-  for (const object of scene.objects) {
-    const x = offsetX + object.box.x * shownWidth;
-    const y = offsetY + object.box.y * shownHeight;
-    const w = object.box.w * shownWidth;
-    const h = object.box.h * shownHeight;
-    context.strokeRect(x, y, w, h);
-    context.fillText(object.label, x + 2, Math.max(14, y - 6));
-  }
-}
-
 function Counter() {
   const [language, setLanguage] = useState<Language>(readLanguage);
-  const [phase, setPhase] = useState<Phase>('sleeping');
+  const [phase, setPhase] = useState<Phase>('awake');
   const [lastStatus, setLastStatus] = useState<TurnStatus>('idle');
   const [cameraOn, setCameraOn] = useState(false);
   const [earBlocked, setEarBlocked] = useState(false);
@@ -81,18 +50,12 @@ function Counter() {
   const speech = useSpeech();
   const earSupported = useRef(isEarSupported()).current;
   const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const watcherRef = useRef<Watcher | null>(null);
-  /** The door bell: one chime each time a person who was not there steps into view. */
-  const bellRef = useRef<PresenceBell | null>(null);
-  if (!bellRef.current) bellRef.current = createPresenceBell(() => playEntryBell());
   const sessionRef = useRef<Promise<string> | null>(null);
   const microphoneRef = useRef<Microphone | null>(null);
   const earRef = useRef<Ear | null>(null);
   const speechRef = useRef(speech);
-  const phaseRef = useRef<Phase>('sleeping');
-  const followupTimer = useRef(0);
+  const phaseRef = useRef<Phase>('awake');
   const turnRef = useRef<(producer: (sessionId: string) => Promise<Turn>) => Promise<void>>(async () => undefined);
   /** The realtime socket, when the server offers one; null means the HTTP + Web Speech path. */
   const liveRef = useRef<LiveVoice | null>(null);
@@ -141,17 +104,6 @@ function Counter() {
         setCameraOn(false);
         window.setTimeout(() => void startCamera(), 1500);
       });
-      void startWatching(video, (scene) => {
-        if (canvasRef.current) paint(canvasRef.current, video, scene);
-        bellRef.current?.observe(countPeople(scene.objects), Date.now());
-      }).then(
-        (watcher) => {
-          watcherRef.current = watcher;
-        },
-        (error: unknown) => {
-          console.warn('on-device detector unavailable', error);
-        },
-      );
     } catch (error) {
       const fault = error instanceof CameraError ? error.fault : 'unsupported';
       const text = COPY[languageRef.current];
@@ -160,15 +112,16 @@ function Counter() {
     }
   }, []);
 
-  /** Stop talking, close the ear's window, go back to waiting for the name. */
-  const goQuiet = useCallback((announce: boolean) => {
-    window.clearTimeout(followupTimer.current);
+  /**
+   * Stop talking and leave the ear open on the name. Nothing here is a sleep: the counter has no
+   * sleeping state, so the next sentence is heard without a tap.
+   */
+  const goQuiet = useCallback(() => {
     speechRef.current.stop();
     liveRef.current?.stopCapture();
     liveRef.current?.hush();
     earRef.current?.setMode('wake');
-    setPhase('sleeping');
-    if (announce) playSleep();
+    setPhase('awake');
   }, []);
 
   /** Nothing to listen with: say why out loud, so the owner is never left guessing. */
@@ -176,11 +129,10 @@ function Counter() {
     const text = COPY[languageRef.current].micBlocked;
     setLastStatus('error');
     void speechRef.current.speakAsync(text, languageRef.current);
-    goQuiet(false);
+    goQuiet();
   }, [goQuiet]);
 
   const listenForCommand = useCallback(async () => {
-    window.clearTimeout(followupTimer.current);
     setPhase('listening');
     // The server's STT owns the transcript of the clip; a connected socket hears the mic directly.
     if (earSupported) earRef.current?.setMode('dictate');
@@ -202,10 +154,8 @@ function Counter() {
     if (!clip) {
       if (phaseRef.current === 'listening') {
         if (microphone.refused) refuseMic();
-        else {
-          playNudge();
-          goQuiet(false);
-        }
+        // Nothing was heard: keep the ear open instead of closing it. No tone, no second prompt.
+        else goQuiet();
       }
       return;
     }
@@ -230,7 +180,7 @@ function Counter() {
     const context = canvas.getContext('2d');
     if (!context) return null;
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.82));
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.72));
   }, [startCamera]);
 
   /** One turn: say the answer, ask "anything else?", then do whatever the reply asked for. */
@@ -242,7 +192,7 @@ function Counter() {
     async (purpose: 'catalog' | 'cash', language: Language) => {
       const frame = await grabFrame();
       if (!frame) {
-        goQuiet(false);
+        goQuiet();
         return;
       }
       await turnRef.current((sessionId) => sendCameraFrame({ sessionId, image: frame, purpose, language }));
@@ -254,7 +204,6 @@ function Counter() {
     async (producer: (sessionId: string) => Promise<Turn>) => {
       setPhase('thinking');
       earRef.current?.setMode('off');
-      window.clearTimeout(followupTimer.current);
       const asked = languageRef.current;
       let body: Turn;
       try {
@@ -264,7 +213,7 @@ function Counter() {
         setLastStatus('error');
         setPhase('speaking');
         await speechRef.current.speakAsync(text, languageRef.current);
-        goQuiet(false);
+        goQuiet();
         return;
       }
 
@@ -283,28 +232,22 @@ function Counter() {
         return;
       }
 
-      if (body.next === 'sleep') {
-        goQuiet(true);
-        return;
-      }
+      // The server answers "sleep" when the shop has closed for the day. The counter stays on the
+      // ear even then: a shut shop is not a reason to make the owner tap the screen to be heard.
       if (body.next === 'command') {
         await listenForCommand();
         return;
       }
       if (!earSupported || earBlocked) {
         // No wake-word ear means no way to hear "no": stop instead of waiting for nothing.
-        goQuiet(false);
+        goQuiet();
         return;
       }
 
       // A few words back ("nahi" / "haan" / the next order) cost one model call and no upload.
+      // No timer: the ear stays open until the owner speaks or taps, and never closes on its own.
       setPhase('followup');
       earRef.current?.setMode('listen');
-      followupTimer.current = window.setTimeout(() => {
-        if (phaseRef.current !== 'followup') return;
-        playNudge();
-        goQuiet(false);
-      }, FOLLOWUP_WINDOW_MS);
     },
     [earBlocked, earSupported, ensureSession, goQuiet, listenForCommand, takePhoto],
   );
@@ -329,16 +272,13 @@ function Counter() {
       }
       if (phaseRef.current !== 'speaking') return;
       if (!earSupported || earBlocked) {
-        goQuiet(false);
+        goQuiet();
         return;
       }
+      // Same as a clip turn: the ear stays open with no timer, so the next "haan" lands whenever
+      // it is said and nothing falls asleep between turns.
       setPhase('followup');
       earRef.current?.setMode('listen');
-      followupTimer.current = window.setTimeout(() => {
-        if (phaseRef.current !== 'followup') return;
-        playNudge();
-        goQuiet(false);
-      }, FOLLOWUP_WINDOW_MS);
     },
     [earBlocked, earSupported, goQuiet],
   );
@@ -399,8 +339,11 @@ function Counter() {
     }
   }, [openLive]);
 
+  // The name "Meghna" from anywhere except a turn already in flight. It never asks whether the
+  // counter is "asleep", because it never is: the ear is open the whole shift.
   const awake = useCallback(async () => {
-    if (phaseRef.current !== 'sleeping') return;
+    const now = phaseRef.current;
+    if (now === 'listening' || now === 'thinking') return;
     primeAudio();
     playWake();
     setLastStatus('listening');
@@ -419,7 +362,6 @@ function Counter() {
         void awake();
       },
       onUtterance: (text) => {
-        window.clearTimeout(followupTimer.current);
         void turnRef.current((sessionId) => sendTurn({ sessionId, text, language: languageRef.current }));
       },
       onHearing: (text) => {
@@ -476,9 +418,7 @@ function Counter() {
     return () => {
       microphone.close();
       microphoneRef.current = null;
-      watcherRef.current?.stop();
       streamRef.current?.getTracks().forEach((track) => track.stop());
-      window.clearTimeout(followupTimer.current);
     };
   }, [ensureSession, startCamera]);
 
@@ -488,14 +428,14 @@ function Counter() {
       microphoneRef.current?.finishNow();
       return;
     }
+    // A tap starts a turn; it never puts the assistant to sleep. From follow-up it means "here is
+    // my next instruction as a full sentence", so it records one properly.
     if (now === 'followup') {
-      // A tap here means "here is my next instruction as a full sentence": record it properly.
-      window.clearTimeout(followupTimer.current);
       earRef.current?.setMode('off');
       void listenForCommand();
       return;
     }
-    if (now === 'sleeping') {
+    if (now === 'awake') {
       // Browsers only start audio and speech from a gesture, so a tap also unlocks them.
       primeAudio();
       void awake();
@@ -511,14 +451,13 @@ function Counter() {
           ? 'speaking'
           : lastStatus;
   const live = phase === 'listening' || phase === 'followup';
-  // Always name the mode in words on the ball: sleeping, listening, thinking or speaking.
+  // Always name the mode in words on the ball: ready, listening, thinking or speaking.
   const phaseLabel =
-    phase === 'sleeping' ? copy.status.idle : phase === 'followup' ? copy.status.followup : copy.status[phase];
+    phase === 'awake' ? copy.status.idle : phase === 'followup' ? copy.status.followup : copy.status[phase];
 
   return (
     <main className={`one-button${cameraOn ? ' is-camera' : ''}`} data-phase={phase}>
       <video ref={videoRef} className="camera" playsInline muted autoPlay aria-hidden="true" hidden={!cameraOn} />
-      <canvas ref={canvasRef} className="camera-boxes" aria-hidden="true" hidden={!cameraOn} />
 
       <button
         type="button"

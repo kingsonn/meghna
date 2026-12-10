@@ -90,6 +90,25 @@ export function playNudge(): void {
   glide(target, target.currentTime + 0.01, 1180, 880, 0.1, 0.07, 'sine');
 }
 
+/**
+ * Two soft blips: "your turn". The door plays it the moment the microphone opens, so an owner who
+ * cannot see the screen knows exactly when to speak instead of guessing into silence.
+ */
+export function playListen(): void {
+  const target = audio();
+  if (!target) return;
+  const at = target.currentTime + 0.01;
+  glide(target, at, 880, 880, 0.07, 0.11, 'sine');
+  glide(target, at + 0.13, 1320, 1320, 0.1, 0.11, 'sine');
+}
+
+/** A single quiet tick under a key: the pad is pressed by touch, so it answers with a sound. */
+export function playTap(): void {
+  const target = audio();
+  if (!target) return;
+  glide(target, target.currentTime + 0.005, 1560, 1180, 0.055, 0.05, 'sine');
+}
+
 /** A door bell: a bright two-note "ting-ting" when someone new steps into the camera's view. */
 export function playEntryBell(): void {
   const target = audio();

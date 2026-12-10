@@ -29,9 +29,17 @@ export class Microphone {
     return this.denied;
   }
 
+  /** A stream whose track has ended is not a stream: a phone keeps it "active" after a call. */
+  get dead(): boolean {
+    if (!this.stream) return true;
+    const tracks = this.stream.getAudioTracks();
+    return tracks.length === 0 || tracks.every((track) => track.readyState === 'ended');
+  }
+
   /** Opens the microphone once and keeps it, so a wake word is answered without a device delay. */
   async open(): Promise<MediaStream | null> {
-    if (this.stream?.active) return this.stream;
+    if (this.stream && !this.dead) return this.stream;
+    this.drop();
     if (!navigator.mediaDevices?.getUserMedia) {
       this.denied = true;
       return null;
@@ -48,6 +56,13 @@ export class Microphone {
     }
   }
 
+  /** Throws away a stream that stopped working, so the next capture asks the device again. */
+  private drop() {
+    this.finishNow();
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+  }
+
   /** Records until the speaker pauses. Resolves null when nothing audible was said. */
   async capture(options: Options = {}): Promise<Clip | null> {
     const { startMs, silenceMs, maxMs } = { ...DEFAULTS, ...options };
@@ -62,12 +77,30 @@ export class Microphone {
 
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;
-    const source = context.createMediaStreamSource(stream);
+    let source: MediaStreamAudioSourceNode;
+    try {
+      source = context.createMediaStreamSource(stream);
+    } catch {
+      // A track that ended under us cannot be recorded: the stream is dropped so the next try is new.
+      this.drop();
+      return null;
+    }
     source.connect(analyser);
     const samples = new Float32Array(analyser.fftSize);
 
     const chunks: Blob[] = [];
-    const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
+    } catch {
+      try {
+        recorder = new MediaRecorder(stream);
+      } catch {
+        source.disconnect();
+        this.drop();
+        return null;
+      }
+    }
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
     };
@@ -92,8 +125,13 @@ export class Microphone {
           resolve(giveUp || !spoken || blob.size < 1200 ? null : { blob, ms: Math.round(performance.now() - startedAt) });
         };
         recorder.onstop = settle;
-        if (recorder.state === 'inactive') settle();
-        else recorder.stop();
+        // A recorder that refuses to stop would leave the door waiting on a sentence forever.
+        try {
+          if (recorder.state === 'inactive') settle();
+          else recorder.stop();
+        } catch {
+          settle();
+        }
       };
 
       this.active = {
@@ -140,10 +178,9 @@ export class Microphone {
   }
 
   close() {
-    this.finishNow();
-    this.stream?.getTracks().forEach((track) => track.stop());
-    this.stream = null;
+    this.drop();
     void this.context?.close().catch(() => undefined);
     this.context = null;
+    this.denied = false;
   }
 }

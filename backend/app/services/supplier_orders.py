@@ -25,7 +25,6 @@ from app.models import (
     SupplierProduct,
 )
 from app.services import inventory
-from app.engine.idempotency import emit
 from app.services.errors import InvalidQuantity, SupplierNotFound
 
 logger = logging.getLogger(__name__)
@@ -145,11 +144,19 @@ def receive(
     *,
     received: dict[int, int] | None = None,
     note: str = "",
+    stock: bool = True,
+    commit: bool = True,
 ) -> Delivery:
-    """Record what actually arrived. Missing quantities are stored as the discrepancy, never hidden."""
+    """Record what actually arrived. Missing quantities are stored as the discrepancy, never hidden.
+
+    `stock=False` is for the bill path, where the purchase already moved the stock and this row is
+    the delivery record only; counting it twice would double the shelf.
+    """
     delivery = Delivery(shop_id=shop.id, purchase_order_id=order.id, note=note[:200])
     db.add(delivery)
     db.flush()
+    from app.engine.idempotency import emit
+
     emit(db, shop_id=shop.id, event_type="supplier_delivery", payload={"delivery_id": delivery.id, "purchase_order_id": order.id})
     items = list(
         db.execute(select(PurchaseOrderItem).where(PurchaseOrderItem.purchase_order_id == order.id)).scalars()
@@ -169,13 +176,16 @@ def receive(
                 unit_cost_paise=item.unit_cost_paise,
             )
         )
-        if got:
+        if got and stock:
             product = db.get(Product, item.product_id)
             inventory.receive_stock(db, product, quantity=got, note=f"purchase order {order.id}")
     order.status = "delivered"
     order.delivered_at = datetime.now(timezone.utc)
-    db.commit()
-    db.refresh(delivery)
+    if commit:
+        db.commit()
+        db.refresh(delivery)
+    else:
+        db.flush()
     return delivery
 
 

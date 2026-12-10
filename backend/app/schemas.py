@@ -203,6 +203,7 @@ class RoutingModelOut(BaseModel):
     avg_latency_ms: int
     failures: int
     status: Literal["healthy", "key_missing", "cooling", "exhausted", "idle"]
+    exhausted_since: datetime | None = None
 
 
 class RoutingRuleOut(BaseModel):

@@ -5,19 +5,23 @@ checks stay fast and speak only to real services and the real database.
 """
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.routes import current_shop
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Customer, Product, ProductAlias, PurchaseOrder, SaleHeader, Supplier, SupplierProduct
+from app.models import AgentNote, Customer, Product, ProductAlias, PurchaseOrder, SaleHeader, Supplier, SupplierProduct
 from app.orchestrator.session_manager import SessionState
 from app.orchestrator.tools import (
     AddAliasArgs,
     AddSupplierArgs,
+    CartAddArgs,
     DraftOrderArgs,
     EditOrderArgs,
+    ForgetArgs,
     LinkSupplierArgs,
+    RecallArgs,
+    RememberArgs,
     SaleLineArgs,
     SendOrderArgs,
     StartSaleArgs,
@@ -180,3 +184,154 @@ def test_a_bill_keeps_the_customer_named_while_it_was_built():
         assert head is not None
         customer = db.get(Customer, head.customer_id)
         assert customer is not None and "savita" in customer.name.lower()
+
+
+def test_remember_keeps_the_fact_and_moves_nothing_else():
+    """A note is knowledge: it must not touch a sale, the khata, stock, a price or a supplier."""
+    from app.models import AgentNote, KhataEntry
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        before_sales = db.scalar(select(func.count()).select_from(SaleHeader).where(SaleHeader.shop_id == shop.id))
+        before_khata = db.scalar(select(func.count()).select_from(KhataEntry).where(KhataEntry.shop_id == shop.id))
+        before_suppliers = db.scalar(select(func.count()).select_from(Supplier).where(Supplier.shop_id == shop.id))
+        stock = {p.name: p.stock_qty for p in db.scalars(select(Product).where(Product.shop_id == shop.id))}
+
+        result = TOOLS["remember_note"].run(
+            ctx, RememberArgs(content="aata Sharma ji se aata hai, Monday delivery", tags=["supplier", "aata"])
+        )
+
+        assert result.status == "saved"
+        kept = db.scalars(select(AgentNote).where(AgentNote.shop_id == shop.id)).all()
+        assert [note.content for note in kept] == ["aata Sharma ji se aata hai, Monday delivery"]
+        assert kept[0].status == "active" and kept[0].tags == ["supplier", "aata"]
+        assert db.scalar(select(func.count()).select_from(SaleHeader).where(SaleHeader.shop_id == shop.id)) == before_sales
+        assert db.scalar(select(func.count()).select_from(KhataEntry).where(KhataEntry.shop_id == shop.id)) == before_khata
+        assert db.scalar(select(func.count()).select_from(Supplier).where(Supplier.shop_id == shop.id)) == before_suppliers
+        assert {p.name: p.stock_qty for p in db.scalars(select(Product).where(Product.shop_id == shop.id))} == stock
+
+
+def test_recall_finds_the_note_by_its_words_and_says_what_matched():
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="doodh Amul se aata hai, chhe baje"))
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="aata Sharma ji se aata hai"))
+
+        found = TOOLS["recall_notes"].run(ctx, RecallArgs(query="aata atta flour Sharma"))
+
+        assert found.status == "answer"
+        assert found.data["notes"][0]["content"].startswith("aata Sharma")
+        assert found.data["notes"][0]["matched_words"], "a word hit must be reported, not just a score"
+        assert "Sharma" in found.reply
+
+
+def test_recall_on_a_shop_that_knows_nothing_says_so():
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        found = TOOLS["recall_notes"].run(ctx, RecallArgs(query="bijli ka bill kab aata hai"))
+        assert found.status == "answer"
+        assert found.data["notes"] == []
+
+
+def test_forget_named_by_words_retires_one_note_and_keeps_the_sibling():
+    from app.models import AgentNote
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="dukan subah saat baje khulti hai"))
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="aata Sharma ji se aata hai"))
+
+        dropped = TOOLS["forget_note"].run(ctx, ForgetArgs(which="dukan khulne ka samay"))
+
+        assert dropped.status == "saved"
+        assert dropped.data["forgotten"]["content"].startswith("dukan subah")
+        rows = {note.content: note.status for note in db.scalars(select(AgentNote).where(AgentNote.shop_id == shop.id))}
+        assert rows["dukan subah saat baje khulti hai"] == "deleted"
+        assert rows["aata Sharma ji se aata hai"] == "active"
+
+
+def test_forget_that_matches_several_notes_deletes_nothing():
+    from app.models import AgentNote
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="aata Sharma ji se aata hai"))
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="Sharma ji ka phone 9876543210 hai"))
+
+        asked = TOOLS["forget_note"].run(ctx, ForgetArgs(which="Sharma ji"))
+
+        assert asked.status == "answer"
+        assert len(asked.data["notes"]) == 2
+        assert asked.data["forgotten"] is None
+        assert {note.status for note in db.scalars(select(AgentNote).where(AgentNote.shop_id == shop.id))} == {"active"}
+
+
+def test_recall_survives_a_question_with_no_words_in_it():
+    """A model can ask with "?" or an emoji: an empty tsquery is a syntax error, not zero matches."""
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="aata Sharma ji se aata hai"))
+        found = TOOLS["recall_notes"].run(ctx, RecallArgs(query="?"))
+        assert found.status == "answer"
+        assert [note["content"] for note in found.data["notes"]] == ["aata Sharma ji se aata hai"]
+
+
+def test_the_keyword_half_matches_any_word_not_every_word():
+    """plainto_tsquery ANDs every word, so "aata kaun deta hai" found nothing; the halves are OR-ed."""
+    from app.services.notes import _tsquery
+
+    assert _tsquery("aata kaun deta hai") == "'aata' | 'kaun' | 'deta' | 'hai'"
+    assert _tsquery("आटा कौन देता है") == "'आटा' | 'कौन' | 'देता' | 'है'"
+    assert _tsquery("?!") == ""
+
+
+def test_a_yes_that_repeats_the_bill_does_not_add_the_goods_twice():
+    """'haan, do kilo aata de do' confirms the bill on the counter; it does not order it again."""
+    from app.agent.executor import _restates_a_line
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        state = _state()
+        state.cart = [{"product_id": 1, "product_name": "Atta", "quantity": 2, "unit_price_paise": 3800}]
+        ctx = _ctx(db, shop, state)
+        atta = inventory.find_product(db, shop.id, "Atta")
+        state.cart = [{"product_id": atta.id, "product_name": atta.name, "quantity": 2, "unit_price_paise": atta.price_paise}]
+
+        # The owner says the goods in her own language; the line holds the shelf name.
+        assert _restates_a_line(state, ctx, CartAddArgs(product_name="आटा", quantity=2)) is True
+        assert _restates_a_line(state, ctx, CartAddArgs(product_name="Atta", quantity=3)) is False
+
+
+def test_a_parked_write_takes_the_detail_the_readback_asked_for():
+    """"haan, nakad de do" answers the question the read-back asked; it does not re-park it.
+
+    Only the missing detail may be filled in. A field the parked call already had, changed, is new
+    work and gets its own read-back, so a bill is never rewritten by a stray number.
+    """
+    from app.orchestrator.tools import answers_parked
+
+    parked = {"payment_mode": None, "customer_name": None}
+    assert answers_parked(parked, TakePaymentArgs(payment_mode="cash")) == {"payment_mode": "cash"}
+    assert answers_parked({"payment_mode": "cash"}, TakePaymentArgs(payment_mode="cash")) == {"payment_mode": "cash"}
+    assert answers_parked({"payment_mode": "cash"}, TakePaymentArgs(payment_mode="credit", customer_name="Savita")) is None
+
+
+def test_the_same_fact_said_twice_is_one_note():
+    """A "haan" after the save re-calls remember_note with the same words: the shop holds it once."""
+    from app.services import notes
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        shop_id = shop.id
+        first = notes.remember(db, shop_id, "aata Sharma ji se aata hai")
+        again = notes.remember(db, shop_id, "  aata   Sharma ji se aata hai ")
+
+        assert again.id == first.id
+        kept = db.scalars(select(AgentNote).where(AgentNote.shop_id == shop_id, AgentNote.status == "active")).all()
+        assert [note.content for note in kept].count("aata Sharma ji se aata hai") == 1

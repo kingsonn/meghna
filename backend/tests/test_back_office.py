@@ -153,3 +153,80 @@ def test_routing_reports_both_chat_providers_and_a_budget(client, session_id):
     assert body["credit_budget"] > 0
     assert len(body["rules"]) == 3, "plan, quick and vision; the Groq Whisper speech rule went with Groq"
     assert any(call["provider"] == "mock" for call in body["recent_calls"])
+
+class _Scripted:
+    name = "scripted"
+
+    def __init__(self, plans):
+        self.plans = list(plans)
+
+    def plan(self, **_kwargs):
+        from app.providers.base import Plan
+
+        return self.plans.pop(0) if self.plans else Plan(reply="kya karna hai?")
+
+
+def _script(monkeypatch, plans):
+    from app.api import routes
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", _Scripted(plans))
+
+
+def _supplier_message(text: str) -> None:
+    from app.engine import proposals as proposal_store
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        proposal_store.create(
+            db,
+            shop_id=shop.id,
+            session_id=None,
+            tool="place_order",
+            arguments={"text": text},
+            reply=text,
+            source="backoffice",
+            action="confirm_supplier_reply",
+        )
+        db.commit()
+
+
+def test_the_inbox_counts_lists_one_at_a_time_and_answers_the_one_heard(client, session_id, monkeypatch):
+    from app.backoffice import inbox
+    from app.providers.base import Plan
+
+    _supplier_message("Sharma Distributors: bees peti aata bhejo?")
+    _supplier_message("Gupta Traders: dal ka rate badh gaya, 5 rupaye kilo?")
+
+    _script(monkeypatch, [Plan(tool="open_inbox", arguments={}, reading="command")])
+    counted = turn(client, session_id, "kitne message hain", language="hi").json()
+    assert "2" in counted["reply"], counted["reply"]  # the count, said once
+    assert "Sharma Distributors" in counted["reply"], counted["reply"]  # with the oldest, unread one
+
+    _script(monkeypatch, [Plan(tool="next_item", arguments={}, reading="command")])
+    ngla = turn(client, session_id, "ek ek karke sunao", language="hi").json()
+    assert "Gupta Traders" in ngla["reply"], ngla["reply"]  # the next one, not the same one again
+
+    # A bare "haan" answers the message just heard, not the oldest one. The model is told which
+    # message was read out last, and with no id the tool answers that one.
+    _script(monkeypatch, [Plan(tool="approve", arguments={}, reading="confirm")])
+    answered = turn(client, session_id, "haan", language="hi").json()
+    assert answered["status"] in ("answer", "saved"), answered
+    with SessionLocal() as db:
+        shop = _shop()
+        assert inbox.count_inbox(db, shop.id) == 1
+
+
+def test_a_memory_note_is_not_an_inbox_message(client, session_id, monkeypatch):
+    from app.backoffice import inbox
+    from app.providers.base import Plan
+
+    _script(monkeypatch, [Plan(tool="remember_note", arguments={"content": "cold drinks fridge mein rakho"}, reading="command")])
+    kept = turn(client, session_id, "yaad rakhna, cold drinks fridge mein rakho", language="hi").json()
+    assert kept["status"] in ("answer", "saved"), kept
+
+    with SessionLocal() as db:
+        assert inbox.count_inbox(db, _shop().id) == 0  # a note is not a supplier message
+
+    _script(monkeypatch, [Plan(tool="open_inbox", arguments={}, reading="command")])
+    counted = turn(client, session_id, "kitne message hain", language="hi").json()
+    assert "इनबॉक्स खाली है" in counted["reply"], counted["reply"]

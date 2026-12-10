@@ -4,12 +4,14 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    ARRAY,
     BigInteger,
     Boolean,
     CheckConstraint,
     Date,
     DateTime,
     FetchedValue,
+    Float,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -37,6 +39,7 @@ class Shop(Base):
     is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    whatsapp_phone_number_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     products: Mapped[list["Product"]] = relationship(back_populates="shop", cascade="all, delete-orphan")
@@ -311,10 +314,13 @@ class Proposal(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
     source: Mapped[str] = mapped_column(String, nullable=False, default="live")
     action: Mapped[str] = mapped_column(String, nullable=False, default="")
+    supplier_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=True)
+    source_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
     workflow_thread_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -373,6 +379,7 @@ class Supplier(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     phone: Mapped[str] = mapped_column(Text, nullable=False, default="")
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    whatsapp_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -512,6 +519,10 @@ class PurchaseOrder(Base):
     note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     transcript: Mapped[str] = mapped_column(Text, nullable=False, default="")
     idempotency_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    whatsapp_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dispatch_status: Mapped[str] = mapped_column(
+        String, nullable=False, default="pending", server_default="pending"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -658,3 +669,84 @@ class Draft(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class SupplierMessage(Base):
+    """One WhatsApp message with a supplier, either direction (0028).
+
+    `wa_message_id` is Meta's id, unique per shop: a webhook retry writes nothing new. `body` keeps
+    what arrived, `translated` what the owner hears, so the original is never lost to a translation.
+    """
+
+    __tablename__ = "supplier_messages"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    supplier_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=True
+    )
+    direction: Mapped[str] = mapped_column(String, nullable=False)
+    kind: Mapped[str] = mapped_column(String, nullable=False, default="text", server_default="text")
+    wa_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    from_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    to_phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    translated: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    media_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    media_mime: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="received", server_default="received")
+    proposal_id: Mapped[str | None] = mapped_column(UUID(as_uuid=False), nullable=True)
+    invoice_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierInvoice(Base):
+    """A bill (parchi) a supplier sent, waiting for the goods to arrive (0028).
+
+    Lines are the supplier's own words plus whatever catalogue product they matched; matching is
+    reported, never guessed silently. The delivery reconciles this row and flips it to `received`.
+    """
+
+    __tablename__ = "supplier_invoices"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    supplier_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False)
+    purchase_order_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
+    )
+    message_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("supplier_messages.id", ondelete="SET NULL"), nullable=True
+    )
+    items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    total_paise: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(
+        String, nullable=False, default="awaiting_delivery", server_default="awaiting_delivery"
+    )
+    raw_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentNote(Base):
+    """One fact the owner asked the shop to remember (0030).
+
+    Append-only: a newer fact is a new row, and `status = 'deleted'` retires one instead of erasing
+    it, so a mistaken "forget" can be undone and the history of what the shop knew stays readable.
+    `embedding` is a plain array rather than a pgvector column so the same query runs with or
+    without the extension; `search` is a generated tsvector kept in sync by the database.
+    """
+
+    __tablename__ = "agent_notes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    shop_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("shops.id", ondelete="CASCADE"), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tags: Mapped[list] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    embedding: Mapped[list | None] = mapped_column(ARRAY(Float), nullable=True)
+    status: Mapped[str] = mapped_column(String, nullable=False, default="active", server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

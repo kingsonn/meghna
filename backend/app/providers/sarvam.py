@@ -11,7 +11,7 @@ import httpx
 
 from app.language import detect_language
 from app.providers.base import SpeechProvider, Transcript
-from app.providers.http import request_json
+from app.providers.http import new_client, request_json
 from app.schemas import Language
 from app.services.errors import ProviderError
 
@@ -55,7 +55,7 @@ class SarvamSpeechProvider(SpeechProvider):
         if not self.api_key:
             raise ProviderError("sarvam is selected but SARVAM_API_KEY is not set")
         try:
-            with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+            with new_client(timeout=self.timeout, transport=self.transport) as client:
                 body = request_json(
                     client,
                     "POST",

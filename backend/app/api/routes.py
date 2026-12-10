@@ -1,12 +1,14 @@
 """HTTP surface. The browser only ever sees this API — never the database or a provider key."""
 
+import json
 import logging
 import time
 from contextvars import ContextVar
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, WebSocket
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -17,10 +19,12 @@ from app.backoffice import inbox as backoffice
 from app.backoffice import worker
 from app.config import Settings, get_settings
 from app.db import get_db, SessionLocal
-from app.models import Shop
+from app.engine.idempotency import emit
+from app.models import PurchaseOrder, Shop, Supplier
 from app.orchestrator.orchestrator import Orchestrator, language_of
 from app.orchestrator.session_manager import PendingIntent, SessionNotFound, SessionStore
 from app.providers.registry import Providers
+from app.providers.whatsapp import WhatsAppClient, parse_webhook
 from app.schemas import (
     AuditEntryOut,
     DashboardResponse,
@@ -48,6 +52,7 @@ from app.services import (
     orders as order_service,
     reply_templates,
     shops,
+    supplier_channel,
 )
 from app.services.errors import MeghnaError, ProviderError, ShopNotFound
 from app.voice.serializer import Connections
@@ -316,7 +321,7 @@ async def camera_frame(
         asked = language_of(language, state.language)
         if asked != state.language:
             state.speak_language(asked)
-    if purpose not in ("catalog", "shelf", "cash"):
+    if purpose not in ("catalog", "shelf", "cash", "supplier_card", "supplier_bill"):
         raise HTTPException(status_code=400, detail="Unknown camera purpose")
 
     payload = await image.read()
@@ -533,3 +538,113 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
         logger.exception("voice session ended")
     finally:
         VOICE_CONNECTIONS.release(shop_id)
+
+
+# ---- WhatsApp: the supplier channel's door --------------------------------------------------
+#
+# Meta calls these two URLs. The GET is "Verify and save" in the Meta app dashboard; the POST is
+# every message and delivery receipt. Neither runs in the browser: the webhook is the supplier's
+# phone talking to the shop, and it is authenticated by Meta's HMAC signature, not by a session.
+#
+# Put in Meta > WhatsApp > Configuration > Webhook:
+#   Callback URL : <public origin>/api/whatsapp/webhook
+#   Verify token : the value of WHATSAPP_VERIFY_TOKEN (default `meghna-supplier-inbox`)
+# Subscribe to the `messages` field, then send one message from a supplier's phone.
+
+
+@router.get("/whatsapp/webhook", include_in_schema=False)
+def whatsapp_verify(
+    mode: Annotated[str | None, Query(alias="hub.mode")] = None,
+    token: Annotated[str | None, Query(alias="hub.verify_token")] = None,
+    challenge: Annotated[str | None, Query(alias="hub.challenge")] = None,
+):
+    settings = get_settings()
+    expected = settings.whatsapp_verify_token or ""
+    if mode == "subscribe" and expected and token == expected:
+        return Response(content=challenge or "", media_type="text/plain")
+    logger.warning("whatsapp verify refused: mode=%s", mode)
+    raise HTTPException(status_code=403, detail="verification failed")
+
+
+@router.post("/whatsapp/webhook", include_in_schema=False)
+async def whatsapp_webhook(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Accept a supplier message or a delivery receipt. Always 200 once Meta's signature checks out,
+    because a non-200 makes Meta retry the same message for hours."""
+    settings = get_settings()
+    raw = await request.body()
+    client = WhatsAppClient(
+        token=settings.whatsapp_token,
+        phone_number_id=settings.whatsapp_phone_number_id,
+        api_version=settings.whatsapp_api_version,
+        app_secret=settings.whatsapp_app_secret,
+        timeout=settings.whatsapp_timeout_seconds,
+    )
+    if not client.signature_ok(raw, request.headers.get("x-hub-signature-256")):
+        logger.warning("whatsapp webhook with a bad signature refused")
+        raise HTTPException(status_code=403, detail="bad signature")
+    try:
+        payload = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="body was not JSON")
+    if payload.get("object") != "whatsapp_business_account":
+        return {"received": 0, "ignored": 0}
+    messages_in, statuses = parse_webhook(payload)
+    received = ignored = 0
+    for message in messages_in:
+        resolved = supplier_channel.resolve_inbound(db, message.phone_number_id, message.from_phone)
+        if resolved is None:
+            ignored += 1
+            continue
+        shop, supplier = resolved
+        row, created = supplier_channel.record_inbound(db, shop=shop, supplier=supplier, message=message)
+        if created:
+            emit(db, shop_id=shop.id, event_type="supplier_message", payload={"message_id": row.id})
+            db.commit()
+            received += 1
+    for status in statuses:
+        supplier_channel.mark_status(db, status.wa_message_id, status.status, status.error)
+    logger.info("whatsapp webhook shop-kept=%s ignored=%s", received, ignored)
+    return {"received": received, "ignored": ignored}
+
+
+class WhatsAppSend(BaseModel):
+    supplier_name: str = ""
+    purchase_order_id: int | None = None
+    text: str = ""
+
+
+@router.post("/whatsapp", status_code=201)
+def whatsapp_send(
+    body: WhatsAppSend,
+    db: Annotated[Session, Depends(get_db)],
+):
+    """Send a saved order again, or one plain note, to a supplier. The agent path is `send_order`."""
+    settings = get_settings()
+    shop = current_shop(db, settings)
+    supplier = supplier_channel.match_supplier(db, shop.id, body.supplier_name) if body.supplier_name else None
+    if body.purchase_order_id:
+        order = db.get(PurchaseOrder, body.purchase_order_id)
+        if order is None or order.shop_id != shop.id:
+            raise HTTPException(status_code=404, detail="purchase order not found")
+        order = supplier_channel.dispatch_order(db, shop=shop, order=order)
+        return {"purchase_order_id": order.id, "dispatch_status": order.dispatch_status}
+    if supplier is None or not body.text.strip():
+        raise HTTPException(status_code=422, detail="supplier_name and text are required")
+    client = WhatsAppClient(
+        token=settings.whatsapp_token,
+        phone_number_id=settings.whatsapp_phone_number_id,
+        api_version=settings.whatsapp_api_version,
+        app_secret=settings.whatsapp_app_secret,
+        timeout=settings.whatsapp_timeout_seconds,
+    )
+    if not client.configured:
+        raise HTTPException(status_code=503, detail="WhatsApp is not configured on this deployment")
+    try:
+        wa_id = client.send_text(to=supplier.whatsapp_phone or "", body=body.text)
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=exc.message) from exc
+    row = supplier_channel.record_outbound(db, shop=shop, supplier=supplier, body=body.text, wa_message_id=wa_id)
+    return {"message_id": row.id, "supplier": supplier.name}

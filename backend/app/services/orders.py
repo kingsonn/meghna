@@ -171,6 +171,21 @@ def pay_supplier(db: Session, shop: Shop, *, supplier_name: str, amount_paise: i
         note="voice",
     )
     db.add(payment)
+    db.flush()
+    # Every money move posts one balanced pair; a supplier payment is supplier_khata -> till.
+    from app.services import ledger
+
+    ledger.post(
+        db,
+        shop_id=shop.id,
+        debit_account="supplier_khata",
+        credit_account="cash",
+        amount_paise=amount_paise,
+        memo=f"{match['supplier']} ko diya",
+        ref_type="supplier_payment",
+        ref_id=payment.id,
+        key=f"supplier_payment:{payment.id}",
+    )
     db.commit()
     db.refresh(payment)
     return payment, due - amount_paise

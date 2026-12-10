@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from app.db import SessionLocal
 from app.models import ModelUsage, Product, Sale
 from app.routing.catalog import ModelSpec
-from app.services import vision
+from app.services import usage, vision
 from app.services.errors import ProviderError
 from app.services.vision import CashNote, CashScan, CatalogLine, CatalogScan
 from tests.conftest import turn
@@ -172,6 +172,37 @@ def test_vision_falls_back_to_the_next_model_and_logs_every_attempt(monkeypatch)
     assert rows[-1].tokens_in == 11 and rows[-1].tokens_out == 7
 
 
+def test_an_unreadable_photo_is_not_looked_at_twice_by_the_same_model(monkeypatch):
+    """An empty shelf read came back empty again on the retry, five more seconds of the owner's
+    time for the same answer. The empty read now moves straight to the next model."""
+    specs = [
+        ModelSpec("first", "azure", "gpt-oss-120b", "First", ("vision",), 1.0, 100, 1000, 10, 100, ""),
+        ModelSpec("second", "cerebras", "qwen-3.8-27b", "Second", ("vision",), 0.5, 100, 1000, 10, 100, ""),
+    ]
+    monkeypatch.setattr(vision.router, "available", lambda db, task, settings=None: specs)
+    seen: list[str] = []
+
+    class Empty:
+        def read_structured(self, **_kwargs):
+            seen.append("first")
+            return json.dumps({"items": []}), 5, 2
+
+    class Working:
+        def read_structured(self, **_kwargs):
+            seen.append("second")
+            return json.dumps({"items": [{"product_name": "Rice", "quantity": 2}]}), 11, 7
+
+    monkeypatch.setattr(
+        vision,
+        "_CLIENTS",
+        {"azure": lambda settings, spec: Empty(), "cerebras": lambda settings, spec: Working()},
+    )
+    with SessionLocal() as db:
+        result = vision.scan(db, purpose="catalog", image=b"jpeg", mime_type="image/jpeg")
+    assert seen == ["first", "second"], "one look per model when the photo has nothing on it"
+    assert result.items[0].product_name == "Rice"
+
+
 def test_vision_gives_up_with_a_provider_error_when_every_model_fails(monkeypatch):
     specs = [ModelSpec("only", "azure", "m", "Only", ("vision",), 1.0, 100, 1000, 10, 100, "")]
     monkeypatch.setattr(vision.router, "available", lambda db, task, settings=None: specs)
@@ -183,3 +214,23 @@ def test_vision_gives_up_with_a_provider_error_when_every_model_fails(monkeypatc
     monkeypatch.setattr(vision, "_CLIENTS", {"azure": lambda settings, spec: Broken()})
     with SessionLocal() as db, pytest.raises(ProviderError):
         vision.scan(db, purpose="cash", image=b"jpeg", mime_type="image/jpeg")
+
+
+def test_a_usage_row_for_a_shop_that_is_gone_does_not_fail_the_call():
+    """A shop deleted under a live session (a reset, a closed account) made the metrics insert
+    raise a foreign-key error, which took the whole turn down with it."""
+    with SessionLocal() as db:
+        row = usage.record(
+            db,
+            provider="azure",
+            model="gpt-oss-120b",
+            task="plan",
+            tokens_in=12,
+            tokens_out=3,
+            credits=0,
+            latency_ms=40,
+            ok=True,
+            shop_id=99_999_999,
+        )
+    assert row is not None
+    assert row.shop_id is None

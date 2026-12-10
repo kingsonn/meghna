@@ -8,7 +8,7 @@ import pytest
 from app.config import Settings
 from app.providers import azure
 from app.providers.openai_compat import OpenAICompatibleReasoningProvider
-from app.providers.http import request_json
+from app.providers.http import new_client, request_json
 from app.routing.catalog import candidates
 from app.services.errors import ProviderError
 
@@ -283,3 +283,147 @@ def test_an_unknown_top_level_key_does_not_lose_the_turn():
     plan = parse_plan_json('{"tool": null, "arguments": {}, "reply": "ठीक है।", "confidence": 0.9}')
 
     assert plan.reply == "ठीक है।"
+
+
+def test_a_bracketed_ipv6_no_proxy_entry_does_not_stop_the_client(monkeypatch):
+    """Some container runtimes set NO_PROXY=...,::1,[::1]; httpx rejects '[::1]' when a client is
+    built, which used to fail every model call before a request was sent."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.test:3128")
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.test:3128")
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1,[::1]")
+    monkeypatch.setenv("no_proxy", "localhost,127.0.0.1,::1,[::1]")
+    monkeypatch.delenv("ALL_PROXY", raising=False)
+
+    with pytest.raises(httpx.InvalidURL):
+        httpx.Client(timeout=5.0)
+
+    with new_client(timeout=5.0) as client:
+        assert client.build_request("GET", "https://meghna-ai-in.services.ai.azure.com").url.host
+
+
+def test_a_model_that_answers_with_nothing_is_a_failure_not_an_answer(monkeypatch):
+    """No tool, no steps, no words: the next model gets the turn instead of "I did not catch that"."""
+    from app.providers.base import Plan
+    from app.routing import router as router_module
+    from app.routing.catalog import ModelSpec
+
+    specs = [
+        ModelSpec(
+            key="first", provider="azure", model="m1", label="First", tasks=("plan",), weight=1.0,
+            calls_per_day=10, tokens_per_day=10, credit_budget=10, typical_latency_ms=100, note="",
+        ),
+        ModelSpec(
+            key="second", provider="azure", model="m2", label="Second", tasks=("plan",), weight=1.0,
+            calls_per_day=10, tokens_per_day=10, credit_budget=10, typical_latency_ms=100, note="",
+        ),
+    ]
+    answers = iter([Plan(), Plan(tool="get_shop_info", arguments={}, reply="")])
+
+    class Silent:
+        def plan(self, **kwargs):
+            return next(answers)
+
+    monkeypatch.setattr(router_module, "available", lambda db, task, settings: specs)
+    monkeypatch.setattr(router_module, "_provider_for", lambda spec, settings: Silent())
+    monkeypatch.setattr(router_module.usage_service, "record", lambda *a, **k: None)
+
+    plan = router_module.RoutedReasoningProvider().plan(
+        transcript="kitna bacha hai", language="hi", tools=[], shop_context={}, history=[]
+    )
+
+    assert plan.tool == "get_shop_info"
+
+
+def test_a_model_over_budget_is_skipped_with_the_reason_and_a_since(monkeypatch):
+    """Regression: the router used to drop an exhausted model silently, which looked like Azure
+    being broken. Now the skip is logged with numbers and /api/routing says 'exhausted since'."""
+    from app.routing import router as router_module
+    from app.routing.catalog import ModelSpec
+
+    spec = ModelSpec(
+        key="azure-oss", provider="azure", model="gpt-oss-120b", label="Azure gpt-oss",
+        tasks=("plan",), weight=0.5, calls_per_day=10, tokens_per_day=50,
+        credit_budget=10, typical_latency_ms=700, note="",
+    )
+    used = {"calls": 3, "tokens_in": 900, "tokens_out": 40, "credits": 0, "failures": 0}
+
+    assert router_module._over_budget(spec, used) == "token budget 940/50"
+
+    settings = Settings(azure_api_key="test-key", azure_text_endpoint="https://example.test")
+    totals = {(spec.provider, spec.model): used}
+    monkeypatch.setattr(router_module, "candidates", lambda task, settings: [spec])
+    monkeypatch.setattr(router_module, "_today_totals", lambda db: totals)
+    picked = router_module.available(None, "plan", settings)
+    assert [s.key for s in picked if s.provider == "azure"] == []  # azure skipped, over budget
+    assert router_module._exhausted_since.get("azure-oss") is not None
+
+    monkeypatch.setattr(router_module.usage_service, "recent", lambda db, limit=14: [])
+    # The row's own budget is huge; pin the gate so the report shows the exhausted state itself.
+    monkeypatch.setattr(router_module, "_over_budget", lambda spec, used: "token budget 940/50")
+    report = router_module.report(None, settings)
+    row = next(m for m in report.models if m.provider == "azure" and m.model == "gpt-oss-120b")
+    assert row.status == "exhausted"
+    assert row.exhausted_since is not None
+
+    router_module.reset_state()
+    assert router_module._exhausted_since == {}
+
+
+def test_the_usage_ledger_charges_the_tokens_the_api_reported(monkeypatch):
+    """Regression: the ledger used to charge a len//4 estimate for the prompt; now the usage block
+    from the provider wins when it reports one."""
+    from app.providers.base import Plan
+    from app.routing import router as router_module
+    from app.routing.catalog import MODELS
+
+    spec = MODELS[0]
+    captured = {}
+
+    def fake_record(db, **kwargs):
+        captured.update(kwargs)
+
+    class Recorder:
+        last_usage = (16345, 212)
+
+        def plan(self, **kwargs):
+            return Plan(tool="get_shop_info", arguments={}, reply="ok")
+
+    monkeypatch.setattr(router_module, "available", lambda db, task, settings: [spec])
+    monkeypatch.setattr(router_module, "_provider_for", lambda spec, settings: Recorder())
+    monkeypatch.setattr(router_module.usage_service, "record", fake_record)
+
+    router_module.RoutedReasoningProvider().plan(
+        transcript="namaste", language="hi", tools=[], shop_context={}, history=[]
+    )
+
+    assert captured["tokens_in"] == 16345
+    assert captured["tokens_out"] == 212
+
+
+def test_the_ledger_falls_back_to_the_estimate_when_no_usage_is_reported(monkeypatch):
+    from app.providers.base import Plan
+    from app.routing import router as router_module
+    from app.routing.catalog import MODELS
+
+    spec = MODELS[0]
+    captured = {}
+
+    def fake_record(db, **kwargs):
+        captured.update(kwargs)
+
+    class Recorder:
+        last_usage = None
+
+        def plan(self, **kwargs):
+            return Plan(tool="get_shop_info", arguments={}, reply="ok")
+
+    monkeypatch.setattr(router_module, "available", lambda db, task, settings: [spec])
+    monkeypatch.setattr(router_module, "_provider_for", lambda spec, settings: Recorder())
+    monkeypatch.setattr(router_module.usage_service, "record", fake_record)
+
+    router_module.RoutedReasoningProvider().plan(
+        transcript="namaste", language="hi", tools=[], shop_context={}, history=[]
+    )
+
+    assert captured["tokens_in"] > 0  # the len//4 estimate still ran
+    assert captured["tokens_in"] != 16345

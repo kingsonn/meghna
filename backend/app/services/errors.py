@@ -134,3 +134,9 @@ class RoutingUnavailable(MeghnaError):
     """Every candidate model is out of budget or cooling down after failures."""
 
     code = "routing_unavailable"
+
+
+class NoteNotFound(NamedError):
+    """A memory note that is not on the shop's list (already forgotten, or never there)."""
+
+    code = "note_not_found"

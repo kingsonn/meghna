@@ -33,7 +33,19 @@ class Mode(StrEnum):
 # Always offered, in every mode: the owner can confirm or drop what was read back, step out of a
 # mode, ask what the shop can do, and check the shop's identity or setup status.
 GLOBAL_TOOLS: frozenset[str] = frozenset(
-    {"confirm", "reject", "back_to_idle", "help", "get_shop_info", "setup_status"}
+    {
+        "confirm",
+        "reject",
+        "back_to_idle",
+        "help",
+        "get_shop_info",
+        "setup_status",
+        # Memory is knowledge, not a mode: a fact can be kept or looked up whatever the shop is
+        # doing, and none of the three touches stock, money, a price or an order.
+        "remember_note",
+        "recall_notes",
+        "forget_note",
+    }
 )
 
 # The spec's tool table, one row per mode. IDLE holds only the entry points and quick reads: it is
@@ -64,13 +76,15 @@ MODE_TOOLS: dict[Mode, frozenset[str]] = {
         {"add_product", "update_product", "set_price", "add_alias", "disable_product", "scan_catalog"}
     ),
     Mode.SUPPLIERS: frozenset(
-        {"add_supplier", "update_supplier", "link_product_supplier", "supplier_dues", "pay_supplier"}
+        {"add_supplier", "update_supplier", "link_product_supplier", "supplier_dues", "pay_supplier", "set_delivery_price"}
     ),
     Mode.STOCK: frozenset({"receive_delivery", "adjust_stock", "check_stock", "expiry_check"}),
     Mode.SALE: frozenset({"add_item", "remove_item", "read_total", "take_payment", "cancel_sale", "check_cash"}),
     Mode.KHATA: frozenset({"add_customer", "add_credit", "record_payment", "read_balance"}),
-    Mode.SUPPLIER_ORDER: frozenset({"draft_order", "edit_order", "send_order", "reorder_suggest"}),
-    Mode.INBOX: frozenset({"next_item", "approve", "reject"}),
+    Mode.SUPPLIER_ORDER: frozenset(
+        {"draft_order", "edit_order", "send_order", "reorder_suggest", "place_order", "list_orders", "deliver_order"}
+    ),
+    Mode.INBOX: frozenset({"next_item", "approve", "reject_inbox_item"}),
 }
 
 # Which mode a write tool *belongs* to. Entry tools map to the mode they enter.
@@ -88,6 +102,7 @@ TOOL_MODE: dict[str, Mode] = {
     "update_supplier": Mode.SUPPLIERS,
     "link_product_supplier": Mode.SUPPLIERS,
     "pay_supplier": Mode.SUPPLIERS,
+    "set_delivery_price": Mode.SUPPLIERS,
     "receive_delivery": Mode.STOCK,
     "adjust_stock": Mode.STOCK,
     "add_customer": Mode.KHATA,
@@ -95,8 +110,10 @@ TOOL_MODE: dict[str, Mode] = {
     "record_payment": Mode.KHATA,
     "take_payment": Mode.SALE,
     "send_order": Mode.SUPPLIER_ORDER,
+    "place_order": Mode.SUPPLIER_ORDER,
+    "deliver_order": Mode.SUPPLIER_ORDER,
     "approve": Mode.INBOX,
-    "reject": Mode.INBOX,
+    "reject_inbox_item": Mode.INBOX,
     "start_sale": Mode.SALE,
     "scan_catalog": Mode.CATALOG,
     "check_cash": Mode.SALE,

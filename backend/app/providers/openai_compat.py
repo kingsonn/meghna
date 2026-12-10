@@ -20,7 +20,7 @@ from typing import Any
 import httpx
 
 from app.providers.base import HistoryTurn, Plan, SceneRead, ToolDoc, parse_plan_json
-from app.providers.http import request_json
+from app.providers.http import new_client, request_json
 from app.providers.prompt import build_system_prompt
 from app.schemas import Language
 from app.services.errors import ProviderError
@@ -70,6 +70,9 @@ class OpenAICompatibleClient:
         self.auth_headers = (
             {"api-key": api_key} if api_key_header.lower() == "api-key" else {"Authorization": f"Bearer {api_key}"}
         )
+        # (prompt_tokens, completion_tokens) of the last answered call, for the usage ledger —
+        # the router prefers this over its len//4 estimate.
+        self.last_usage: tuple[int, int] | None = None
 
     def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.api_key:
@@ -79,7 +82,7 @@ class OpenAICompatibleClient:
         body = dict(payload)
         for _ in range(len(OPTIONAL_FIELDS) + 1):
             try:
-                with httpx.Client(timeout=self.timeout) as client:
+                with new_client(timeout=self.timeout) as client:
                     return request_json(
                         client,
                         "POST",
@@ -148,6 +151,7 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
         }
         try:
             body = self._chat(payload)
+            self.last_usage = self._tokens(body)
             return parse_plan_json(self._content(body, self.name))
         except ProviderError:
             raise
@@ -192,6 +196,7 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleClient):
         }
         body = self._chat(payload)
         tokens_in, tokens_out = self._tokens(body)
+        self.last_usage = (tokens_in, tokens_out)
         return self._content(body, self.name), tokens_in, tokens_out
 
     def read_scene(

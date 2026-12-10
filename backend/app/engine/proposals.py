@@ -48,6 +48,8 @@ def create(
     action: str = "",
     workflow_thread_id: str | None = None,
     ttl: timedelta | None = None,
+    supplier_id: int | None = None,
+    source_ref: str | None = None,
 ) -> Proposal:
     """Park a validated call and return its row. Idempotent on (shop, tool, arguments).
 
@@ -57,6 +59,18 @@ def create(
     """
     stamp = fingerprint(shop_id, tool, arguments)
     shelf_life = ttl or (BACKOFFICE_TTL if source == "backoffice" else LIVE_TTL)
+    if source_ref:
+        # One inbox row per supplier message, whatever it said twice: a Bill that was rejected once is
+        # not offered again when the same webhook is reprocessed.
+        parked = (
+            db.execute(
+                select(Proposal).where(Proposal.shop_id == shop_id, Proposal.source_ref == source_ref)
+            )
+            .scalars()
+            .first()
+        )
+        if parked is not None:
+            return parked
     existing = _pending(db, shop_id, stamp)
     if existing is not None:
         return _refresh(
@@ -76,6 +90,8 @@ def create(
         source=source,
         action=action or tool,
         workflow_thread_id=workflow_thread_id,
+        supplier_id=supplier_id,
+        source_ref=source_ref,
         expires_at=_now() + shelf_life,
     )
     db.add(row)
@@ -85,6 +101,16 @@ def create(
         # Another turn parked the same call between the lookup and the insert: take that row, and
         # leave the session usable (a failed flush otherwise poisons every later query in the turn).
         db.rollback()
+        if source_ref:
+            parked = (
+                db.execute(
+                    select(Proposal).where(Proposal.shop_id == shop_id, Proposal.source_ref == source_ref)
+                )
+                .scalars()
+                .first()
+            )
+            if parked is not None:
+                return parked
         twin = _pending(db, shop_id, stamp)
         if twin is None:
             raise

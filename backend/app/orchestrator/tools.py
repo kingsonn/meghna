@@ -12,7 +12,16 @@ from sqlalchemy.orm import Session
 from app import formatting, messages, spoken
 from app.agent import slots
 from app.config import get_settings
-from app.models import Product, ProductAlias, PurchaseOrder, Shop, Supplier, SupplierProduct
+from app.models import (
+    Product,
+    ProductAlias,
+    PurchaseOrder,
+    Shop,
+    Supplier,
+    SupplierInvoice,
+    SupplierProduct,
+)
+from app.providers.whatsapp import normalize_phone
 from app.schemas import Language
 from app.services import (
     analytics,
@@ -22,11 +31,14 @@ from app.services import (
     inventory,
     ledger,
     lifecycle,
+    notes,
     orders as order_service,
     purchases,
     sales,
     setup,
     shops,
+    supplier_bills,
+    supplier_channel,
     units,
 )
 from app.services.errors import (
@@ -204,6 +216,22 @@ class PaySupplierArgs(BaseModel):
     amount_paise: int = Field(gt=0, le=100_000_000, description="Amount paid in paise")
 
 
+class DeliveryLineArgs(BaseModel):
+    product_name: str = Field(min_length=1, max_length=80, description="Product as the owner or the bill names it")
+    quantity: int = Field(gt=0, le=9999, description="Whole units that actually arrived")
+    unit_cost_paise: int = Field(default=0, ge=0, le=10_000_000, description="Rate from the bill, 0 when unknown")
+
+
+class NewPriceArgs(BaseModel):
+    product_name: str = Field(min_length=1, max_length=80)
+    price_paise: int = Field(gt=0, le=10_000_000, description="What the shop will sell it for")
+
+
+class SetDeliveryPriceArgs(BaseModel):
+    product_name: str = Field(min_length=1, max_length=80)
+    price_paise: int = Field(gt=0, le=10_000_000, description="What the shop will sell it for")
+
+
 class ExpiryArgs(BaseModel):
     days: int = Field(default=7, ge=0, le=365, description="Look-ahead window in days")
 
@@ -238,6 +266,55 @@ class SetupStatusArgs(BaseModel):
 
 class SetupFinishArgs(BaseModel):
     """No arguments: the shelf already holds the stock; this only opens the shop."""
+
+
+class RememberArgs(BaseModel):
+    """One fact to keep. No amount, quantity, price or supplier order: those are their own tools."""
+
+    content: str = Field(
+        min_length=2,
+        max_length=400,
+        description=(
+            "The fact on its own, in the owner's words but complete enough to be read a month later "
+            "('aata Sharma ji se aata hai, Monday delivery'). Not a transaction: no rupees charged, "
+            "no goods sold, no stock moved."
+        ),
+    )
+    tags: list[str] = Field(
+        default_factory=list,
+        max_length=8,
+        description=(
+            "A few short filing words she would search with later, in whatever languages the shop "
+            "speaks: the supplier, the product, the topic ('supplier', 'aata', 'delivery')."
+        ),
+    )
+
+
+class RecallArgs(BaseModel):
+    """What to look for. The query is written by the model, so it can carry synonyms in any script."""
+
+    query: str = Field(
+        default="",
+        max_length=300,
+        description=(
+            "The words to search with: the term itself plus the other ways she might have said it, "
+            "in any language the shop speaks, space separated ('aata atta flour wheat supplier'). "
+            "Leave empty to read back the most recent notes."
+        ),
+    )
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class ForgetArgs(BaseModel):
+    which: str = Field(
+        default="",
+        min_length=0,
+        max_length=300,
+        description=(
+            "Which note to drop, in its own words ('Sharma ji wala'). Leave empty to drop the one "
+            "just read out."
+        ),
+    )
 
 
 Preflight = Callable[[ToolContext, BaseModel], str]
@@ -625,6 +702,21 @@ def _preflight_order(ctx: ToolContext, args: PlaceOrderArgs) -> str:
         quantity=args.quantity,
         unit=_spoken_unit(product, ctx.language),
         total_paise=total,
+        language=ctx.language,
+    )
+
+
+def _preflight_delivery(ctx: ToolContext, args: DeliverOrderArgs) -> str:
+    order = order_service.find_open(
+        ctx.db, ctx.shop.id, customer_name=args.customer_name, order_id=args.order_id
+    )
+    item = order.items[0]
+    product = inventory.get_product(ctx.db, ctx.shop.id, item.product_id)
+    return messages.read_back_delivery(
+        customer=order.customer_name,
+        product=_spoken_product(product, ctx.language),
+        quantity=item.quantity,
+        unit=_spoken_unit(product, ctx.language),
         language=ctx.language,
     )
 
@@ -1075,10 +1167,11 @@ LEGACY_TOOLS: dict[str, ToolSpec] = {
     "get_shop_info": ToolSpec(
         name="get_shop_info",
         description=(
-            "Read-only. Returns the shop's name, owner, address, today's sales count and total split "
-            "by how the money came in (cash, UPI, on credit), product count, low-stock count and "
-            "outstanding customer credit. Use for questions like 'aaj ka hisaab', 'how is the shop "
-            "doing', 'kitni sale hui', 'how much came by UPI today'."
+            "Read-only. Today's numbers: how many sales and the total, split by how the money came "
+            "in (cash, UPI, on credit), plus product count, low-stock count, outstanding customer "
+            "credit, and the shop's own name and address. Call this for any question about the day's "
+            "takings or how much was sold ('aaj ka hisaab', 'kitni sale hui', 'how much did we sell "
+            "today'); which customer paid or took credit is read_balance, not this."
         ),
         args_model=ShopInfoArgs,
         run=_get_shop_info,
@@ -1107,8 +1200,9 @@ LEGACY_TOOLS: dict[str, ToolSpec] = {
     "pay_supplier": ToolSpec(
         name="pay_supplier",
         description=(
-            "Records a payment to a supplier against their bill, after a read-back and confirmation. "
-            "Refused if the amount is more than what is owed."
+            "Use when the owner pays a supplier: 'Sharma ko do hazaar de do', 'शर्मा को दो हज़ार रुपये दे दो', "
+            "'Sharma Distributors ko payment kar do'. Records the money against that supplier's bill, after a "
+            "read-back and confirmation. Refused if the amount is more than what is owed."
         ),
         args_model=PaySupplierArgs,
         run=_pay_supplier,
@@ -1250,16 +1344,32 @@ class LinkSupplierArgs(BaseModel):
 
 
 class ReceiveDeliveryArgs(BaseModel):
-    product_name: str = Field(min_length=1, max_length=80)
-    quantity: int = Field(gt=0, le=100_000, description="How many arrived")
+    """A delivery either as one simple line (the old stock-in) or as a reconciled bill."""
+
+    supplier_name: str = Field(default="", max_length=120, description="Whose delivery; empty means the bill that is waiting")
+    lines: list[DeliveryLineArgs] = Field(default_factory=list, description="Only the lines that differ from the bill")
+    new_prices: list[NewPriceArgs] = Field(default_factory=list, description="Selling price for an item the shelf does not have yet")
+    note: str = Field(default="", max_length=160)
+    # The single-line form: 'aata 20 kilo aa gaya'. No bill, no correction, just stock.
+    product_name: str = Field(default="", max_length=80)
+    quantity: int | None = Field(default=None, gt=0, le=100_000)
     unit_cost_paise: int | None = Field(default=None, gt=0, le=10_000_000)
-    supplier_name: str = Field(default="", max_length=80)
 
 
 class AdjustStockArgs(BaseModel):
     product_name: str = Field(min_length=1, max_length=80)
-    quantity: int = Field(ge=0, le=100_000, description="The counted quantity, or how much was damaged")
-    reason: Literal["count", "damage"] = Field(default="count")
+    quantity: int = Field(
+        ge=0,
+        le=100_000,
+        description=(
+            "How many are on the shelf now when reason is 'count'; how many were spoilt, broken or "
+            "thrown away when reason is 'damage' (they are taken off that count)"
+        ),
+    )
+    reason: Literal["count", "damage"] = Field(
+        default="count",
+        description="'damage' when the owner says goods were spoilt, broken, expired or thrown away",
+    )
 
 
 class CartAddArgs(BaseModel):
@@ -1409,6 +1519,11 @@ class AddCreditArgs(BaseModel):
 
 
 class DraftOrderArgs(BaseModel):
+    supplier_name: str = Field(
+        default="",
+        max_length=80,
+        description="The supplier the owner named; leave empty to use each product's usual supplier",
+    )
     items: list[BasketLineArgs] = Field(
         default_factory=list, max_length=12, description="Leave empty to draft from what is running low"
     )
@@ -1452,6 +1567,7 @@ def _store_cart(ctx: ToolContext, lines: list[dict[str, Any]]) -> None:
         ctx.session.cart = lines
         if not lines:
             ctx.session.bill_customer = None
+            ctx.session.bill_payment = None
 
 
 def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
@@ -1459,6 +1575,8 @@ def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     if ctx.session is not None:
         ctx.session.cart = []
+        # A new bill starts with the money words of this breath, never an earlier bill's.
+        ctx.session.bill_payment = ctx.session.turn_payment
         ctx.session.bill_customer = (args.customer_name or "").strip() or None
     lines = list(args.items)
     if args.product_name.strip():
@@ -1488,6 +1606,26 @@ class PackSizeUnknown(MeghnaError):
     def __init__(self, label: str, language: str) -> None:
         super().__init__(messages.setup_ask_pack(label=label, language=language))
         self.label = label
+
+
+def answers_parked(parked: dict[str, Any], args: Any) -> dict[str, Any] | None:
+    """The parked write as this turn now answers it, or None when this turn is a different job.
+
+    A read-back asks for what it did not hear ("cash or khata?"), and the answer comes in the same
+    breath as the yes — "haan, nakad de do" — so the model calls the same tool again with that
+    detail filled in. Every detail the parked call already had must come back unchanged: a field it
+    changed is new work, which gets its own read-back.
+    """
+    blank = (None, "", [], {}, 0)
+    kept = {k: v for k, v in (parked or {}).items() if v not in blank}
+    merged = dict(kept)
+    for key, value in args.model_dump().items():
+        if value in blank:
+            continue
+        if key in kept and kept[key] != value:
+            return None
+        merged[key] = value
+    return merged
 
 
 def _with_spoken_count(ctx: ToolContext, args: CartAddArgs, product: Product) -> CartAddArgs:
@@ -1667,13 +1805,22 @@ def _take_payment(ctx: ToolContext, args: TakePaymentArgs) -> ToolResult:
     result = _record_basket(ctx, _cart_basket_args(ctx, args))
     _store_cart(ctx, [])
     received = args.cash_received_paise
-    if args.payment_mode == "cash" and received is not None and received > total:
-        change = received - total
-        return ToolResult(
-            reply=f"{result.reply} {messages.cash_change(total_paise=total, received_paise=received, change_paise=change, language=ctx.language)}",
-            status=result.status,
-            data={**(result.data or {}), "cash_received_paise": received, "change_paise": change},
-        )
+    if args.payment_mode == "cash" and received is not None:
+        if received > total:
+            change = received - total
+            return ToolResult(
+                reply=f"{result.reply} {messages.cash_change(total_paise=total, received_paise=received, change_paise=change, language=ctx.language)}",
+                status=result.status,
+                data={**(result.data or {}), "cash_received_paise": received, "change_paise": change},
+            )
+        if args.extra_credit_paise:
+            # The gap is not "short": it is on the book. Say so, with the amount and the name.
+            customer = (args.customer_name or getattr(ctx.session, "bill_customer", None) or "").strip()
+            return ToolResult(
+                reply=f"{result.reply} {messages.khata_pending(received_paise=received, pending_paise=int(args.extra_credit_paise), customer=customer, language=ctx.language)}",
+                status=result.status,
+                data={**(result.data or {}), "cash_received_paise": received, "extra_credit_paise": int(args.extra_credit_paise)},
+            )
     return result
 
 
@@ -1681,6 +1828,7 @@ def _cancel_sale(ctx: ToolContext, args: NoArgs) -> ToolResult:
     _store_cart(ctx, [])
     if ctx.session is not None:
         ctx.session.mode = "IDLE"
+        ctx.session.bill_payment = None
     return ToolResult(reply=messages.sale_cancelled(ctx.language), data={"cart": []}, status="cancelled")
 
 
@@ -1754,13 +1902,63 @@ def _find_supplier(ctx: ToolContext, name: str) -> Supplier:
 
 
 def _add_supplier(ctx: ToolContext, args: AddSupplierArgs) -> ToolResult:
+    """The strict gate: a name and a real 10-digit number, or no supplier.
+
+    Without the number the supplier can be neither messaged nor recognised when they write back, so
+    the tool refuses and says what it needs instead of creating half a supplier that fails later.
+    """
+    name = args.name.strip()
+    phone = normalize_phone(args.phone)
+    if not phone:
+        # A name without a number is not a failure: it is the first half of the supplier, kept in a
+        # draft so the owner only has to say the number next.
+        from app.agent import drafts
+
+        drafts.put(ctx.db, ctx.shop.id, "add_supplier", {"name": name, "notes": args.notes.strip()})
+        ctx.db.commit()
+        return ToolResult(
+            reply=messages.supplier_phone_needed(supplier=name, language=ctx.language),
+            data={"supplier": name, "needs": "phone"},
+            status="answer",
+        )
+    taken = supplier_channel.find_supplier(ctx.db, ctx.shop.id, phone)
+    if taken is not None and taken.name.strip().lower() != name.lower():
+        return ToolResult(
+            reply=messages.supplier_phone_taken(supplier=taken.name, language=ctx.language),
+            data={"supplier": taken.name, "phone": phone},
+        )
+    existing = next(
+        (
+            row
+            for row in ctx.db.scalars(select(Supplier).where(Supplier.shop_id == ctx.shop.id))
+            if row.name.strip().lower() == name.lower()
+        ),
+        None,
+    )
+    if existing is not None:
+        existing.phone = args.phone.strip() or existing.phone
+        existing.whatsapp_phone = phone
+        if args.notes.strip():
+            existing.notes = args.notes.strip()
+        ctx.db.commit()
+        return ToolResult(
+            reply=messages.supplier_updated(supplier=existing.name, language=ctx.language),
+            data={"supplier": existing.name, "phone": phone, "updated": True},
+            status="saved",
+        )
     supplier = Supplier(
-        shop_id=ctx.shop.id, name=args.name.strip(), phone=args.phone.strip(), notes=args.notes.strip()
+        shop_id=ctx.shop.id,
+        name=name,
+        phone=args.phone.strip(),
+        whatsapp_phone=phone,
+        notes=args.notes.strip(),
     )
     ctx.db.add(supplier)
     ctx.db.commit()
     return ToolResult(
-        reply=messages.supplier_added(supplier=supplier.name, language=ctx.language), status="saved"
+        reply=messages.supplier_added(supplier=supplier.name, language=ctx.language),
+        data={"supplier": supplier.name, "phone": phone},
+        status="saved",
     )
 
 
@@ -1803,26 +2001,21 @@ def _link_supplier(ctx: ToolContext, args: LinkSupplierArgs) -> ToolResult:
 # ---- stock -----------------------------------------------------------------------------------
 
 
-def _preflight_receive(ctx: ToolContext, args: ReceiveDeliveryArgs) -> str:
-    return _preflight_stock_update(
-        ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
-    )
-
-
-def _receive_delivery(ctx: ToolContext, args: ReceiveDeliveryArgs) -> ToolResult:
-    return _update_stock(
-        ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
-    )
-
-
 def _preflight_adjust(ctx: ToolContext, args: AdjustStockArgs) -> str:
+    """The count that will be left, not the size of the change: "take two off, twenty-two left"."""
+    if args.reason == "damage":
+        product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+        return _preflight_stock_update(
+            ctx,
+            UpdateStockArgs(
+                product_name=args.product_name,
+                quantity=max(0, int(product.stock_qty) - args.quantity),
+                mode="set",
+            ),
+        )
     return _preflight_stock_update(
         ctx,
-        UpdateStockArgs(
-            product_name=args.product_name,
-            quantity=args.quantity,
-            mode="set" if args.reason == "count" else "add",
-        ),
+        UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="set"),
     )
 
 
@@ -1889,6 +2082,80 @@ def _add_credit(ctx: ToolContext, args: AddCreditArgs) -> ToolResult:
     )
 
 
+# ---- what the shop remembers -------------------------------------------------------------------
+#
+# Strict separation is the feature. A note changes nothing that can be counted, so it can never be
+# the right answer for a sentence that has goods, rupees, a quantity, a price or a supplier in it —
+# those belong to the sale, khata, stock and supplier tools, which write to their own ledgers. The
+# descriptions say that to the model every turn, and the tool below refuses nothing: it trusts the
+# model to route, and the eval proves the routing from the database, not from the reply.
+
+
+def _remember(ctx: ToolContext, args: RememberArgs) -> ToolResult:
+    note = notes.remember(ctx.db, ctx.shop.id, args.content, tags=args.tags)
+    return ToolResult(
+        status="saved",
+        reply=messages.note_saved(content=note.content, language=ctx.language),
+        data={"note": {"id": note.id, "content": note.content, "tags": note.tags}},
+    )
+
+
+def _recall(ctx: ToolContext, args: RecallArgs) -> ToolResult:
+    # A question can arrive with no words of its own ("what did I tell you?"): the owner's turn is
+    # then the query, in whatever language she said it, and nothing is hard-coded.
+    found = notes.recall(ctx.db, ctx.shop.id, args.query.strip() or ctx.transcript, limit=args.limit)
+    if not found:
+        return ToolResult(status="answer", reply=messages.no_notes(ctx.language), data={"notes": []})
+    return ToolResult(
+        status="answer",
+        reply=messages.notes_reply(notes=[row["content"] for row in found], language=ctx.language),
+        data={
+            "notes": [
+                {
+                    "id": row["id"],
+                    "content": row["content"],
+                    "tags": row["tags"],
+                    "score": round(row["score"], 4),
+                    "matched_words": row["matched_words"],
+                }
+                for row in found
+            ],
+            # "weak" says the notes came back on meaning alone, which a small model is unsure about:
+            # the model should say what it has and let her correct it rather than assert it.
+            "confidence": "strong" if any(row["matched_words"] for row in found) else "weak",
+        },
+    )
+
+
+def _forget(ctx: ToolContext, args: ForgetArgs) -> ToolResult:
+    # "forget that one" can leave `which` empty; the owner's own words are then the query.
+    asked = args.which.strip() or ctx.transcript
+    found = notes.recall(ctx.db, ctx.shop.id, asked, limit=4)
+    if not found:
+        return ToolResult(status="answer", reply=messages.no_notes(ctx.language), data={"notes": []})
+    # "forget the note about the shop timing": every note holds "the" and "about", so the keyword
+    # half hits them all. What tells them apart is how many of the owner's own words each one
+    # carries. When one note carries strictly more, it is the note meant; a tie is a real question.
+    hits = {row["id"]: notes.word_hits(row["content"], asked) for row in found}
+    best = max(hits.values())
+    leaders = [row for row in found if hits[row["id"]] == best] if best else found
+    if best and len(leaders) == 1:
+        found = leaders
+    elif len(found) > 1:
+        # Nothing is deleted on a guess: the list goes back and she says which one.
+        return ToolResult(
+            status="answer",
+            reply=messages.which_note(notes=[row["content"] for row in found], language=ctx.language),
+            data={"notes": [{"id": row["id"], "content": row["content"]} for row in found], "forgotten": None},
+        )
+    note = notes.forget(ctx.db, ctx.shop.id, found[0]["id"])
+    return ToolResult(
+        status="saved",
+        reply=messages.note_forgotten(content=note.content, language=ctx.language),
+        data={"forgotten": {"id": note.id, "content": note.content}},
+    )
+
+
 # ---- supplier order --------------------------------------------------------------------------
 
 
@@ -1904,7 +2171,31 @@ def _supplier_choice(ctx: ToolContext, product) -> tuple[Supplier | None, int | 
     return supplier, link.usual_price_paise
 
 
+def _supplier_rate(ctx: ToolContext, supplier: Supplier, product) -> int | None:
+    link = ctx.db.execute(
+        select(SupplierProduct).where(
+            SupplierProduct.shop_id == ctx.shop.id,
+            SupplierProduct.supplier_id == supplier.id,
+            SupplierProduct.product_id == product.id,
+        )
+    ).scalar_one_or_none()
+    return link.usual_price_paise if link is not None else None
+
+
 def _draft_order(ctx: ToolContext, args: DraftOrderArgs) -> ToolResult:
+    from app.services import supplier_channel
+
+    named: Supplier | None = None
+    if args.supplier_name.strip():
+        try:
+            named = supplier_channel.match_supplier(ctx.db, ctx.shop.id, args.supplier_name)
+        except SupplierNotFound:
+            # Not a crash: the owner named someone the shop does not know yet, so ask to add them
+            # rather than reading an English internal string back at her.
+            return ToolResult(
+                reply=messages.supplier_not_found(args.supplier_name, language=ctx.language),
+                data={"lines": [], "supplier_unknown": args.supplier_name},
+            )
     wanted: list[tuple[Any, int]] = []
     if args.items:
         for line in args.items:
@@ -1918,13 +2209,16 @@ def _draft_order(ctx: ToolContext, args: DraftOrderArgs) -> ToolResult:
 
     draft = []
     for product, quantity in wanted:
-        supplier, price = _supplier_choice(ctx, product)
+        if named is not None:
+            supplier, price = named, _supplier_rate(ctx, named, product)
+        else:
+            supplier, price = _supplier_choice(ctx, product)
         draft.append(
             {
                 "product_id": product.id,
                 "product_name": product.name,
                 "quantity": quantity,
-                "unit_price_paise": price if price is not None else product.price_paise,
+                "unit_price_paise": int(price) if price is not None else 0,
                 "supplier_id": supplier.id if supplier else None,
                 "supplier_name": supplier.name if supplier else "",
             }
@@ -1962,7 +2256,7 @@ def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
                 "product_id": product.id,
                 "product_name": product.name,
                 "quantity": args.quantity,
-                "unit_price_paise": price if price is not None else product.price_paise,
+                "unit_price_paise": int(price) if price is not None else 0,
                 "supplier_id": supplier.id if supplier else None,
                 "supplier_name": supplier.name if supplier else "",
             }
@@ -1986,7 +2280,8 @@ def _preflight_send_order(ctx: ToolContext, args: SendOrderArgs) -> str:
 
 
 def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
-    from app.services import supplier_orders
+    from app.engine.idempotency import emit
+    from app.services import supplier_channel, supplier_orders
 
     cart = _cart(ctx)
     if not cart:
@@ -2004,19 +2299,249 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
         )
     sent: list[str] = []
     total_all = 0
+    dispatched = True
     for supplier_id, lines in by_supplier.items():
         supplier = ctx.db.get(Supplier, supplier_id)
         order = supplier_orders.create_draft(ctx.db, ctx.shop, supplier=supplier, lines=lines, note=args.note)
-        supplier_orders.send(ctx.db, order)
+        supplier_channel.dispatch_order(ctx.db, shop=ctx.shop, order=order)
+        if order.dispatch_status != "sent":
+            dispatched = False
+            emit(
+                ctx.db,
+                shop_id=ctx.shop.id,
+                event_type="supplier_order_retry",
+                payload={"purchase_order_id": order.id},
+            )
         sent.append(supplier.name)
         total_all += order.total_paise
     ctx.db.commit()
     _store_cart(ctx, [])
     return ToolResult(
-        reply=messages.order_sent(
-            supplier=", ".join(dict.fromkeys(sent)), total_paise=total_all, language=ctx.language
+        reply=messages.supplier_order_sent(
+            supplier=", ".join(dict.fromkeys(sent)),
+            total_paise=total_all,
+            dispatched=dispatched,
+            language=ctx.language,
         ),
-        data={"suppliers": sent, "total_paise": total_all},
+        data={"suppliers": sent, "total_paise": total_all, "dispatched": dispatched},
+        status="saved",
+    )
+
+
+def _same_product(left: str, right: str) -> bool:
+    a = (left or "").strip().lower()
+    b = (right or "").strip().lower()
+    return bool(a and b) and (a == b or a in b or b in a)
+
+
+def _open_invoice_for(ctx: ToolContext, name: str):
+    """The bill this delivery is for: the supplier the owner named, else the only one waiting."""
+    if name.strip():
+        supplier = supplier_channel.match_supplier(ctx.db, ctx.shop.id, name)
+        invoice = supplier_channel.latest_invoice(ctx.db, ctx.shop.id, supplier.id)
+        if invoice is None:
+            return supplier, None
+        return supplier, invoice
+    waiting = supplier_channel.open_invoices(ctx.db, ctx.shop.id)
+    suppliers = {invoice.supplier_id for invoice in waiting}
+    if len(suppliers) == 1:
+        invoice = waiting[-1]
+        return ctx.db.get(Supplier, invoice.supplier_id), invoice
+    return None, None
+
+
+def _preflight_supplier_delivery(ctx: ToolContext, args: ReceiveDeliveryArgs) -> str:
+    """Read back what will be stocked before anything moves."""
+    if args.product_name and args.quantity and not args.lines:
+        return _preflight_stock_update(
+            ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
+        )
+    supplier, invoice = _open_invoice_for(ctx, args.supplier_name)
+    if invoice is None or supplier is None:
+        if not args.lines:
+            return messages.no_delivery_waiting(language=ctx.language)
+        return messages.delivery_readback(
+            supplier=args.supplier_name.strip(),
+            items=len(args.lines),
+            total_paise=sum(line.quantity * line.unit_cost_paise for line in args.lines),
+            language=ctx.language,
+        )
+    lines = supplier_bills.annotate(ctx.db, invoice)
+    total = sum(int(line.get("quantity") or 0) * int(line.get("unit_cost_paise") or 0) for line in lines)
+    for correction in args.lines:
+        row = next((line for line in lines if _same_product(line["product_name"], correction.product_name)), None)
+        if row is not None:
+            total += correction.quantity * int(row.get("unit_cost_paise") or 0)
+            total -= int(row.get("quantity") or 0) * int(row.get("unit_cost_paise") or 0)
+    return messages.delivery_readback(
+        supplier=supplier.name, items=len(lines), total_paise=max(total, 0), language=ctx.language
+    )
+
+
+def _receive_delivery(ctx: ToolContext, args: ReceiveDeliveryArgs) -> ToolResult:
+    """The goods arrived: reconcile the bill, ask the one retail price the shelf is missing, write once."""
+    from app.agent import drafts
+
+    if args.product_name and args.quantity and not args.lines:
+        return _update_stock(
+            ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
+        )
+    supplier, invoice = _open_invoice_for(ctx, args.supplier_name)
+    if supplier is None:
+        if args.lines:
+            # A delivery with no bill and no supplier name: the owner has to say whose it is.
+            raise SupplierNotFound(messages.supplier_unknown(language=ctx.language), name=args.supplier_name)
+        return ToolResult(reply=messages.no_delivery_waiting(language=ctx.language), status="answer")
+    if invoice is None:
+        if not args.lines:
+            return ToolResult(
+                reply=messages.no_delivery_waiting(language=ctx.language),
+                data={"supplier": supplier.name},
+                status="answer",
+            )
+        # No bill: the owner is reading the parchi out loud. It becomes a bill at those rates.
+        from app.services.vision import BillLine, SupplierBill
+
+        scan = SupplierBill(
+            items=[
+                BillLine(
+                    product_name=line.product_name,
+                    quantity=line.quantity,
+                    unit_cost_paise=line.unit_cost_paise,
+                )
+                for line in args.lines
+            ],
+            total_paise=sum(line.quantity * line.unit_cost_paise for line in args.lines),
+        )
+        invoice = supplier_bills.store_invoice(ctx.db, shop=ctx.shop, supplier=supplier, scan=scan, raw_text=args.note)
+    lines = supplier_bills.annotate(ctx.db, invoice)
+    for line in lines:
+        line["unit_cost_paise"] = int(line.get("unit_cost_paise") or 0)
+    for correction in args.lines:
+        row = next((line for line in lines if _same_product(line["product_name"], correction.product_name)), None)
+        if row is None:
+            lines.append(
+                {
+                    "product_name": correction.product_name.strip(),
+                    "quantity": correction.quantity,
+                    "unit_label": "",
+                    "unit_cost_paise": correction.unit_cost_paise,
+                    "product_id": None,
+                }
+            )
+            continue
+        row["quantity"] = correction.quantity
+        if correction.unit_cost_paise:
+            row["unit_cost_paise"] = correction.unit_cost_paise
+    prices = {price.product_name.strip().lower(): price.price_paise for price in args.new_prices}
+    for line in lines:
+        if line.get("product_id") and not int(line.get("unit_cost_paise") or 0):
+            usual = supplier_channel.usual_price(
+                ctx.db, supplier.id, int(line["product_id"])
+            )
+            if usual:
+                line["unit_cost_paise"] = usual
+    missing: list[dict] = []
+    for line in lines:
+        if line.get("product_id"):
+            continue
+        stated = prices.get(line["product_name"].strip().lower())
+        if stated:
+            product = supplier_bills.create_new_product(
+                ctx.db, ctx.shop, name=line["product_name"].strip(), retail_price_paise=stated
+            )
+            line["product_id"] = product.id
+        else:
+            missing.append(line)
+    if missing:
+        drafts.put(
+            ctx.db,
+            ctx.shop.id,
+            "delivery_stock_in",
+            {"invoice_id": invoice.id, "supplier": supplier.name, "lines": lines, "missing": missing, "note": args.note},
+        )
+        ctx.db.commit()
+        return ToolResult(
+            reply=messages.retail_price_needed(product=missing[0]["product_name"], language=ctx.language),
+            data={"supplier": supplier.name, "invoice_id": invoice.id, "waiting_for": missing[0]["product_name"]},
+            status="answer",
+        )
+    unpriced = next((line for line in lines if int(line.get("unit_cost_paise") or 0) <= 0), None)
+    if unpriced is not None:
+        drafts.put(
+            ctx.db,
+            ctx.shop.id,
+            "delivery_stock_in",
+            {"invoice_id": invoice.id, "supplier": supplier.name, "lines": lines, "missing": [], "note": args.note},
+        )
+        ctx.db.commit()
+        return ToolResult(
+            reply=messages.retail_rate_needed(product=unpriced["product_name"], language=ctx.language),
+            data={"supplier": supplier.name, "invoice_id": invoice.id, "waiting_for": unpriced["product_name"]},
+            status="answer",
+        )
+    invoice.items = lines
+    ctx.db.commit()
+    result = supplier_bills.commit(
+        ctx.db, shop=ctx.shop, supplier=supplier, invoice=invoice, lines=lines, note=args.note
+    )
+    drafts.mark(ctx.db, ctx.shop.id, "delivery_stock_in", "confirmed")
+    ctx.db.commit()
+    warnings = [w for w in (supplier_bills.margin_warning(ctx.db, ctx.shop.id, line) for line in lines) if w]
+    reply = messages.delivery_received(
+        supplier=supplier.name,
+        items=len(lines),
+        total_paise=result["total_paise"],
+        language=ctx.language,
+    )
+    if warnings:
+        reply = f"{reply} {messages.margin_low(lines=warnings, language=ctx.language)}"
+    return ToolResult(reply=reply, data=result, status="saved")
+
+
+def _set_delivery_price(ctx: ToolContext, args: SetDeliveryPriceArgs) -> ToolResult:
+    """The retail price for the one new item the shelf was missing; commits when none are left."""
+    from app.agent import drafts
+
+    payload = drafts.payload_for(ctx.db, ctx.shop.id, "delivery_stock_in")
+    if not payload:
+        return ToolResult(reply=messages.no_delivery_waiting(language=ctx.language), status="answer")
+    lines = list(payload.get("lines") or [])
+    target = next((line for line in lines if _same_product(line["product_name"], args.product_name)), None)
+    if target is None or target.get("product_id"):
+        return ToolResult(reply=messages.retail_price_needed(product=args.product_name, language=ctx.language), status="answer")
+    product = supplier_bills.create_new_product(
+        ctx.db, ctx.shop, name=target["product_name"].strip(), retail_price_paise=args.price_paise
+    )
+    target["product_id"] = product.id
+    missing = [line for line in lines if not line.get("product_id")]
+    if missing:
+        payload["lines"] = lines
+        payload["missing"] = missing
+        drafts.put(ctx.db, ctx.shop.id, "delivery_stock_in", payload)
+        ctx.db.commit()
+        return ToolResult(
+            reply=messages.retail_price_needed(product=missing[0]["product_name"], language=ctx.language),
+            status="answer",
+        )
+    invoice = ctx.db.get(SupplierInvoice, int(payload.get("invoice_id") or 0))
+    supplier = ctx.db.get(Supplier, invoice.supplier_id) if invoice else None
+    if invoice is None or supplier is None or invoice.shop_id != ctx.shop.id:
+        drafts.mark(ctx.db, ctx.shop.id, "delivery_stock_in", "cancelled")
+        ctx.db.commit()
+        return ToolResult(reply=messages.no_delivery_waiting(language=ctx.language), status="answer")
+    invoice.items = lines
+    ctx.db.commit()
+    result = supplier_bills.commit(
+        ctx.db, shop=ctx.shop, supplier=supplier, invoice=invoice, lines=lines, note=str(payload.get("note") or "")
+    )
+    drafts.mark(ctx.db, ctx.shop.id, "delivery_stock_in", "confirmed")
+    ctx.db.commit()
+    return ToolResult(
+        reply=messages.delivery_received(
+            supplier=supplier.name, items=len(lines), total_paise=result["total_paise"], language=ctx.language
+        ),
+        data=result,
         status="saved",
     )
 
@@ -2031,27 +2556,40 @@ def _inbox_items(ctx: ToolContext) -> list[dict]:
 
 
 def _next_item(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """Read the next supplier message out loud, one at a time; a message already read is not read again."""
+    from app.backoffice import inbox as backoffice
+
     items = _inbox_items(ctx)
     if not items:
         return ToolResult(reply=messages.inbox_empty(ctx.language), data={"items": []})
-    first = items[0]
+    fresh = backoffice.take_fresh(ctx.db, ctx.shop.id, limit=1)
+    first = fresh[0] if fresh else items[0]
     return ToolResult(
         reply=messages.inbox_item(index=1, total=len(items), prompt=first["prompt"], language=ctx.language),
         data={"items": items},
     )
 
 
-def _approve_item(ctx: ToolContext, args: InboxItemArgs) -> ToolResult:
+def _heard_item(ctx: ToolContext, args: InboxItemArgs) -> dict | None:
+    """The message the owner just heard; the oldest one only when nothing has been read yet."""
     from app.backoffice import inbox as backoffice
 
     items = _inbox_items(ctx)
     if args.item_id:
-        chosen = next((item for item in items if item["id"] == args.item_id), None)
-        if chosen is None:
+        return next((item for item in items if item["id"] == args.item_id), None)
+    heard = backoffice.last_heard(ctx.db, ctx.shop.id)
+    if heard is not None:
+        return next((item for item in items if item["id"] == str(heard.id)), None)
+    return items[0] if items else None
+
+
+def _approve_item(ctx: ToolContext, args: InboxItemArgs) -> ToolResult:
+    from app.backoffice import inbox as backoffice
+
+    chosen = _heard_item(ctx, args)
+    if chosen is None:
+        if args.item_id:
             raise MeghnaError("That recommendation is gone", code="inbox_gone")
-    elif items:
-        chosen = items[0]
-    else:
         return ToolResult(reply=messages.inbox_empty(ctx.language))
     result = backoffice.answer(ctx.db, ctx.shop, chosen["id"], approve=True)
     return ToolResult(
@@ -2063,8 +2601,7 @@ def _approve_item(ctx: ToolContext, args: InboxItemArgs) -> ToolResult:
 def _reject_item(ctx: ToolContext, args: InboxItemArgs) -> ToolResult:
     from app.backoffice import inbox as backoffice
 
-    items = _inbox_items(ctx)
-    chosen = next((item for item in items if item["id"] == args.item_id), items[0] if items else None)
+    chosen = _heard_item(ctx, args)
     if chosen is None:
         return ToolResult(reply=messages.inbox_empty(ctx.language))
     backoffice.answer(ctx.db, ctx.shop, chosen["id"], approve=False)
@@ -2098,11 +2635,17 @@ def _open_khata(ctx: ToolContext, args: NoArgs) -> ToolResult:
 
 
 def _open_inbox(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """How many supplier messages are waiting — the count, and the first one if it is still unread."""
+    from app.backoffice import inbox as backoffice
+
     items = _inbox_items(ctx)
     if not items:
         return _enter(ctx, "INBOX", extra=messages.inbox_empty(ctx.language))
-    first = messages.inbox_item(index=1, total=len(items), prompt=items[0]["prompt"], language=ctx.language)
-    return _enter(ctx, "INBOX", extra=first)
+    fresh = backoffice.take_fresh(ctx.db, ctx.shop.id, limit=1)
+    reply = messages.inbox_count(total=len(items), language=ctx.language)
+    if fresh:
+        reply = f"{reply} {messages.inbox_item(index=1, total=len(items), prompt=fresh[0]['prompt'], language=ctx.language)}"
+    return _enter(ctx, "INBOX", extra=reply)
 
 
 def _order_from_supplier(ctx: ToolContext, args: NoArgs) -> ToolResult:
@@ -2143,6 +2686,14 @@ def _confirm(ctx: ToolContext, args: NoArgs) -> ToolResult:
     return ToolResult(reply=messages.confirmation_not_understood(ctx.language))
 
 
+def _decline(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """The owner said no to what was read back: drop the parked step, write nothing, keep the bill."""
+    if ctx.session is not None:
+        ctx.session.pending = None
+        ctx.session.proposal_id = None
+    return ToolResult(reply=messages.read_back_dropped(ctx.language))
+
+
 def _back_to_idle(ctx: ToolContext, args: NoArgs) -> ToolResult:
     if ctx.session is not None:
         ctx.session.mode = "IDLE"
@@ -2151,14 +2702,19 @@ def _back_to_idle(ctx: ToolContext, args: NoArgs) -> ToolResult:
 
 SPEC_TOOLS: dict[str, ToolSpec] = {
     "confirm": ToolSpec(name="confirm", description="Read-only. The owner agreed to what was just read back. Say yes.", args_model=NoArgs, run=_confirm),
-    "reject": ToolSpec(name="reject", description="Read-only. The owner said no to what was just read back, or dropped the current job.", args_model=NoArgs, run=_reject_item),
+    "reject": ToolSpec(name="reject", description="Read-only. The owner said no to what was just read back. Nothing is written; the bill stays on the counter.", args_model=NoArgs, run=_decline),
     "back_to_idle": ToolSpec(name="back_to_idle", description="Leave the current mode and go back to the shop.", args_model=NoArgs, run=_back_to_idle),
     "help": ToolSpec(name="help", description="Read-only. What the owner can say right now.", args_model=NoArgs, run=_help),
     "create_shop": ToolSpec(name="create_shop", description="Name the shop, its owner and address.", args_model=CreateShopArgs, run=_create_shop),
     "set_language": ToolSpec(name="set_language", description="Set the shop's speaking language: hi, en or mr.", args_model=SetLanguageArgs, run=_set_language),
     "add_product": ToolSpec(
         name="add_product",
-        description="Put a new product on the shelf with its unit and selling price in paise.",
+        description=(
+            "Put something new on the shop's own selling shelf: its unit and the price she sells it "
+            "at, in paise. This is the catalogue she sells from — a supplier's list, a supplier's "
+            "rate or an order to a supplier is a different tool, and a supplier name in the sentence "
+            "does not belong here."
+        ),
         args_model=AddProductArgs, run=_add_product, requires_confirmation=True, preflight=_preflight_new_product,
     ),
     "update_product": ToolSpec(name="update_product", description="Rename a product or change its unit.", args_model=UpdateProductArgs, run=_update_product),
@@ -2169,13 +2725,35 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     ),
     "add_alias": ToolSpec(name="add_alias", description="Teach another name the owner uses for a product.", args_model=AddAliasArgs, run=_add_alias),
     "disable_product": ToolSpec(name="disable_product", description="Take a product off the list.", args_model=DisableProductArgs, run=_disable_product),
-    "add_supplier": ToolSpec(name="add_supplier", description="Add a supplier with a phone and a note.", args_model=AddSupplierArgs, run=_add_supplier),
+    "add_supplier": ToolSpec(
+        name="add_supplier",
+        description=(
+            "File a supplier she buys stock from — a name and a phone number, so orders and dues can "
+            "reach them. Not for a product (that is add_product), not for a customer who owes money "
+            "(that is the khata), and not for a fact to remember (remember_note)."
+        ),
+        args_model=AddSupplierArgs, run=_add_supplier,
+    ),
     "update_supplier": ToolSpec(name="update_supplier", description="Change a supplier's phone or note.", args_model=UpdateSupplierArgs, run=_update_supplier),
     "link_product_supplier": ToolSpec(name="link_product_supplier", description="Say which supplier sells a product and at what price, in paise.", args_model=LinkSupplierArgs, run=_link_supplier),
     "receive_delivery": ToolSpec(
         name="receive_delivery",
-        description="Stock arrived from a supplier; add it to the shelf after a read-back.",
-        args_model=ReceiveDeliveryArgs, run=_receive_delivery, requires_confirmation=True, preflight=_preflight_receive,
+        description=(
+            "Use when a supplier's goods have arrived (or the owner reads the parchi out loud). "
+            "Reconciles what came against the bill that is waiting, records corrections such as "
+            "'do peti kam aayi', and stocks it. A new item needs its selling price, asked once. "
+            "Empty lines means exactly what the bill says; a single product and quantity is a "
+            "plain stock-in with no bill."
+        ),
+        args_model=ReceiveDeliveryArgs, run=_receive_delivery, requires_confirmation=True, preflight=_preflight_supplier_delivery,
+    ),
+    "set_delivery_price": ToolSpec(
+        name="set_delivery_price",
+        description=(
+            "Sets the selling price of the one new item a waiting delivery asked about, then stocks "
+            "the delivery. Use only after receive_delivery asked for that price."
+        ),
+        args_model=SetDeliveryPriceArgs, run=_set_delivery_price, requires_confirmation=True,
     ),
     "adjust_stock": ToolSpec(
         name="adjust_stock",
@@ -2186,8 +2764,11 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     "start_sale": ToolSpec(
         name="start_sale",
         description=(
-            "Start a sale. Put every item the owner named into items (and the payment mode when they "
-            "said cash, upi or khata): Meghna then reads the bill back and waits for 'haan'."
+            "Open a bill for goods leaving the shop — 'ek kilo cheeni bech do', 'bill shuru karo', "
+            "'naya customer aaya', 'counter kholo'. Put every item she named into items, with the "
+            "payment mode when she said cash, upi or khata; with no item named yet, open the bill "
+            "empty and ask what to add. The goods are in stock and are being sold: buying them in, "
+            "receiving them or ordering them from a supplier is not this tool."
         ),
         args_model=StartSaleArgs,
         run=_start_sale,
@@ -2200,7 +2781,7 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         description="Close the bill: how it is paid, and any khata charge, after a read-back.",
         args_model=TakePaymentArgs, run=_take_payment, requires_confirmation=True, preflight=_preflight_take_payment,
     ),
-    "cancel_sale": ToolSpec(name="cancel_sale", description="Throw away the open bill.", args_model=NoArgs, run=_cancel_sale),
+    "cancel_sale": ToolSpec(name="cancel_sale", description="Throw away the open bill — the owner said to leave it.", args_model=NoArgs, run=_cancel_sale),
     "scan_catalog": ToolSpec(
         name="scan_catalog",
         description="Read a shelf or carton through the camera, then offer the batch for one yes.",
@@ -2224,7 +2805,10 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     "add_customer": ToolSpec(name="add_customer", description="Add a customer with a phone.", args_model=AddCustomerArgs, run=_add_customer),
     "add_credit": ToolSpec(
         name="add_credit",
-        description="Put an amount on a customer's khata, after a read-back.",
+        description=(
+            "Put an amount on a customer's khata for goods handed over earlier, after a read-back. "
+            "Not for goods in this turn: 'teen maggi udhaar likh do' is a sale with payment_mode credit."
+        ),
         args_model=AddCreditArgs, run=_add_credit, requires_confirmation=True, preflight=_preflight_add_credit,
     ),
     "record_payment": ToolSpec(
@@ -2232,20 +2816,81 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         description="The customer paid some of what they owe, after a read-back.",
         args_model=CreditPaymentArgs, run=_record_credit_payment, requires_confirmation=True, preflight=_preflight_credit_payment,
     ),
-    "read_balance": ToolSpec(name="read_balance", description="Read-only. What a customer owes, or the shop's total credit.", args_model=CustomerOutstandingArgs, run=_read_balance),
-    "draft_order": ToolSpec(name="draft_order", description="Build a supplier order from what is running low, or from named items.", args_model=DraftOrderArgs, run=_draft_order),
+    "read_balance": ToolSpec(name="read_balance", description="Read-only. What a customer owes, the shop's total credit, or with a period who paid on the khata today and whose khata grew today.", args_model=CustomerOutstandingArgs, run=_read_balance),
+    # What the shop remembers: knowledge only, never a ledger. The three descriptions below are the
+    # boundary the eval grades, so each says what the tool is *not* for as well as what it is.
+    "remember_note": ToolSpec(
+        name="remember_note",
+        description=(
+            "Keep a fact the owner wants the shop to remember — a supplier's habit, where something "
+            "is kept, a rule she works by, a name, a schedule ('Sharma ji se aata aata hai', 'dukaan "
+            "7 baje khulti hai'). Knowledge only: it moves no stock, takes no money, changes no "
+            "price and sends no order. A sale, a khata entry, a price or a supplier order has its own "
+            "tool even when she says 'yaad rakhna' in the same breath. Nor is it the place for a "
+            "record: a supplier's name with a phone number is add_supplier, a new item with a price "
+            "is add_product, a customer's number is add_customer, however the sentence opens."
+        ),
+        args_model=RememberArgs, run=_remember,
+    ),
+    "recall_notes": ToolSpec(
+        name="recall_notes",
+        description=(
+            "Read-only. Look up what the shop was told to remember, by meaning and by words. Use for "
+            "'kya yaad hai', 'who supplies the flour', 'where did I keep…', 'do you remember'. Not for "
+            "what can be counted or read from the books: sales, khata balances, stock, prices and "
+            "supplier dues come from their own read tools."
+        ),
+        args_model=RecallArgs, run=_recall,
+    ),
+    "forget_note": ToolSpec(
+        name="forget_note",
+        description=(
+            "Drop a remembered fact ('yeh bhool jao', 'ab yaad mat rakho'). It retires one note and "
+            "nothing else — it cannot undo a sale, delete a product or clear a khata, which are their "
+            "own tools."
+        ),
+        args_model=ForgetArgs, run=_forget,
+    ),
+    "draft_order": ToolSpec(name="draft_order", description="Build a supplier order from what is running low, or from items and a supplier the owner named. Goods for the shop's own shelf — never an order a customer leaves.", args_model=DraftOrderArgs, run=_draft_order),
     "edit_order": ToolSpec(name="edit_order", description="Change a quantity on the open supplier order.", args_model=EditOrderArgs, run=_edit_order),
     "send_order": ToolSpec(
         name="send_order",
         description="Send the open supplier order, after a read-back.",
         args_model=SendOrderArgs, run=_send_order, requires_confirmation=True, preflight=_preflight_send_order,
     ),
-    "next_item": ToolSpec(name="next_item", description="Read-only. The next recommendation waiting for the owner.", args_model=NoArgs, run=_next_item),
-    "approve": ToolSpec(name="approve", description="Approve the recommendation waiting for the owner.", args_model=InboxItemArgs, run=_approve_item),
+    "place_order": ToolSpec(
+        name="place_order",
+        description=(
+            "Keep an order for a person — '<name> ke liye do kilo cheeni' — after a read-back: the "
+            "goods stay on the shelf until they are delivered. Never a supplier order."
+        ),
+        args_model=PlaceOrderArgs, run=_place_order, requires_confirmation=True, preflight=_preflight_order,
+    ),
+    "list_orders": ToolSpec(
+        name="list_orders",
+        description="Read-only. The customer orders still waiting to be collected or delivered.",
+        args_model=ListOrdersArgs, run=_list_orders,
+    ),
+    "deliver_order": ToolSpec(
+        name="deliver_order",
+        description="Hand a waiting customer order over; the stock leaves the shelf now.",
+        args_model=DeliverOrderArgs, run=_deliver_order, requires_confirmation=True, preflight=_preflight_delivery,
+    ),
+    "next_item": ToolSpec(name="next_item", description="Supplier inbox. Read the next waiting supplier message out loud, one at a time. A message already read out is not read again.", args_model=NoArgs, run=_next_item),
+    "approve": ToolSpec(name="approve", description="Supplier inbox. The owner agreed to the supplier message they just heard: send or accept it.", args_model=InboxItemArgs, run=_approve_item),
     "morning_brief": ToolSpec(name="morning_brief", description="Read-only. Today's sales, low stock and waiting suggestions in one breath.", args_model=NoArgs, run=_morning_brief),
     "open_khata": ToolSpec(name="open_khata", description="Go to the khata.", args_model=NoArgs, run=_open_khata),
-    "open_inbox": ToolSpec(name="open_inbox", description="Go to the suggestions waiting for the owner.", args_model=NoArgs, run=_open_inbox),
-    "order_from_supplier": ToolSpec(name="order_from_supplier", description="Start a supplier order.", args_model=NoArgs, run=_order_from_supplier),
+    "open_inbox": ToolSpec(name="open_inbox", description="Supplier inbox. How many supplier messages are waiting for an answer, plus the first unread one. Not the owner's notes: recall_notes is for what the owner asked to remember.", args_model=NoArgs, run=_open_inbox),
+    "reject_inbox_item": ToolSpec(name="reject_inbox_item", description="Supplier inbox. The owner does not want the supplier message they just heard; drop it.", args_model=InboxItemArgs, run=_reject_item),
+    "order_from_supplier": ToolSpec(
+        name="order_from_supplier",
+        description=(
+            "Begin a purchase order to a supplier: goods going out to be bought in. Never a sale "
+            "(goods leaving the counter), never a customer's order kept for them (place_order), and "
+            "never the catalogue — goods reach the selling shelf on receive_delivery, not here."
+        ),
+        args_model=NoArgs, run=_order_from_supplier,
+    ),
     "go_catalog": ToolSpec(name="go_catalog", description="Go to the catalogue.", args_model=NoArgs, run=_go_mode("CATALOG")),
     "go_suppliers": ToolSpec(name="go_suppliers", description="Go to the suppliers.", args_model=NoArgs, run=_go_mode("SUPPLIERS")),
     "go_stock": ToolSpec(name="go_stock", description="Go to stock.", args_model=NoArgs, run=_go_mode("STOCK")),

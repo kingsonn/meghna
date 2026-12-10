@@ -69,6 +69,11 @@ class SessionState:
     # The customer named while the bill was being built ("Savita ke liye"). The payment turn rarely
     # repeats the name, so the bill carries it to the write instead of losing it.
     bill_customer: str | None = None
+    # The money words said while this bill was open. Never read from an earlier bill: a "nakad" for
+    # the last customer must not pay the next one's bill.
+    bill_payment: str | None = None
+    # The money word said on this breath only; folded into `bill_payment` at the end of the turn.
+    turn_payment: str | None = None
     # The goods the shop last named, so "ek bottle" or "उसमें से एक" has something to point at
     # without the owner repeating a name the agent already heard.
     last_product: str | None = None
@@ -158,6 +163,7 @@ class SessionStore:
             language_candidate=cast(Language | None, (row.context or {}).get("language_candidate")),
             language_streak=int((row.context or {}).get("language_streak") or 0),
             bill_customer=(row.context or {}).get("bill_customer"),
+            bill_payment=(row.context or {}).get("bill_payment"),
             last_product=(row.context or {}).get("last_product"),
             created_at=_epoch(row.created_at),
             updated_at=updated_at,
@@ -185,6 +191,7 @@ class SessionStore:
             # The session is rebuilt from this row every turn, so a customer or product named on
             # the last turn is gone unless it is written here.
             "bill_customer": state.bill_customer,
+            "bill_payment": state.bill_payment,
             "last_product": state.last_product,
         }
         row.mode = state.mode

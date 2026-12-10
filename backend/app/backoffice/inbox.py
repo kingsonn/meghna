@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.engine import proposals as proposal_store
 from app.engine.idempotency import run_once
-from app.models import AuditLog, Proposal, PurchaseOrder, PurchaseOrderItem, Shop, Supplier, WorkflowRun
-from app.services import supplier_orders
+from app.models import AuditLog, Product, Proposal, Shop, Supplier, WorkflowRun
+from app.services import supplier_channel, supplier_orders
 from app.services.errors import MeghnaError
 
 logger = logging.getLogger(__name__)
@@ -31,8 +31,10 @@ class InboxActionUnknown(MeghnaError):
     code = "inbox_action_unknown"
 
 
-def list_inbox(db: Session, shop_id: int, *, limit: int = 20) -> list[dict]:
+def list_inbox(db: Session, shop_id: int, *, limit: int = 20, unread_only: bool = False) -> list[dict]:
     rows = proposal_store.pending_for_shop(db, shop_id, source="backoffice")
+    if unread_only:
+        rows = [row for row in rows if row.announced_at is None]
     return [
         {
             "id": str(row.id),
@@ -47,6 +49,44 @@ def list_inbox(db: Session, shop_id: int, *, limit: int = 20) -> list[dict]:
     ]
 
 
+def count_inbox(db: Session, shop_id: int) -> int:
+    """How many supplier messages still wait for an answer, read out or not."""
+    return len(proposal_store.pending_for_shop(db, shop_id, source="backoffice"))
+
+
+def take_fresh(db: Session, shop_id: int, *, limit: int = 1) -> list[dict]:
+    """The oldest messages not yet read out, marked read as they are handed over.
+
+    A supplier message is spoken once. Saying its number or listing it does not make it answer
+    itself, so it still counts as waiting until the owner answers it, but it is never read again.
+    """
+    rows = [
+        row
+        for row in proposal_store.pending_for_shop(db, shop_id, source="backoffice")
+        if row.announced_at is None
+    ][:limit]
+    now = datetime.now(timezone.utc)
+    items = []
+    for row in rows:
+        row.announced_at = now
+        items.append({"id": str(row.id), "prompt": row.reply, "action": row.action})
+    if rows:
+        db.commit()
+    return items
+
+
+def last_heard(db: Session, shop_id: int):
+    """The message whose text the owner heard most recently, so a bare "haan" answers that one."""
+    rows = [
+        row
+        for row in proposal_store.pending_for_shop(db, shop_id, source="backoffice")
+        if row.announced_at is not None
+    ]
+    if not rows:
+        return None
+    return max(rows, key=lambda row: row.announced_at)
+
+
 def load_into_session(db: Session, shop_id: int, proposal_id: str):
     """Park an inbox item on the live session so the next spoken "haan" answers it."""
     row = proposal_store.get(db, shop_id, proposal_id)
@@ -56,13 +96,12 @@ def load_into_session(db: Session, shop_id: int, proposal_id: str):
 
 
 def _approve_supplier_order(db: Session, shop: Shop, row: Proposal) -> dict:
+    """Send the order the supplier and the shop already agreed on. One action, one dispatch."""
     supplier = db.get(Supplier, int(row.arguments.get("supplier_id", 0)))
     if supplier is None or supplier.shop_id != shop.id:
         raise InboxItemNotFound("The supplier on this order no longer exists")
     lines = []
     for line in row.arguments.get("lines", []):
-        from app.models import Product
-
         product = db.get(Product, int(line["product_id"]))
         if product is None:
             continue
@@ -70,57 +109,47 @@ def _approve_supplier_order(db: Session, shop: Shop, row: Proposal) -> dict:
     order = supplier_orders.create_draft(
         db, shop, supplier=supplier, lines=lines, note=row.reply[:200], idempotency_key=str(row.id)
     )
-    supplier_orders.send(db, order)
-    _audit(db, shop, action="supplier_order_sent", summary=f"purchase order {order.id} to {supplier.name}",
-           payload={"purchase_order_id": order.id, "supplier_id": supplier.id, "total_paise": order.total_paise})
-    return {"purchase_order_id": order.id, "supplier": supplier.name, "total_paise": order.total_paise}
-
-
-def _approve_khata_reminder(db: Session, shop: Shop, row: Proposal) -> dict:
+    supplier_channel.dispatch_order(db, shop=shop, order=order)
     _audit(
         db,
         shop,
-        action="khata_reminder",
-        summary=f"reminder for {row.arguments.get('customer_name')}",
+        action="supplier_order_sent",
+        summary=f"purchase order {order.id} to {supplier.name}",
         payload={
-            "customer_id": row.arguments.get("customer_id"),
-            "customer_name": row.arguments.get("customer_name"),
-            "outstanding_paise": row.arguments.get("outstanding_paise"),
+            "purchase_order_id": order.id,
+            "supplier_id": supplier.id,
+            "total_paise": order.total_paise,
+            "dispatch_status": order.dispatch_status,
         },
     )
-    return {"reminder_for": row.arguments.get("customer_name"), "outstanding_paise": row.arguments.get("outstanding_paise")}
+    return {
+        "purchase_order_id": order.id,
+        "supplier": supplier.name,
+        "total_paise": order.total_paise,
+        "dispatch_status": order.dispatch_status,
+    }
 
 
 def _approve_supplier_message(db: Session, shop: Shop, row: Proposal) -> dict:
     _audit(db, shop, action="supplier_message", summary=row.reply[:200], payload=row.arguments)
-    return {"delivery_id": row.arguments.get("delivery_id")}
+    return {"message_id": row.arguments.get("message_id"), "supplier": row.arguments.get("supplier")}
 
 
-def _approve_supplier_reply(db: Session, shop: Shop, row: Proposal) -> dict:
-    """The owner accepted what the supplier offered: the order is confirmed at those terms."""
-    order = db.get(PurchaseOrder, int(row.arguments.get("po_id", 0) or 0))
-    if order is None or order.shop_id != shop.id:
-        raise InboxItemNotFound("That purchase order is gone")
-    order.status = "confirmed"
-    for line in row.arguments.get("lines", []):
-        item = db.execute(
-            select(PurchaseOrderItem).where(
-                PurchaseOrderItem.purchase_order_id == order.id,
-                PurchaseOrderItem.product_id == int(line["product_id"]),
-            )
-        ).scalar_one_or_none()
-        if item is not None:
-            item.ordered_qty = int(line["received_qty"])
-            item.unit_cost_paise = int(line["unit_cost_paise"])
-    db.commit()
+def _approve_supplier_bill(db: Session, shop: Shop, row: Proposal) -> dict:
+    """The owner has read the bill; it waits for the goods, and the delivery closes it."""
+    from app.models import SupplierInvoice
+
+    invoice = db.get(SupplierInvoice, int(row.arguments.get("invoice_id", 0) or 0))
+    if invoice is None or invoice.shop_id != shop.id:
+        raise InboxItemNotFound("That bill is gone")
     _audit(
         db,
         shop,
-        action="confirm_supplier_reply",
-        summary=f"order {order.id} confirmed with {row.arguments.get('supplier_name')}",
-        payload={"po_id": order.id, "kind": row.arguments.get("kind")},
+        action="supplier_bill_seen",
+        summary=f"bill #{invoice.id} from {row.arguments.get('supplier')}",
+        payload={"invoice_id": invoice.id, "total_paise": invoice.total_paise},
     )
-    return {"po_id": order.id, "status": order.status}
+    return {"invoice_id": invoice.id, "total_paise": invoice.total_paise, "status": invoice.status}
 
 
 def _acknowledge(db: Session, shop: Shop, row: Proposal) -> dict:
@@ -129,11 +158,10 @@ def _acknowledge(db: Session, shop: Shop, row: Proposal) -> dict:
 
 
 ACTIONS = {
+    "supplier_message": _approve_supplier_message,
+    "supplier_bill": _approve_supplier_bill,
     "place_supplier_order": _approve_supplier_order,
-    "send_khata_reminder": _approve_khata_reminder,
-    "message_supplier": _approve_supplier_message,
-    "morning_brief": _acknowledge,
-    "confirm_supplier_reply": _approve_supplier_reply,
+    "confirm_supplier_reply": _acknowledge,
 }
 
 

@@ -53,6 +53,7 @@ def test_payment_mode_must_be_heard_before_a_bill_is_saved(client):
     asked = _orchestrator()._missing_payment_details(session, "take_payment", args)
 
     assert "UPI" in asked
+    assert "उधार" not in asked  # khata is not a way to pay at the counter, so it is not offered
     assert args.payment_mode == "cash"  # untouched: the model's default never reaches the database
 
 
@@ -60,15 +61,30 @@ def test_a_heard_payment_mode_is_written_to_the_bill(client):
     session, _ = _session(client)
     session.remember("user", "do kilo cheeni", 12)
     session.remember("user", "upi se diya", 12)
+    session.turn_payment = "upi"  # the money word this bill was told, kept on the bill itself
     args = TakePaymentArgs()
 
     assert _orchestrator()._missing_payment_details(session, "take_payment", args) is None
     assert args.payment_mode == "upi"
 
 
+def test_a_payment_mode_from_the_last_bill_is_not_reused(client):
+    """A "nakad" for the last customer must not pay the next one's bill."""
+    session, _ = _session(client)
+    session.remember("user", "nakad", 12)
+    session.bill_payment = None  # that bill was saved and closed, so nothing carries over
+    args = TakePaymentArgs()
+
+    asked = _orchestrator()._missing_payment_details(session, "take_payment", args)
+
+    assert asked is not None and "UPI" in asked
+    assert args.payment_mode == "cash"
+
+
 def test_credit_without_a_customer_name_is_refused(client):
     session, _ = _session(client)
     session.remember("user", "do kilo cheeni udhaar", 12)
+    session.turn_payment = "credit"
     args = TakePaymentArgs(payment_mode="credit")
 
     asked = _orchestrator()._missing_payment_details(session, "take_payment", args)
@@ -92,6 +108,7 @@ def test_a_basket_sale_takes_the_heard_mode_and_the_customer_name(client):
     session, _ = _session(client)
     session.remember("user", "do kilo cheeni aur ek doodh", 12)
     session.remember("user", "ravi ke khate mein upi", 12)
+    session.turn_payment = "upi"
     args = RecordBasketSaleArgs(
         lines=[BasketLineArgs(product_name="चीनी", quantity=2)],
         customer_name="Ravi",

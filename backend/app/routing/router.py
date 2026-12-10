@@ -38,6 +38,8 @@ _PLAN_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="plan")
 COOLDOWN_SECONDS = 45
 _cooldown: dict[str, datetime] = {}
 _provider_cache: dict[str, object] = {}
+# When a model first tripped its budget this UTC day, so /api/routing can say "exhausted since".
+_exhausted_since: dict[str, datetime] = {}
 
 
 def _provider_for(spec: ModelSpec, settings: Settings):
@@ -58,12 +60,27 @@ def reset_state() -> None:
     """Tests use this so a cooldown from one case never leaks into the next."""
     _cooldown.clear()
     _provider_cache.clear()
+    _exhausted_since.clear()
     cache.provider_spend.clear()
 
 
 def _today_totals(db: Session) -> dict[tuple[str, str], dict]:
     """Today's spend per provider/model. One minute old is close enough for a budget gate."""
     return cache.provider_spend.read("totals", lambda: usage_service.today_totals(db))
+
+
+def _over_budget(spec: ModelSpec, used: dict) -> str | None:
+    """Why a model may not answer right now, or None while it still has room."""
+    calls = used.get("calls", 0)
+    tokens = used.get("tokens_in", 0) + used.get("tokens_out", 0)
+    credits = used.get("credits", 0)  # credits stored x100 internally
+    if calls >= spec.calls_per_day:
+        return f"call budget {calls}/{spec.calls_per_day}"
+    if tokens >= spec.tokens_per_day:
+        return f"token budget {tokens:,}/{spec.tokens_per_day:,}"
+    if credits >= spec.credit_budget * 100:
+        return f"credit budget {credits // 100}/{spec.credit_budget}"
+    return None
 
 
 def available(db: Session, task: str, settings: Settings | None = None) -> list[ModelSpec]:
@@ -77,13 +94,14 @@ def available(db: Session, task: str, settings: Settings | None = None) -> list[
             continue
         if _cooldown.get(spec.key, now - timedelta(seconds=1)) > now:
             continue
-        used = totals.get((spec.provider, spec.model), {})
-        if used.get("calls", 0) >= spec.calls_per_day:
+        reason = _over_budget(spec, totals.get((spec.provider, spec.model), {}))
+        if reason:
+            # The silent drop that once made "out of budget" look like Azure being broken: say why
+            # in the log and remember when it tripped for the Models panel.
+            _exhausted_since.setdefault(spec.key, now)
+            logger.warning("%s: skipped, over %s", spec.key, reason)
             continue
-        if used.get("tokens_in", 0) + used.get("tokens_out", 0) >= spec.tokens_per_day:
-            continue
-        if used.get("credits", 0) >= spec.credit_budget * 100:  # credits stored x100 internally
-            continue
+        _exhausted_since.pop(spec.key, None)
         picked.append(spec)
     return picked
 
@@ -143,6 +161,11 @@ class RoutedReasoningProvider:
                     plan = _run_with_deadline(
                         provider, budget, transcript, language, tools, shop_context, history, active_skills
                     )
+                    if not plan.tool and not plan.steps and not (plan.reply or "").strip():
+                        # An answer with nothing in it is a failed answer, not a plan: the owner
+                        # would hear "I did not catch that" after a model that did answer. The next
+                        # model gets the turn, the same as a timeout.
+                        raise ProviderError("answered with no tool and no words")
                 except ProviderError as exc:
                     latency = int((time.monotonic() - started) * 1000)
                     _cooldown[spec.key] = datetime.now(timezone.utc) + timedelta(seconds=COOLDOWN_SECONDS)
@@ -164,6 +187,13 @@ class RoutedReasoningProvider:
                     continue
                 latency = int((time.monotonic() - started) * 1000)
                 tokens_out = max(8, len(json.dumps(plan.model_dump(mode="json"))) // 4)
+                # The API reports what it really counted; the len//4 figures are only the fallback
+                # for a provider that sent no usage block.
+                reported = getattr(provider, "last_usage", None) or ()
+                if reported and reported[0]:
+                    tokens_in = int(reported[0])
+                if len(reported) > 1 and reported[1]:
+                    tokens_out = int(reported[1])
                 usage_service.record(
                     db,
                     provider=spec.provider,
@@ -263,7 +293,7 @@ def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
             status = "key_missing"
         elif cooling:
             status = "cooling"
-        elif calls >= spec.calls_per_day or tokens >= spec.tokens_per_day or credits >= spec.credit_budget:
+        elif _over_budget(spec, used):
             status = "exhausted"
         elif calls == 0:
             status = "idle"
@@ -286,6 +316,7 @@ def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
                 avg_latency_ms=used.get("avg_latency_ms", 0) or spec.typical_latency_ms,
                 failures=used.get("failures", 0),
                 status=status,
+                exhausted_since=_exhausted_since.get(spec.key) if status == "exhausted" else None,
             )
         )
     local = totals.get(("mock", "local"), {})
@@ -307,6 +338,7 @@ def report(db: Session, settings: Settings | None = None) -> RoutingResponse:
             avg_latency_ms=local.get("avg_latency_ms", 0) or 12,
             failures=local.get("failures", 0),
             status="healthy" if local.get("calls") else "idle",
+            exhausted_since=None,
         ),
     )
     rules = [

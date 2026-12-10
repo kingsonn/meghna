@@ -28,6 +28,7 @@ def record_purchase(
     invoice_number: str = "",
     lines: list[dict],
     source: str = "invoice",
+    commit: bool = True,
 ) -> Purchase:
     """Write one purchase and its stock movements. The caller has already had the lines confirmed."""
     if source not in ("invoice", "manual"):
@@ -74,8 +75,11 @@ def record_purchase(
             reason="purchase",
             note=f"invoice {purchase.invoice_number}".strip(),
         )
-    db.commit()
-    db.refresh(purchase)
+    if commit:
+        db.commit()
+        db.refresh(purchase)
+    else:
+        db.flush()
     logger.info(
         "purchase id=%s supplier=%s lines=%s total_paise=%s",
         purchase.id,

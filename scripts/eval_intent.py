@@ -1,16 +1,21 @@
 """Live evaluation of the shop agent: does it understand natural speech, not just its own phrases?
 
-Three suites, all against the real stack (FastAPI app, real Postgres, the configured model):
+Four suites, all against the real stack (FastAPI app, real Postgres, the configured model):
 
   routing   every case in `backend/evals/routing_holdout.jsonl`, one turn each, scored on the tool
             the agent actually offered — per language, per intent, plus a guard that a destructive
             write is never offered where the owner only asked a question.
   setup     three whole shop-setup conversations (`backend/evals/setup_conversations.json`), scored
             on the shelf that ends up in the database and whether the counter opened.
+  open      whole post-setup conversations (`backend/evals/open_cases.jsonl`), graded on what the
+            database holds afterwards, never on the reply alone.
+  memory    what the shop was told to keep (`backend/evals/memory_cases.jsonl`): the note written,
+            the note found, the note retired — and the line between a fact and a transaction
+            (sale, khata, stock, catalogue, supplier), which is also read from the database.
   vision    the camera path: the request the app builds (model, mime, schema, instruction) and the
             schema's own validation of a predicted response. No image is sent.
 
-Usage:  cd backend && ../.venv-check/bin/python ../scripts/eval_intent.py [--suite routing|setup|vision|all]
+Usage:  cd backend && ../.venv-check/bin/python ../scripts/eval_intent.py [--suite routing|setup|open|memory|vision|all]
 
 Without a model key it prints that it is skipping and exits 0; the mock provider is not an
 evaluation of the model.
@@ -47,11 +52,20 @@ from sqlalchemy import select  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import SessionLocal, apply_schema  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import ModelUsage, Product, Shop  # noqa: E402
+from app.models import ModelUsage, Order, Product, Shop  # noqa: E402
 from app.seed import load_demo_data, load_empty_shop, reset_demo_data  # noqa: E402
 
 EVALS = BACKEND / "evals"
-BARS = {"routing": 0.85, "setup": 0.85, "setup_regression": 0.90, "open": 0.80, "open_regression": 0.90}
+BARS = {
+    "routing": 0.85,
+    "setup": 0.85,
+    "setup_regression": 0.90,
+    "open": 0.80,
+    "open_regression": 0.90,
+    # The memory suite is where a wrong reading spends money or loses a fact, so the bar is high.
+    "memory": 0.90,
+    "memory_regression": 0.92,
+}
 
 
 def _key_present() -> bool:
@@ -125,8 +139,10 @@ class Pacing:
 def _out_of_quota(response) -> bool:
     """True when the turn failed for want of quota, not for want of understanding.
 
-    Two shapes reach here: a rate-limited plan is swallowed into a 200 carrying `status: "error"`,
-    and a turn that finds every model cooling down answers 400 `routing_unavailable`.
+    Two shapes reach here: a rate-limited plan is swallowed into a 200 carrying `status: "error"`
+    with code `provider_error`, and a turn that finds every model cooling down answers with
+    `routing_unavailable`. A tool that refused the request (no such product, no such supplier) is a
+    result, not a quota problem: retrying it would spend three more calls to learn the same thing.
     """
     if response.status_code == 429 or response.status_code >= 500:
         return True
@@ -134,9 +150,7 @@ def _out_of_quota(response) -> bool:
         body = response.json()
     except ValueError:
         return False
-    if body.get("code") == "routing_unavailable":
-        return True
-    return response.status_code < 400 and body.get("status") == "error"
+    return body.get("code") in {"routing_unavailable", "provider_error"}
 
 
 def _clear_cooldown() -> None:
@@ -509,7 +523,7 @@ def _names_match(aliases, wanted: list[str]) -> bool:
 def _open_snapshot() -> dict:
     """Everything a post-setup turn can change, read from the database, not from the reply."""
     from app.models import (Customer, Draft, KhataEntry, LedgerEntry, Product, PurchaseOrder,
-                            SaleHeader, SaleItem)
+                            SaleHeader, SaleItem, Supplier, SupplierInvoice)
 
     with SessionLocal() as db:
         shop = _shop(db)
@@ -553,9 +567,39 @@ def _open_snapshot() -> dict:
             pair[0] += entry.debit_paise
             pair[1] += entry.credit_paise
         orders = len(db.scalars(select(PurchaseOrder).where(PurchaseOrder.shop_id == shop.id)).all())
+        customer_orders = [
+            {"customer": row.customer_name, "status": row.status}
+            for row in db.scalars(select(Order).where(Order.shop_id == shop.id))
+        ]
+        suppliers = [
+            {"name": row.name, "phone": row.whatsapp_phone or row.phone or ""}
+            for row in db.scalars(select(Supplier).where(Supplier.shop_id == shop.id))
+        ]
+        names_of_supplier = {
+            row.id: row.name for row in db.scalars(select(Supplier).where(Supplier.shop_id == shop.id))
+        }
+        order_rows = [
+            {
+                "id": row.id,
+                "supplier": names_of_supplier.get(row.supplier_id, ""),
+                "status": row.status,
+                "dispatch_status": row.dispatch_status,
+                "total_paise": row.total_paise,
+            }
+            for row in db.scalars(select(PurchaseOrder).where(PurchaseOrder.shop_id == shop.id))
+        ]
+        pending_invoices = len(
+            db.scalars(
+                select(SupplierInvoice).where(
+                    SupplierInvoice.shop_id == shop.id, SupplierInvoice.status == "awaiting_delivery"
+                )
+            ).all()
+        )
         return {"products": products, "khata": khata, "sales": sales, "draft": draft,
                 "shop_open": bool(shop.is_open), "ledger_balanced": all(d == c for d, c in groups.values()),
-                "orders": orders}
+                "orders": orders, "customer_orders": customer_orders,
+                "suppliers": suppliers, "order_rows": order_rows,
+                "pending_invoices": pending_invoices}
 
 
 def _check_open_expect(expect: dict, body: dict, before: dict, after: dict, camera: dict,
@@ -608,6 +652,37 @@ def _check_open_expect(expect: dict, body: dict, before: dict, after: dict, came
             if "unit_price_paise" in spec and line["unit_price_paise"] != int(spec["unit_price_paise"]):
                 problems.append(f"{spec['any'][0]} priced {line['unit_price_paise']}, wanted {spec['unit_price_paise']}")
 
+    supplier_expect = expect.get("supplier") or {}
+    if supplier_expect:
+        new_suppliers = after["suppliers"]
+        for want in supplier_expect.get("any") or []:
+            if not any(_names_match([row["name"]], [want]) for row in new_suppliers):
+                problems.append(f"no supplier matching {want!r}: {[row['name'] for row in new_suppliers]}")
+        if "phone" in supplier_expect:
+            hit = next(
+                (row for row in new_suppliers if _names_match([row["name"]], supplier_expect.get("any") or [row["name"]])),
+                None,
+            )
+            if hit is None or str(supplier_expect["phone"])[-10:] not in re.sub(r"\D", "", hit["phone"]):
+                problems.append(f"supplier phone {hit['phone'] if hit else None!r}, wanted {supplier_expect['phone']}")
+        if "count" in supplier_expect and len(new_suppliers) - len(base["suppliers"]) != int(supplier_expect["count"]):
+            problems.append(
+                f"{len(new_suppliers) - len(base['suppliers'])} supplier(s) added, wanted {supplier_expect['count']}"
+            )
+    order_expect = expect.get("order") or {}
+    if order_expect:
+        new_orders = after["order_rows"][len(base["order_rows"]):]
+        if "count" in order_expect and len(new_orders) != int(order_expect["count"]):
+            problems.append(f"{len(new_orders)} order(s) written, wanted {order_expect['count']}")
+        if new_orders and "sent" in order_expect:
+            latest = new_orders[-1]
+            if bool(latest["dispatch_status"] == "sent") != bool(order_expect["sent"]):
+                problems.append(f"order dispatch {latest['dispatch_status']}, wanted sent={order_expect['sent']}")
+    if "invoice_waiting" in expect:
+        waiting = after["pending_invoices"]
+        if waiting != int(expect["invoice_waiting"]):
+            problems.append(f"{waiting} bill(s) waiting, wanted {expect['invoice_waiting']}")
+
     draft = expect.get("draft") or {}
     if draft.get("empty") and after["draft"]:
         problems.append(f"draft still holds {[line['name'] for line in after['draft']]}")
@@ -644,7 +719,11 @@ def _check_open_expect(expect: dict, body: dict, before: dict, after: dict, came
     if expect.get("ledger_balanced") and not after["ledger_balanced"]:
         problems.append("ledger is not balanced")
     if "orders" in expect and after["orders"] != int(expect["orders"]):
-        problems.append(f"{after['orders']} order(s), wanted {expect['orders']}")
+        problems.append(f"{after['orders']} supplier order(s), wanted {expect['orders']}")
+    if "customer_orders" in expect:
+        placed = len(after["customer_orders"]) - len(base["customer_orders"])
+        if placed != int(expect["customer_orders"]):
+            problems.append(f"{placed} customer order(s) taken this conversation, wanted {expect['customer_orders']}")
     if expect.get("no_write") and (len(after["sales"]) != len(before["sales"]) or after["khata"] != before["khata"]):
         problems.append("something was written on a turn that must only answer")
     return problems
@@ -891,9 +970,247 @@ def _report_open(result: dict) -> None:
               f"{sum(u['credits'] for u in usages)} credits")
 
 
+# ---------------------------------------------------------------------------
+# memory suite: facts the shop keeps, and the line between a fact and a transaction
+# ---------------------------------------------------------------------------
+
+MEMORY = EVALS / "memory_cases.jsonl"
+
+
+def _load_memory_cases(limit: int = 0, only: str = "") -> list[dict]:
+    lines = MEMORY.read_text(encoding="utf-8").splitlines()
+    cases = [json.loads(line) for line in lines if line.strip()]
+    if only:
+        wanted = [part.strip() for part in only.split(",") if part.strip()]
+        cases = [case for case in cases if any(word in case["id"] for word in wanted)]
+    return cases[:limit] if limit else cases
+
+
+def _seed_notes(texts: list[str]) -> None:
+    """What the shop already knew: written the way the tool writes it, vector included."""
+    from app.services import notes as note_service
+
+    if not texts:
+        return
+    with SessionLocal() as db:
+        shop = _shop(db)
+        for text in texts:
+            note_service.remember(db, shop.id, text)
+
+
+def _memory_snapshot() -> dict:
+    from app.models import AgentNote
+
+    snap = _open_snapshot()
+    with SessionLocal() as db:
+        shop = _shop(db)
+        rows = db.scalars(
+            select(AgentNote)
+            .where(AgentNote.shop_id == shop.id, AgentNote.status == "active")
+            .order_by(AgentNote.id)
+        ).all()
+        snap["notes"] = [row.content for row in rows]
+    return snap
+
+
+def _check_notes(spec: dict, after: list[str], base: list[str]) -> list[str]:
+    problems: list[str] = []
+    folded = [_fold(note) for note in after]
+    if "add" in spec:
+        added = len(after) - len(base)
+        if added != int(spec["add"]):
+            problems.append(f"{added} note(s) added, wanted {spec['add']}: {after}")
+    for want in [spec["has"]] if spec.get("has") else []:
+        if not any(_fold(want) in note for note in folded):
+            problems.append(f"no active note holds {want!r}: {after}")
+    if spec.get("has_any") and not any(
+        _fold(want) in note for want in spec["has_any"] for note in folded
+    ):
+        problems.append(f"no active note holds any of {spec['has_any']}: {after}")
+    for gone in [spec["gone"]] if spec.get("gone") else []:
+        if any(_fold(gone) in note for note in folded):
+            problems.append(f"a note holding {gone!r} is still active: {after}")
+    if spec.get("gone_any") and any(
+        _fold(gone) in note for gone in spec["gone_any"] for note in folded
+    ):
+        problems.append(f"a note holding one of {spec['gone_any']} is still active: {after}")
+    return problems
+
+
+def _check_memory_expect(expect: dict, body: dict, before: dict, after: dict, base: dict) -> list[str]:
+    """Two rules on top of the open-shop checks: which tool was offered, and what the notes became.
+
+    Everything else — sale, khata, stock, supplier, order, no_write — is graded by the same reader
+    the open suite uses, so a memory turn that quietly sold something fails here for the same reason.
+    """
+    expect = dict(expect or {})
+    problems: list[str] = []
+
+    wanted_tool = expect.pop("tool", None)
+    if wanted_tool:
+        allowed = [wanted_tool] if isinstance(wanted_tool, str) else list(wanted_tool)
+        if body.get("tool") not in allowed:
+            problems.append(f"tool {body.get('tool')!r}, wanted one of {allowed}")
+
+    problems.extend(_check_notes(expect.pop("notes", None) or {}, after["notes"], base["notes"]))
+
+    # A note count is the same question as "did the shelf grow": read from the database, not the reply.
+    if "products" in expect:
+        spec = expect.pop("products") or {}
+        delta = len(after["products"]) - len(base["products"])
+        if "add" in spec and delta != int(spec["add"]):
+            problems.append(f"{delta} product(s) added, wanted {spec['add']}")
+        if "count" in spec and len(after["products"]) != int(spec["count"]):
+            problems.append(f"{len(after['products'])} products, wanted {spec['count']}")
+    if "suppliers" in expect:
+        spec = expect.pop("suppliers") or {}
+        if "add" in spec:
+            delta = len(after["suppliers"]) - len(base["suppliers"])
+            if delta != int(spec["add"]):
+                problems.append(f"{delta} supplier(s) added, wanted {spec['add']}: {after['suppliers']}")
+
+    # Shapes the memory cases write for convenience, turned into the reader's own before delegating.
+    khata = expect.pop("khata", None)
+    if isinstance(khata, dict) and khata:
+        customer, wanted = khata.get("customer", ""), int(khata.get("paise") or 0)
+        found = {name: value for name, value in after["khata"].items() if _names_match([name], [customer])}
+        held = sum(found.values())
+        before_held = sum(v for name, v in before["khata"].items() if _names_match([name], [customer]))
+        if held - before_held != wanted:
+            problems.append(f"{customer} khata moved by {held - before_held} paise, wanted {wanted}")
+    elif khata:
+        expect["khata"] = khata
+
+    stock = expect.pop("stock", None)
+    if isinstance(stock, dict) and stock:
+        converted = []
+        for name, value in stock.items():
+            text = str(value)
+            absolute = None
+            if text.startswith(("+", "-")):
+                held = 0
+                for product in before["products"]:
+                    if _names_match(product.get("aliases") or [], [name]):
+                        held = product["qty"]
+                        break
+                absolute = held + int(text)
+            else:
+                absolute = int(text)
+            converted.append({"any": [name], "qty": absolute})
+        expect["stock"] = converted
+    elif stock:
+        expect["stock"] = stock
+
+    problems.extend(_check_open_expect(expect, body, before, after, {}, base))
+    return problems
+
+
+def _run_memory_case(client, case: dict, pacing: Pacing) -> dict:
+    """One conversation, from a fresh demo shop with the case's own notes already in it."""
+    _fresh("demo")
+    _seed_notes(case.get("seed_notes") or [])
+    session = client.post("/api/sessions", params={"language": case["language"]}).json()["session_id"]
+    problems: list[str] = []
+    transcript = []
+    throttled = False
+    base = _memory_snapshot()
+    before = base
+    for step in case["turns"]:
+        _reset_budget()
+        text = step["say"]
+        body, elapsed = _turn(client, session, text, case["language"], pacing)
+        throttled = throttled or body.get("code") == "rate_limited"
+        after = _memory_snapshot()
+        step_problems = _check_memory_expect(step.get("expect") or {}, body, before, after, base)
+        problems.extend(f"turn {len(transcript) + 1}: {problem}" for problem in step_problems)
+        transcript.append({"text": text, "status": body.get("status"), "tool": body.get("tool"),
+                           "reply": (body.get("reply") or "")[:120], "ms": elapsed,
+                           "usage": _last_usage(), "problems": step_problems,
+                           "draft": len(after["draft"]), "products": len(after["products"]),
+                           "notes": len(after["notes"])})
+        before = after
+    return {"id": case["id"], "language": case["language"], "tags": case["tags"],
+            "regression": bool(case.get("regression")), "problems": problems,
+            "ok": not problems, "throttled": throttled, "turns": transcript}
+
+
+def run_memory(client, limit: int = 0, pacing: Pacing | None = None, only: str = "") -> dict:
+    """What the shop keeps and what it refuses to confuse with a transaction, graded from the database.
+
+    A throttled turn says nothing about understanding, so its conversation runs once more on a fresh
+    shop; one still throttled is reported as a flake and kept out of the pass rate.
+    """
+    pacing = pacing or Pacing()
+    rows: list[dict] = []
+    again: list[dict] = []
+    for case in _load_memory_cases(limit, only):
+        row = _run_memory_case(client, case, pacing)
+        if row["throttled"] and not case.get("_again"):
+            case["_again"] = True
+            again.append(case)
+            continue
+        rows.append(row)
+    if again:
+        print(f"\n  re-running {len(again)} case(s) a throttled provider cut short: "
+              + ", ".join(case["id"] for case in again))
+    for case in again:
+        rows.append(_run_memory_case(client, case, pacing))
+    flaked = [row for row in rows if row["throttled"]]
+    counted = [row for row in rows if not row["throttled"]]
+    regression = [row for row in counted if row["regression"]]
+    return {
+        "rows": rows,
+        "total": len(counted),
+        "hit": sum(1 for row in counted if row["ok"]),
+        "flaked": [row["id"] for row in flaked],
+        "regression_total": len(regression),
+        "regression_hit": sum(1 for row in regression if row["ok"]),
+    }
+
+
+def _report_memory(result: dict) -> None:
+    rows = result["rows"]
+    turns = sum(len(row["turns"]) for row in rows)
+    failed = sum(len(row["problems"]) for row in rows)
+    print(f"\nmemory / intent-separation conversations: {result['hit']}/{result['total']} passed every check "
+          f"({result['hit'] / max(1, result['total']):.0%})")
+    print(f"  regression slice: {result['regression_hit']}/{result['regression_total']} "
+          f"({result['regression_hit'] / max(1, result['regression_total']):.0%})")
+    print(f"  {turns} turns, {failed} failed check(s)")
+    for tag in sorted({tag for row in rows for tag in row["tags"]}):
+        subset = [row for row in rows if tag in row["tags"]]
+        hit = sum(1 for row in subset if row["ok"])
+        print(f"  {tag}: {hit}/{len(subset)} ({hit / max(1, len(subset)):.0%})")
+    for language in ("hi", "mr", "en"):
+        subset = [row for row in rows if row["language"] == language]
+        hit = sum(1 for row in subset if row["ok"])
+        print(f"  lang {language}: {hit}/{len(subset)}")
+    for row in rows:
+        if row["ok"] or row["throttled"]:
+            continue
+        print(f"  FAIL {row['id']}: " + "; ".join(row["problems"]))
+        for number, turn in enumerate(row["turns"], start=1):
+            mark = "!" if turn["problems"] else " "
+            print(f"   {mark} {number} [{turn['status']}] {turn['text'][:46]!r} -> {turn['tool']} "
+                  f"{turn['reply']!r} (notes {turn['notes']}, {turn['ms']:.0f} ms)")
+            for problem in turn["problems"]:
+                print(f"       - {problem}")
+    if result.get("flaked"):
+        print(f"  flake (throttled, not counted): {', '.join(result['flaked'])}")
+    latencies = [turn["ms"] for row in rows for turn in row["turns"]]
+    if latencies:
+        print(f"  latency p50 {_pct(latencies, 0.5):.0f} ms, p95 {_pct(latencies, 0.95):.0f} ms")
+    usages = [turn["usage"] for row in rows for turn in row["turns"] if turn["usage"]]
+    if usages:
+        print(f"  {usages[0]['provider']}/{usages[0]['model']}, "
+              f"{sum(u['tokens_in'] + u['tokens_out'] for u in usages)} tokens, "
+              f"{sum(u['credits'] for u in usages)} credits")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--suite", choices=["routing", "setup", "open", "vision", "all"], default="setup")
+    parser.add_argument("--suite", choices=["routing", "setup", "open", "memory", "vision", "all"],
+                        default="setup")
     parser.add_argument("--limit", type=int, default=0, help="run only the first N cases of a suite")
     parser.add_argument("--only", default="", help="comma-separated case-id fragments to run (open suite)")
     args = parser.parse_args()
@@ -918,6 +1235,13 @@ def main() -> int:
             if result["hit"] / max(1, result["total"]) < BARS["setup"]:
                 failures += 1
             if result["regression_hit"] / max(1, result["regression_total"]) < BARS["setup_regression"]:
+                failures += 1
+        if args.suite in {"memory", "all"}:
+            result = run_memory(client, args.limit, pacing, args.only)
+            _report_memory(result)
+            if result["hit"] / max(1, result["total"]) < BARS["memory"]:
+                failures += 1
+            if result["regression_hit"] / max(1, result["regression_total"]) < BARS["memory_regression"]:
                 failures += 1
         if args.suite in {"open", "all"}:
             result = run_open(client, args.limit, pacing, args.only)

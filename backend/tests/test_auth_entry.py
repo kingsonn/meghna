@@ -216,3 +216,33 @@ def test_the_voice_number_reads_marathi_and_english_too(monkeypatch, client):
 
     assert heard.status_code == 200, heard.text
     assert heard.json()["digits"] == "9876543210"
+
+
+def test_the_name_is_heard_as_the_words_that_were_said(monkeypatch, client):
+    """The door's ear for a name or a language: the transcript comes back untouched."""
+    ears = _Ears("रमेश कुमार")
+    monkeypatch.setattr(routes, "providers", SimpleNamespace(speech=ears))
+
+    heard = client.post(
+        "/api/auth/hear",
+        files={"audio": ("answer.webm", b"RIFF-not-really-audio", "audio/webm")},
+        data={"language": "hi"},
+    )
+
+    assert heard.status_code == 200, heard.text
+    assert heard.json() == {"ok": True, "text": "रमेश कुमार"}
+    assert ears.calls == [{"audio": 21, "filename": "answer.webm", "language": "hi"}]
+
+
+def test_silence_is_heard_as_nothing_and_the_door_asks_again(monkeypatch, client):
+    ears = _Ears("")
+    monkeypatch.setattr(routes, "providers", SimpleNamespace(speech=ears))
+
+    quiet = client.post(
+        "/api/auth/hear",
+        files={"audio": ("answer.webm", b"", "audio/webm")},
+        data={"language": "mr"},
+    )
+
+    assert quiet.status_code == 200, quiet.text
+    assert quiet.json() == {"ok": True, "text": ""}

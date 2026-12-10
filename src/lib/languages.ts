@@ -39,3 +39,45 @@ export const LANGUAGE_OPTIONS: LanguageOption[] = LANGUAGES.map(({ code, label, 
   label,
   hint,
 }));
+
+/**
+ * How each language is said, in the three languages the door speaks.
+ *
+ * A closed choice of three: the door asks "Hindi, Marathi or English?" and hears one of those names
+ * back, so the names themselves are the whole vocabulary. Speech arrives in Devanagari for Hindi and
+ * Marathi and in Latin for English, so both spellings of each name are listed.
+ */
+const SPOKEN: Record<Language, readonly string[]> = {
+  hi: ['हिंदी', 'हिन्दी', 'हिंदी', 'hindi', 'हिंदी भाषा'],
+  mr: ['मराठी', 'मराठी', 'marathi', 'मराठी भाषा'],
+  en: ['अंग्रेज़ी', 'अंग्रेजी', 'इंग्लिश', 'इंग्रजी', 'english', 'अंग्रेज़ी भाषा'],
+};
+
+/** The language named in what the owner said, or null when no name was in it. */
+export function matchSpokenLanguage(text: string): Language | null {
+  const said = text.toLowerCase();
+  let best: { code: Language; at: number } | null = null;
+  for (const { code } of LANGUAGES) {
+    for (const name of SPOKEN[code]) {
+      const at = said.indexOf(name);
+      if (at < 0) continue;
+      // Two names in one breath ("Hindi, English"): the first one said is the answer.
+      if (!best || at < best.at) best = { code, at };
+    }
+  }
+  return best?.code ?? null;
+}
+
+/**
+ * A digit run as it is read back to the owner. Hindi and Marathi are written in Devanagari numerals
+ * so the voice says "नौ आठ सात" instead of spelling out Latin digits.
+ */
+export function spokenDigits(digits: string, code: Language): string {
+  const devanagari = languageEntry(code).digits === 'Devanagari';
+  const map = '०१२३४५६७८९';
+  return digits
+    .split('')
+    .map((digit) => (devanagari && /\d/.test(digit) ? map[Number(digit)] : digit))
+    .join(' ');
+}
+

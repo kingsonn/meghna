@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import SessionLocal, apply_schema
+from app.providers.whatsapp import normalize_phone
 from app.models import (
     Customer,
     Inventory,
@@ -159,7 +160,13 @@ def load_demo_data(db: Session, slug: str) -> Shop:
         customers[row["name"]] = customer
     db.flush()
     for row in SUPPLIERS:
-        supplier = Supplier(shop_id=shop.id, name=row["name"], phone=row["phone"], notes=row["notes"])
+        supplier = Supplier(
+            shop_id=shop.id,
+            name=row["name"],
+            phone=row["phone"],
+            whatsapp_phone=normalize_phone(row["phone"]),
+            notes=row["notes"],
+        )
         db.add(supplier)
         db.flush()
         for product_name, usual_price in row["products"].items():

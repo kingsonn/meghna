@@ -25,7 +25,7 @@ param webImage string
 @description('Image the api app runs (FastAPI + pipecat).')
 param apiImage string
 
-@description('SQLAlchemy DSN. Use the Supabase pooler host, not the direct db.<ref> host.')
+@description('SQLAlchemy DSN. Supabase Mumbai session pooler (aws-0-ap-south-1.pooler.supabase.com), never the Tokyo one (aws-*-ap-northeast-1): that is the old database and a shop written there is invisible to this deployment.')
 @secure()
 param databaseUrl string
 

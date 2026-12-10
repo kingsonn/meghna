@@ -41,8 +41,10 @@ MODELS: tuple[ModelSpec, ...] = (
         tasks=("plan", "quick"),
         weight=0.5,
         calls_per_day=4000,
-        tokens_per_day=800_000,
-        credit_budget=2000,
+        # A real plan turn is ~17k tokens, so 50M is a full day of hard use (roughly 2,900 turns,
+        # about $3 at gpt-oss-120b rates) — a runaway guard, not a wall that stops the shop.
+        tokens_per_day=50_000_000,
+        credit_budget=25_000,
         typical_latency_ms=700,
         note="The shop's own deployment in the nearest Azure region; first choice for planning.",
     ),

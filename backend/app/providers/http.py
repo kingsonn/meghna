@@ -7,6 +7,7 @@ in the worker's language — the app never shows a stack trace to a shopkeeper.
 """
 
 import logging
+import os
 import time
 from typing import Any
 
@@ -89,3 +90,29 @@ def request_json(
 
     logger.warning("%s failed after %s attempts: %s", provider, attempt, last_reason)
     raise ProviderError(f"{provider} could not be reached")
+
+
+def _environment_proxy() -> str | None:
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        value = (os.environ.get(name) or "").strip()
+        if value:
+            return value
+    return None
+
+
+def new_client(timeout: float, **kwargs: Any) -> httpx.Client:
+    """An httpx client that the environment it inherits cannot keep from being built.
+
+    httpx reads the proxy variables when a client is made, and one NO_PROXY entry it cannot parse —
+    a bracketed IPv6 such as ``[::1]``, which some container runtimes set — raises ``InvalidURL``
+    before a single request is sent, so every model call fails for a reason that is not the provider's.
+    A rejected environment is retried with the proxy kept and NO_PROXY left out.
+    """
+    try:
+        return httpx.Client(timeout=timeout, **kwargs)
+    except (httpx.InvalidURL, ValueError) as exc:
+        proxy = _environment_proxy()
+        logger.info("environment proxy settings unusable (%s); using proxy=%s without NO_PROXY", exc, proxy)
+        if "transport" in kwargs:
+            return httpx.Client(timeout=timeout, trust_env=False, **kwargs)
+        return httpx.Client(timeout=timeout, proxy=proxy, trust_env=False, **kwargs)

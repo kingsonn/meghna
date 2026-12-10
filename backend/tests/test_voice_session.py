@@ -71,8 +71,10 @@ def test_declining_a_sale_writes_nothing(client, session_id):
     before = sale_count()
     opened = turn(client, session_id, "ek sabun bech di", language="hi").json()
     assert opened["tool"] == "start_sale"
-    cancelled = turn(client, session_id, "nahi", language="hi").json()
-    assert cancelled["status"] in ("cancelled", "closed")
+    declined = turn(client, session_id, "nahi", language="hi").json()
+    # A "no" is about the bill, not the shop: nothing is written and the bill stays so it can be
+    # corrected, instead of the session closing with the read-back still standing.
+    assert declined["status"] in ("answer", "cancelled", "closed")
     assert sale_count() == before
 
 
@@ -222,7 +224,7 @@ def test_the_first_hello_of_the_day_is_answered_with_the_brief(client, session_i
     assert again["tool"] != "morning_brief", again
 
 
-def test_idle_answers_mention_at_most_two_waiting_items(client, session_id):
+def test_idle_answers_read_a_new_message_once_and_never_again(client, session_id):
     from app.config import get_settings
     from app.engine import proposals as proposal_store
     from app.services import shops
@@ -244,8 +246,19 @@ def test_idle_answers_mention_at_most_two_waiting_items(client, session_id):
 
     body = turn(client, session_id, "aaj ka hisaab", language="hi").json()
     assert body["status"] == "answer", body
-    assert "इंतज़ार" in body["reply"], body["reply"]
+    assert "नया संदेश आया" in body["reply"], body["reply"]
+    assert "order 0?" in body["reply"], body["reply"]
     assert len(body["data"]["inbox"]) == 2, body["data"]
+
+    # The next breath must not repeat what was already read out; the other one is new.
+    again = turn(client, session_id, "theek hai", language="hi").json()
+    assert "order 0?" not in again["reply"], again["reply"]
+    assert "order 2?" in again["reply"], again["reply"]
+
+    # Once all three have been read, idle answers stay quiet about them.
+    turn(client, session_id, "haan", language="hi")
+    quiet = turn(client, session_id, "theek hai", language="hi").json()
+    assert "नया संदेश आया" not in quiet["reply"], quiet["reply"]
 
 
 def test_live_reply_frame_carries_the_language_and_the_camera_request(monkeypatch):

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Draft
 
-KINDS = ("sale", "catalog_batch", "supplier_order")
+KINDS = ("sale", "catalog_batch", "supplier_order", "add_supplier", "delivery_stock_in")
 
 
 def get_open(db: Session, shop_id: int, kind: str) -> Draft | None:

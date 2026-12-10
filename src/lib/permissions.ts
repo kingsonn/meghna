@@ -13,6 +13,45 @@ export type MediaAccess = {
 
 type Devices = MediaDevices;
 
+export type MicPermission = 'granted' | 'prompt' | 'denied' | 'unknown';
+
+const REMEMBERED = 'meghna.mic';
+
+/**
+ * What the browser will do when the door asks for the microphone.
+ *
+ * `granted` means the door opens without a dialog and without a word about permissions; `prompt`
+ * means the browser is about to show its own dialog, so she says one line over it. Browsers without
+ * this query (Safari) answer `unknown`, and the remembered grant below covers the second visit.
+ */
+export async function microphonePermission(): Promise<MicPermission> {
+  const permissions = typeof navigator === 'undefined' ? null : navigator.permissions;
+  if (!permissions?.query) return 'unknown';
+  try {
+    const status = await permissions.query({ name: 'microphone' as PermissionName });
+    return status.state as MicPermission;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** True once this phone has granted the microphone, so a returning owner is never asked twice. */
+export function micWasGranted(): boolean {
+  try {
+    return window.localStorage.getItem(REMEMBERED) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function rememberMic(granted: boolean): void {
+  try {
+    window.localStorage.setItem(REMEMBERED, granted ? 'on' : 'off');
+  } catch {
+    /* private mode: the browser will simply ask again next time */
+  }
+}
+
 async function open(devices: Devices, constraints: MediaStreamConstraints): Promise<MediaStream | null> {
   try {
     return await devices.getUserMedia(constraints);

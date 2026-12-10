@@ -1,11 +1,15 @@
 """Model usage ledger: the rows behind routing budgets, credit spend and the Models panel."""
 
+import logging
 from datetime import datetime, time, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import ModelUsage
+
+logger = logging.getLogger(__name__)
 
 
 def record(
@@ -21,22 +25,33 @@ def record(
     ok: bool,
     error_code: str | None = None,
     shop_id: int | None = None,
-) -> ModelUsage:
-    usage = ModelUsage(
-        provider=provider,
-        model=model,
-        task=task,
-        tokens_in=max(0, tokens_in),
-        tokens_out=max(0, tokens_out),
-        credits=max(0, credits),
-        latency_ms=max(0, latency_ms),
-        ok=ok,
-        error_code=error_code,
-        shop_id=shop_id,
-    )
-    db.add(usage)
-    db.commit()
-    return usage
+) -> ModelUsage | None:
+    def row(shop: int | None) -> ModelUsage:
+        return ModelUsage(
+            provider=provider,
+            model=model,
+            task=task,
+            tokens_in=max(0, tokens_in),
+            tokens_out=max(0, tokens_out),
+            credits=max(0, credits),
+            latency_ms=max(0, latency_ms),
+            ok=ok,
+            error_code=error_code,
+            shop_id=shop,
+        )
+
+    for link in ((shop_id, None) if shop_id is not None else (None,)):
+        usage = row(link)
+        try:
+            with db.begin_nested():
+                db.add(usage)
+            db.commit()
+            return usage
+        except IntegrityError:
+            # A shop deleted under a live session — a reset, a closed account — must not take the
+            # turn down with it. The row is metrics; the shop link is the only optional part.
+            logger.warning("usage row for shop %s has no shop to point at; recording it unlinked", link)
+    return None
 
 
 def _since_midnight() -> datetime:

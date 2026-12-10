@@ -79,6 +79,58 @@ CASH_INSTRUCTION = (
     "and how many of each. Only count what is clearly visible."
 )
 
+CARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "supplier_name": {"type": "string", "description": "The person or firm name printed on the card"},
+        "firm_name": {"type": "string", "description": "The shop or company name, if different"},
+        "phone": {"type": "string", "description": "Mobile number as printed, digits only, empty when absent"},
+        "address": {"type": "string", "description": "Address or area, else empty"},
+    },
+    "required": [],
+}
+
+BILL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "supplier_name": {"type": "string", "description": "Supplier or firm name on the bill, else empty"},
+        "invoice_number": {"type": "string", "description": "Bill number as printed, else empty"},
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "product_name": {"type": "string", "description": "Item name exactly as written"},
+                    "quantity": {"type": "integer", "description": "Whole units billed"},
+                    "unit_label": {"type": "string", "description": "peti, packet, kg, dozen... else empty"},
+                    "unit_cost_paise": {
+                        "type": "integer",
+                        "description": "Rate per unit in paise (₹240 = 24000). 0 when no rate is written.",
+                    },
+                },
+                "required": ["product_name", "quantity"],
+            },
+        },
+        "total_paise": {"type": "integer", "description": "Bill total in paise; 0 when not written"},
+    },
+    "required": ["items"],
+}
+
+CARD_INSTRUCTION = (
+    "Read this supplier's visiting card or a slip with their number. Return the supplier name, the firm "
+    "name if it differs, the mobile number as digits (10 digits, drop +91 and spaces; empty if none is "
+    "printed) and the address. Do not invent a number: a wrong number sends the shop's orders to a "
+    "stranger. If the photo is not a card or slip, return empty fields."
+)
+
+BILL_INSTRUCTION = (
+    "Read this supplier bill (parchi) photo. Return every line with the item name exactly as written "
+    "(do not translate, do not invent), the billed whole-unit quantity, the unit word if printed, and the "
+    "rate per unit in paise (₹240 = 24000; 0 when no rate is written). Also return the bill total in paise "
+    "when printed. The handwriting may be Hindi, Marathi or English. If a line is unreadable, leave it out "
+    "rather than guess its price."
+)
+
 
 class CatalogLine(BaseModel):
     product_name: str = Field(min_length=1, max_length=80)
@@ -105,11 +157,38 @@ class CashScan(BaseModel):
         return sum(note.denomination_paise * note.count for note in self.notes)
 
 
+class SupplierCard(BaseModel):
+    supplier_name: str = Field(default="", max_length=120)
+    firm_name: str = Field(default="", max_length=120)
+    phone: str = Field(default="", max_length=40)
+    address: str = Field(default="", max_length=200)
+
+
+class BillLine(BaseModel):
+    product_name: str = Field(min_length=1, max_length=120)
+    quantity: int = Field(default=1, ge=1, le=9999)
+    unit_label: str = Field(default="", max_length=20)
+    unit_cost_paise: int = Field(default=0, ge=0, le=10_000_000)
+
+
+class SupplierBill(BaseModel):
+    supplier_name: str = Field(default="", max_length=120)
+    invoice_number: str = Field(default="", max_length=60)
+    items: list[BillLine] = Field(default_factory=list)
+    total_paise: int = Field(default=0, ge=0, le=1_000_000_000)
+
+    @property
+    def computed_total_paise(self) -> int:
+        return sum(line.quantity * line.unit_cost_paise for line in self.items)
+
+
 PURPOSES = {
     "catalog": (CatalogScan, CATALOG_SCHEMA, CATALOG_INSTRUCTION),
     # "shelf" is the setup word for the same read: a shelf photo while the shop is being taught.
     "shelf": (CatalogScan, CATALOG_SCHEMA, CATALOG_INSTRUCTION),
     "cash": (CashScan, CASH_SCHEMA, CASH_INSTRUCTION),
+    "supplier_card": (SupplierCard, CARD_SCHEMA, CARD_INSTRUCTION),
+    "supplier_bill": (SupplierBill, BILL_SCHEMA, BILL_INSTRUCTION),
 }
 
 
@@ -161,6 +240,7 @@ def scan(
         client = build(settings, spec)
         for attempt in (1, 2):
             started = time.monotonic()
+            unreadable = False
             try:
                 raw, tokens_in, tokens_out = client.read_structured(
                     image=image,
@@ -170,8 +250,10 @@ def scan(
                 )
                 parsed = model.model_validate_json(raw)
                 if isinstance(parsed, CatalogScan) and not parsed.items:
+                    unreadable = True
                     raise ProviderError("nothing readable in that photo")
                 if isinstance(parsed, CashScan) and not parsed.notes:
+                    unreadable = True
                     raise ProviderError("no notes readable in that photo")
                 usage_service.record(
                     db,
@@ -202,5 +284,9 @@ def scan(
                     error_code=last_error,
                     shop_id=shop_id,
                 )
+                # The same photo gives the same empty answer on a second look. A retry only spends
+                # another five seconds of the owner's time, so try the next model instead.
+                if unreadable:
+                    break
     logger.warning("%s vision gave up after every candidate: %s", purpose, last_error)
     raise ProviderError(f"The camera read failed ({last_error})")

@@ -3,6 +3,16 @@ import type { Language } from '../i18n';
 
 const STORAGE_KEY = 'meghna.speak';
 
+/**
+ * The last few sentences kept as audio blobs.
+ *
+ * Sarvam synthesises on the server, so every new line costs a round trip and the first second of a
+ * sentence is dead air. A line that is already here starts instantly, and a line asked for twice (the
+ * door's welcome, a question that is asked again) is never downloaded twice.
+ */
+const CACHE_LIMIT = 32;
+const cache = new Map<string, Promise<Blob | null>>();
+
 /** Audio is fetched from the backend, so a browser without speechSynthesis can still hear her. */
 export function isSpeechSupported(): boolean {
   return typeof window !== 'undefined' && typeof fetch === 'function';
@@ -10,10 +20,15 @@ export function isSpeechSupported(): boolean {
 
 let player: HTMLAudioElement | null = null;
 let playerUrl: string | null = null;
-let current: Promise<void> | null = null;
+let current: Promise<boolean> | null = null;
 let generation = 0;
+/** Settles the sentence being played, so cancelling never leaves a caller waiting on a dead player. */
+let settle: (() => void) | null = null;
+/** The sentence being spoken right now: asked for again it is the same sentence, not a new one. */
+let nowPlaying: { slot: string; promise: Promise<boolean> } | null = null;
 
 function hush() {
+  nowPlaying = null;
   generation += 1;
   if (player) {
     player.onended = null;
@@ -25,45 +40,117 @@ function hush() {
     URL.revokeObjectURL(playerUrl);
     playerUrl = null;
   }
+  if (settle) {
+    const done = settle;
+    settle = null;
+    done();
+  }
+}
+
+function key(text: string, language: Language): string {
+  return `${language}\u0000${text}`;
+}
+
+/** The sentence's audio, from the cache when it is there and the network when it is not. */
+async function audioFor(text: string, language: Language): Promise<Blob | null> {
+  const slot = key(text, language);
+  const known = cache.get(slot);
+  if (known) return known;
+
+  const pending = (async (): Promise<Blob | null> => {
+    try {
+      const response = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, language }),
+      });
+      if (!response.ok) return null;
+      return await response.blob();
+    } catch {
+      return null;
+    }
+  })();
+  cache.set(slot, pending);
+
+  if (cache.size > CACHE_LIMIT) {
+    for (const oldest of cache.keys()) {
+      if (oldest !== slot) {
+        cache.delete(oldest);
+        break;
+      }
+    }
+  }
+
+  const blob = await pending;
+  // A failure is not remembered: the same line is worth another try when it is asked for again.
+  if (!blob) cache.delete(slot);
+  return blob;
+}
+
+/** Downloads a line before it is needed, so the next question does not open with silence. */
+export async function prefetch(text: string, language: Language): Promise<void> {
+  if (!text.trim()) return;
+  await audioFor(text, language);
 }
 
 /**
  * Sarvam's voice, the same one the socket speaks with. The browser's own `speechSynthesis` is
  * deliberately not used: it added a second, system-voiced reply over the top of Sarvam's.
+ *
+ * Resolves `true` when the sentence actually started playing. A browser that has not been touched
+ * yet refuses to play, and that `false` is how the door knows it still owes the owner its welcome.
  */
-async function play(text: string, language: Language): Promise<void> {
+async function speakNow(text: string, language: Language): Promise<boolean> {
   hush();
   const mine = generation;
-  const response = await fetch('/api/tts', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ text, language }),
-  });
-  if (!response.ok || mine !== generation) return;
-  const blob = await response.blob();
-  if (mine !== generation) return;
+  const blob = await audioFor(text, language);
+  if (!blob || mine !== generation) return false;
+
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   player = audio;
   playerUrl = url;
+
+  let started = true;
   await new Promise<void>((resolve) => {
     let settled = false;
     const done = () => {
       if (settled) return;
       settled = true;
+      if (settle === done) settle = null;
       audio.onended = null;
       audio.onerror = null;
-      if (mine === generation && playerUrl === url) {
+      if (playerUrl === url) {
         URL.revokeObjectURL(url);
         playerUrl = null;
-        if (player === audio) player = null;
       }
+      if (player === audio) player = null;
       resolve();
     };
+    settle = done;
     audio.onended = done;
     audio.onerror = done;
-    void audio.play().catch(done);
+    void audio.play().catch(() => {
+      started = false;
+      done();
+    });
   });
+  return started;
+}
+
+/**
+ * The same sentence asked for twice while it is still being spoken is one sentence: the welcome on
+ * the touch and the press that follows it share their audio instead of starting it over.
+ */
+function play(text: string, language: Language): Promise<boolean> {
+  const slot = key(text, language);
+  if (nowPlaying?.slot === slot) return nowPlaying.promise;
+  const promise = speakNow(text, language);
+  nowPlaying = { slot, promise };
+  void promise.finally(() => {
+    if (nowPlaying?.promise === promise) nowPlaying = null;
+  });
+  return promise;
 }
 
 /** Speaks replies in the session language. Never blocks the UI; cancels the previous sentence. */
@@ -85,21 +172,24 @@ export function useSpeech() {
 
   const speak = useCallback((text: string, language: Language) => {
     if (!enabledRef.current || !text.trim()) return;
-    current = play(text, language).catch(() => undefined);
+    current = play(text, language).catch(() => false);
   }, []);
 
-  const speakAsync = useCallback(
-    async (text: string, language: Language) => {
-      if (!enabledRef.current || !text.trim()) return;
-      current = play(text, language).catch(() => undefined);
-      await current;
-    },
-    [],
-  );
+  /** Speaks and waits for the sentence to end. Resolves whether it was actually heard. */
+  const speakAsync = useCallback(async (text: string, language: Language): Promise<boolean> => {
+    if (!enabledRef.current || !text.trim()) return false;
+    current = play(text, language).catch(() => false);
+    return current;
+  }, []);
+
+  const warm = useCallback(async (text: string, language: Language) => {
+    if (!enabledRef.current) return;
+    await prefetch(text, language);
+  }, []);
 
   const stop = useCallback(() => {
     hush();
   }, []);
 
-  return { speak, speakAsync, stop, enabled, setEnabled, supported };
+  return { speak, speakAsync, prefetch: warm, stop, enabled, setEnabled, supported };
 }
