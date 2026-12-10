@@ -25,7 +25,7 @@ param webImage string
 @description('Image the api app runs (FastAPI + pipecat).')
 param apiImage string
 
-@description('SQLAlchemy DSN. Supabase Mumbai session pooler (aws-0-ap-south-1.pooler.supabase.com), never the Tokyo one (aws-*-ap-northeast-1): that is the old database and a shop written there is invisible to this deployment.')
+@description('SQLAlchemy DSN of the Supabase project. The pooler host must carry the project\'s own region (this one is Tokyo: aws-1-ap-northeast-1); a Mumbai pooler (aws-*-ap-south-1) fails with "tenant/user not found", because the project is not there.')
 @secure()
 param databaseUrl string
 
