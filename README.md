@@ -6,292 +6,349 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](backend/app/main.py)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](package.json)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)](supabase/migrations)
-[![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C)](backend/app/backoffice/workflows.py)
-[![Docker](https://img.shields.io/badge/Docker%20Compose-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+[![Azure GPT‑6 Luna](https://img.shields.io/badge/Azure-GPT--6%20Luna-0078D4)](backend/app/routing/catalog.py)
+[![Docker Compose](https://img.shields.io/badge/Docker%20Compose-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-Meghna is an end-to-end spoken shop counter. The owner says *"do Maggi aur ek Parle-G, cash"*, Meghna reads the bill back and asks for a spoken **haan**, then writes the sale, the stock movement, a balanced ledger pair and an audit row in one transaction — and follows up on its own when stock runs low or a supplier needs an order.
+Meghna is a spoken shop counter. The owner says *“do Maggi aur ek Parle-G, cash”*, Meghna reads the bill back and waits for a spoken **haan**, then writes the sale, the stock movement, a balanced ledger pair, an audit row and an outbox event in one transaction — and carries on alone afterwards: reads a supplier’s bill from a photo, emails an order, parks the reply in an inbox and speaks it when the counter is quiet.
 
-There is no form to fill, no menu to learn and nothing to read on screen. The interface is one orange orb that listens, thinks and speaks. The same system serves a sighted owner and a blind counter worker identically.
+There is no form to fill, no menu to learn and nothing to read on screen. The interface is one orange orb that listens, thinks and speaks, and the same system serves a sighted owner and a blind counter worker identically.
+
+![Meghna system architecture](docs/images/architecture.png)
 
 ---
 
 ## Contents
 
 - [Why this exists](#why-this-exists)
-- [What works today](#what-works-today)
+- [What makes it different](#what-makes-it-different)
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
-- [Process flow: one sale, end to end](#process-flow-one-sale-end-to-end)
-- [Design decisions](#design-decisions)
+- [The ten skills](#the-ten-skills)
+- [One turn, end to end](#one-turn-end-to-end)
+- [The process flow](#the-process-flow)
+- [The executor: what Python refuses to let happen](#the-executor-what-python-refuses-to-let-happen)
+- [Money, khata and the ledger](#money-khata-and-the-ledger)
+- [Vision: the camera as a second input](#vision-the-camera-as-a-second-input)
+- [Memory and recall](#memory-and-recall)
+- [The back office](#the-back-office)
+- [Routing, effort and latency](#routing-effort-and-latency)
+- [Identity and tenancy](#identity-and-tenancy)
 - [Quickstart](#quickstart)
 - [Configuration](#configuration)
 - [API surface](#api-surface)
 - [Data model](#data-model)
 - [Testing](#testing)
 - [Deployment](#deployment)
+- [Rollback](#rollback)
 - [Known limits](#known-limits)
-- [About us](#about-us)
+- [Repository layout](#repository-layout)
 
 ---
 
 ## Why this exists
 
-A kirana shop runs on a notebook, a calculator and memory. Existing billing software assumes a screen, a keyboard and a literate operator. That excludes the people who actually stand behind the counter — including blind and low-vision workers, who can run a shop perfectly well by voice and touch.
+A kirana shop runs on a notebook, a calculator and memory. Every billing product on the market assumes a screen, a keyboard and a literate operator — which excludes the people who actually stand behind the counter, including blind and low-vision workers who can run a shop perfectly well by voice and touch.
 
-Three rules shaped the product:
+Four rules shaped the product, and the code enforces all four:
 
-1. **Audio only.** Every turn is speech in, speech out. Nothing on screen is required to complete a sale.
-2. **The model never calculates.** The LLM chooses *which* tool to call. Python validates the arguments, does the paise arithmetic and writes the rows. Prices always come from the database, never from the model.
-3. **Nothing moves money without a spoken yes.** Every write is parked as a proposal with a 120-second window and only commits on a confirmation turn.
+1. **Audio only.** Every turn is speech in, speech out. Nothing on screen is required to finish a sale.
+2. **The model never calculates and never touches SQL.** It chooses *which* tool to call and what to say. Python validates the arguments, does the paise arithmetic and writes the rows. Prices always come from the database.
+3. **Nothing moves money without a spoken yes.** Every write parks as a proposal with a 120-second window and commits only on a confirmation turn.
+4. **Nothing waits on the background.** Paperwork leaves through an outbox and is retried until it lands, so a dropped socket or a slow supplier never holds up the next customer.
 
-## What works today
+## What makes it different
 
-| Area | What the owner can do |
-|---|---|
-| First run | Empty shop, guided setup by voice: name the shelf, Meghna reads stock and prices back, then asks "shall I open the shop?" |
-| Sales | Basket sale from one utterance plus a spoken confirmation; add/remove items, read total, take payment, cancel |
-| Khata (credit) | Open a customer's book, add credit, record a payment, read a balance — balances come from the ledger, not a mirror column |
-| Stock | Check stock, receive a delivery, adjust stock, expiry check, cash-drawer check |
-| Catalog | Add or update a product, set a price, add spoken aliases, disable a product, scan a shelf with the camera |
-| Suppliers | Add a supplier, link products, see dues, pay a supplier, draft and send an order, reorder suggestions |
-| Back office | The worker runs supplier-order, khata-reminder, morning-brief and delivery-check workflows and parks anything that needs the owner in an inbox |
-| Language | The reply language follows what the owner actually speaks; Hinglish needs two agreeing turns before it flips |
-| Voice | Hands-free via the live socket (Pipecat + Sarvam speech), with tap-to-talk as a fallback |
+**Skills, not modes.** The old agent switched between modes (setup / catalog / sale) and could only see one mode’s tools. A shopkeeper does not speak in modes — *“udhaar likho aur aata bhi mangwa do”* is one breath with two jobs in it. The agent now holds a book of **ten skills owning 67 tools**, and the selector loads the one to three skills a turn actually needs. Trigger words and the skill that just ran decide it deterministically; only a genuine tie costs a model call.
+
+**The model proposes, the executor disposes.** A plan is a queue of at most three steps, each with a tool name, arguments and the sentence to say. Every argument is validated against that tool’s Pydantic model before anything runs, a bad call returns once as a repair observation instead of an apology to the owner, and a turn is capped at four model calls and eight tool runs so a runaway plan stops itself.
+
+**A spoken yes is a database row.** A write does not happen on the turn that asked for it. It parks as a `proposals` row holding the validated arguments, gets read back in the owner’s language, and commits on a later confirmation — once, under an idempotency key on shop + tool + arguments. A repeated *“haan”*, a retried HTTP request or a refreshed socket cannot bill twice.
+
+**Money is integer paise and nothing else.** Totals, change, khata balances and supplier dues are computed in `app/services/*` from database prices. The model is never asked for a number it could get wrong, and MRP is guarded so a spoken discount cannot invent a price above the pack.
+
+**Paperwork happens off the counter.** A confirmed order emits an event in the same transaction that wrote it; an outbox worker claims it with `FOR UPDATE SKIP LOCKED`, checkpoints each step in `workflow_runs`, emails the supplier, and parks anything needing a decision in an inbox the owner answers by voice — *“haan”* — at their convenience.
+
+**One model for text and vision.** Camera reads use the same GPT‑6 Luna deployment as plans (`AZURE_TEXT_DEPLOYMENT`), so there is one quota, one latency profile and one place to be wrong. A photo never reaches a tool by itself: a scan returns validated structured data or a spoken *“dobara dikhao”*.
+
+**Speech is never silent and never repeats.** Hot replies are synthesized once and cached as WAV files, so *“theek hai”* is a file read instead of a paid TTS call; control frames carry `seq` and `turn` so stale audio is dropped, and a broken turn still says something. The orb sleeps on a tap, wakes on a tap or its name, and after a reload the first touch unlocks the audio graph instead of leaving a dead listen.
 
 ## Tech stack
 
 | Layer | Choice | Why |
 |---|---|---|
-| Client | React 19, TypeScript, Vite, MediaPipe tasks-vision | One orb, camera stills on request, no router or state library needed |
-| Speech | Pipecat pipeline, Sarvam (STT + Bulbul TTS), Silero VAD | Streaming Indian-language speech with local endpointing for low latency |
-| Brain | Azure GPT-OSS 120B, Cerebras as the fallback, via an internal router | Per-model budgets, automatic failover, every call logged |
-| Logic | FastAPI, Pydantic v2, plain Python | Validation and money maths stay deterministic |
-| Data | PostgreSQL (Supabase in production), SQLAlchemy 2 + psycopg2 | One source of truth; migrations are plain SQL |
-| Back office | LangGraph with a Postgres checkpointer | Multi-step workflows that pause, resume and survive restarts |
-| Delivery | Docker, nginx, Azure Container Apps, Supabase | One compose stack locally, one bicep template in the cloud |
-
-Frontend runtime dependencies are deliberately few: `@mediapipe/tasks-vision` for camera stills and two variable font families (Newsreader, Noto Sans Devanagari) for Hindi/Marathi type.
+| Client | React 19, TypeScript, Vite, MediaPipe | One orb, wake word, camera stills; no router or state library needed |
+| Voice | Pipecat pipeline, local VAD, Sarvam Saaras (STT) and Bulbul (TTS) | Streaming Indian-language speech in and out, barge-in safe |
+| Agent | Skill book + selector + planner, one plan of ≤ 3 steps | Only the relevant tools reach the model; fewer tokens, fewer wrong tools |
+| Brain | Azure **GPT‑6 Luna**, Cerebras `gpt-oss-120b` as failover | Strong planner, a second provider when Azure is busy, both metered |
+| Executor | Plain Python: Pydantic, proposals, idempotency | Deterministic, testable, and the only path to a write |
+| Back office | Postgres outbox + `SKIP LOCKED` worker, SMTP mailer | Survives restarts, no broker to run, retries until it lands |
+| Data | PostgreSQL 16 (Supabase Mumbai in production), SQLAlchemy 2 + psycopg2 | One source of truth, append-only ledger, RLS by default |
+| Speech fallback | Browser Web Speech + HTTP turns | A phone with a bad socket still works |
 
 ## Architecture
 
-![Meghna system architecture](docs/images/architecture.jpg)
+Three layers, one database, and a strict rule about which layer may decide what.
 
-Three layers, one database. Layer 1 is the only place an LLM speaks; Layer 2 is the only place a row is written; Layer 3 is the only place work happens without the owner present.
+**Layer 1 — the agent.** A turn arrives as text (typed, spoken, or read from a photo). The selector picks skills from trigger words, the previous skill (stickiness) and bare continuations like *“haan”*; the planner — Luna, with Cerebras behind it — receives only the selected skills’ tools and returns a plan: a short list of steps, each `tool` + `arguments` + `reply`. Nothing here can write.
 
-```mermaid
-flowchart LR
-    O(["Owner speaks"]) -->|"audio"| PWA["PWA · one orb"]
-    PWA -->|"WSS /api/voice/ws"| VOICE["Voice loop<br/>Pipecat + Sarvam"]
-    PWA -->|"HTTPS /api"| API["FastAPI"]
-    VOICE --> L1
-    API --> L1["Layer 1 · Brain<br/>mode tools → tool call"]
-    L1 -->|"validated tool call"| L2["Layer 2 · Engine<br/>proposal → commit"]
-    L2 -->|"one transaction"| DB[("Postgres / Supabase")]
-    L2 -.->|"spoken receipt"| VOICE
-    DB -.->|"outbox events"| L3["Layer 3 · Back office<br/>LangGraph worker"]
-    L3 -.->|"inbox item"| API
-    L1 --- RT["Model router<br/>Azure · Cerebras"]
-    VOICE --- SARVAM[("Sarvam AI<br/>STT + TTS")]
-```
+**Layer 2 — the executor.** `app/agent/executor.py` runs the queue one step at a time: validate, preflight, repair, park or run. Write steps park a `PendingIntent`; read steps run and their facts become the next step’s context. Money, stock and choice resolution live in `app/services/*` in plain Python.
 
-**Request path.** `POST /api/sessions` → `POST /api/sessions/{id}/turn` (or a frame on `/api/voice/ws`) → `SpeechProvider.transcribe` → `Orchestrator.handle_turn` → `ReasoningProvider.plan` returns a Pydantic `Plan(tool, arguments, reply)` → arguments validated against that tool's model in `orchestrator/tools.py` → `Engine.begin` parks a proposal and reads it back → the next turn's confirmation runs `Engine.apply` → `ToolSpec.run` → `app/services/*` → SQLAlchemy.
+**Layer 3 — the back office.** The same transaction that commits a write emits an event. The worker claims unpublished events, runs the supplier-channel workflow with a checkpoint per step, and either finishes, retries, or parks a proposal in the inbox for the owner’s spoken approval.
 
-**Layer 2** (`backend/app/engine/`) holds the mode state machine (`modes.py`): `IDLE`, `SETUP`, `SALE`, `KHATA`, `STOCK`, `CATALOG`, `SUPPLIERS`, `SUPPLIER_ORDER`, `INBOX`. Each turn offers the model only that mode's tools plus a small global set (`confirm`, `reject`, `help`, `get_shop_info`, `setup_status`). A mode switch is a validated tool call, not a prompt suggestion.
+**The database** is the only thing any layer trusts. The model has no handle to it; `app/services/*` is the only code that touches tables; `ledger_entries` is append-only; balances are derived from the khata sum, never stored twice.
 
-**Layer 3** (`backend/app/backoffice/`) is a LangGraph worker on a Postgres checkpointer. It claims unpublished rows from `events` with `FOR UPDATE SKIP LOCKED`, runs the matching workflow, checkpoints every step in `workflow_runs`, and parks anything needing the owner in the inbox. A confirmed sale emits an event; the worker routes on the tool name (`record_sale` → stock watch).
+## The ten skills
 
-## Process flow: one sale, end to end
+Each skill owns a disjoint set of registered tools, a one-line description that is always in the prompt, and a body that only loads when the skill is selected. The registry refuses to start if two skills claim the same tool, which is what keeps “who is allowed to do this” answerable.
 
-![Meghna hands-free shop counter process flow](docs/images/process-flow.jpg)
+| Skill | What it is for | Example |
+|---|---|---|
+| `sale` | Cart, total, payment, bill edits | “do Maggi aur ek Parle-G, cash” |
+| `khata` | Customers, credit, repayments | “Ramesh ke khate mein 500 likh do” |
+| `catalogue` | Products, prices, aliases, photo intake | “Parle-G ka price 12 kar do” |
+| `stock` | Shelf counts, deliveries, adjustments | “kitna stock bacha hai?” |
+| `order` | Purchase orders to suppliers, customer orders | “Ramesh ko do box Maggi mangwa do” |
+| `supplier` | Supplier bills, cards, replies | “Sharma ji ka bill padho” + photo |
+| `inbox` | What is waiting on the owner | “kya pending hai?” |
+| `memory` | Remember and recall shop facts | “yaad rakho Sharma ji Tuesday aate hain” |
+| `setup` | First-run shelf, in its own gated mode | first launch |
+| `general` | Facts, day brief, control | “aaj ka hisaab sunao” |
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor O as Owner
-    participant P as PWA (voice)
-    participant A as FastAPI
-    participant L as Layer 1 · Brain
-    participant E as Layer 2 · Engine
-    participant D as Postgres
-    participant W as Layer 3 · Worker
+Setup is the only mode left in `app/engine/modes.py`: it gates the first-run conversation so the shelf is built before anything else. Every other turn is decided by intent.
 
-    O->>P: "do Maggi aur ek Parle-G, cash"
-    P->>A: audio over /api/voice/ws
-    A->>A: STT → transcript + language
-    A->>L: turn(native text)
-    L->>L: mode = SALE, tools = SALE ∪ global
-    L-->>A: record_basket_sale(items, payment=cash)
-    A->>E: begin(proposal)
-    E->>D: insert proposal (pending, 120 s TTL)
-    A-->>O: "2 Maggi + 1 Parle-G = ₹33 cash. Confirm?"
-    O->>P: "haan"
-    P->>A: audio
-    A->>L: turn("haan")
-    L-->>A: confirm
-    A->>E: apply(proposal) — run_once on proposal id
-    E->>D: one transaction: sale + items + stock + ledger pair + audit + event
-    E-->>O: "Done. ₹33 cash sale recorded. Maggi ab 3 pack." (TTS)
-    W->>D: claim event (SKIP LOCKED)
-    W->>D: stock_watch → low stock found
-    W-->>D: inbox item (surfaced when counter is idle)
-```
+## One turn, end to end
 
-The same gate protects every write path: catalog edits, supplier payments, khata entries, stock adjustments and supplier orders. A timeout never becomes a silent success — the proposal expires and the owner is told nothing was recorded.
+1. **Speech in.** 16 kHz PCM over one websocket; local VAD ends the turn; Sarvam Saaras streams the transcript in the owner’s own words.
+2. **A parked proposal is resolved first** — yes, no, or a re-read — before any new planning happens.
+3. **Otherwise the selector names the skills**, and the planner returns a plan for those skills only.
+4. **The executor validates** the tool name against the registry and the arguments against the tool’s Pydantic model.
+5. **A write preflights, parks and reads back.** Nothing is written on this turn; the proposal carries the validated arguments, the shop and a 120-second expiry.
+6. **The next breath confirms.** *“Haan”* runs the parked step; a *“haan”* that also names a rate re-prices the bill first; “nahi” drops it.
+7. **Commit.** Domain rows, a balanced ledger pair, an audit row and an outbox event commit together — or nothing does.
 
-## Design decisions
+A clarification is state, not a new plan: *“Parle-G ₹10 wala ya ₹20 ka family pack?”* is remembered in `session.pending_clarification`, and the next breath fills the slot or picks a candidate by name or place (*“doosra wala”*).
 
-The full reasoning, the options rejected and the consequences are in [ADR 0001 — three-layer voice-first architecture](docs/adr/0001-three-layer-voice-first-architecture.md). The short version:
-- **The model cannot reach SQL.** Tools are the only door; each is a Pydantic-validated `ToolSpec`, and `shop_id` comes from server config, never from the request body.
-- **Money is integer paise.** Totals live in `services/sales.py`; GST/MRP logic is code, not prompt.
-- **One balanced ledger pair per money move.** `services/ledger.py` is the only writer of `ledger_entries`, and the table rejects `UPDATE`. A mistake is fixed with a reversing entry.
-- **Write-once commits.** `proposals` are unique per shop+tool+arguments and `idempotency_keys` guard the commit, so a duplicated "haan" or a retried request cannot bill twice.
-- **The outbox pattern.** A confirmed write emits an `events` row in the same transaction; the worker consumes it later. Nothing is lost if the worker is down, and nothing blocks the sale if the model is down.
-- **Provider router, not a vendor.** `routing/catalog.py` picks a model per task within free-tier budgets, fails over on error, and logs every call (provider, model, tokens, latency) to `model_usage`.
-- **Speech never leaks exceptions.** Spoken copy lives in `app/messages.py`; a bad tool argument says `messages.unclear_arguments`, and pydantic's text goes to the log instead of the speaker.
-- **Whole-word product matching.** `services/inventory.find_product` requires every spoken word to land on a name or alias; the tightest match wins and an equal score raises `AmbiguousProduct` so Meghna asks instead of guessing.
+## The process flow
+
+![Meghna hands-free shop counter process flow](docs/images/process-flow.png)
+
+Six moments the owner actually experiences, and what is happening underneath each one: the wake, the question, the read-back, the commit, the camera, and the order that leaves after they have moved on.
+
+## The executor: what Python refuses to let happen
+
+- **No write on a plan turn.** A write step can only preflight and park.
+- **No unvalidated arguments.** A tool is a Pydantic model; the model’s plan is checked against it, and a failure returns to the planner once with the reason instead of reaching the owner as a stack trace.
+- **No invented entities.** A name that matches no row is not “created”; it becomes a question.
+- **No double billing.** `idempotency_keys` on shop + tool + arguments, and a proposal is consumed once.
+- **No silent expiry.** A proposal older than 120 seconds is refused and said out loud.
+- **No runaway loops.** Four model calls and eight tool runs per turn.
+- **No exception in the speaker.** Spoken copy lives in `app/messages.py`; Pydantic’s text goes to the log.
+
+The tests encode those contracts: the plan/confirm split, the repair path, parked proposals, the tool registry, and a schema test that fails if a new table is added without RLS.
+
+## Money, khata and the ledger
+
+- Every amount is integer **paise** end to end; formatting to ₹ happens once, at the edge.
+- `app/services/ledger.py` is the only writer of `ledger_entries`: one balanced debit/credit pair per move (sale: till or customer khata → sales; khata payment: till → customer khata).
+- `khata_entries` is the balance’s source of truth; `customer_balances` sums it. `customers.credit_paise` is a mirror for old readers and is never read for a balance.
+- `ledger_entries` is append-only; a mistake is corrected with a reversing entry, never an edit.
+- Today’s cash / UPI / credit split is computed with the khata share subtracted, so a part-cash bill does not speak its khata part twice.
+
+## Vision: the camera as a second input
+
+`app/services/vision.py` turns a still into validated structure — a shelf scan (`CatalogScan`), a cash read (`CashScan`), a supplier card, or a bill. The picture never reaches a tool on its own.
+
+- **One model.** The scan uses `AZURE_TEXT_DEPLOYMENT` (Luna) with `AZURE_VISION_ENDPOINT` only as a fallback host, so camera tokens share the day budget and a stale `.env` cannot pin the camera to an old model.
+- **Bounded time.** One attempt per model inside a 20-second vision budget, each attempt timed `min(15 s, budget left)`; another model only if at least 4 seconds remain.
+- **The draft pattern.** A scan fills a draft; the owner hears the rows and the same spoken *“haan”* gate commits them. A blurry photo earns *“dobara dikhao”*, not a made-up row.
+- **The phone side matters too.** `src/lib/camera.ts` waits up to 8 seconds for a first frame, retries once, and speaks *“camera off”* when a phone cannot open the lens, instead of going quiet.
+
+## Memory and recall
+
+Working memory is Postgres, not a prompt. `agent_notes` stores what the owner asked Meghna to remember (a delivery day, a credit habit, a supplier’s number) and recall runs two ways: a keyword search over `tsvector`, which indexes exactly the words the shop said, and an optional embedding for meaning — *“where does the flour come from”* reaching a note that says *“aata Sharma ji se aata hai”*.
+
+Embeddings are providers behind one interface (`EMBEDDING_PROVIDER`): an Azure embedding deployment, a local multilingual-e5-small over onnxruntime, or a deterministic stand-in for tests. None is required: without one, every note is still stored and still found by its words.
+
+## The back office
+
+Deliberately small: the supplier channel and nothing else, because that is the paperwork that actually arrives by itself.
+
+- **Outbox.** The commit writes an `events` row. The worker claims unpublished rows with `FOR UPDATE SKIP LOCKED`, so two replicas never process the same one.
+- **Checkpoints.** Each step records in `workflow_runs` (`running` / `waiting` / `done` / `failed`), so a crash resumes instead of repeating an email.
+- **Supplier channel.** A message from a supplier — text, voice note or bill photo — is read into structured rows; a confirmed order leaves as email through `app/services/mailer.py`; with no SMTP configured it is logged, never dropped. A failed send is retried until it leaves, then left alone.
+- **Inbox.** Anything that needs a human decision waits as a proposal and is answered by voice or from `GET /api/backoffice/inbox`.
+
+`POST /api/backoffice/tick` runs one batch, so this is testable without a scheduler.
+
+## Routing, effort and latency
+
+`app/routing/catalog.py` describes every provider; `router.py` picks one per task, honours a per-provider budget, cools down a provider after errors, fails over to Cerebras, and logs the outcome in `model_usage`. `GET /api/routing` shows what answered and why, and never lets a provider disappear silently — a spent budget is visible, not a mystery.
+
+Effort is per task, not per model: `quick` (short turns) runs at effort `none`, `plan` at `low`, `vision` at `none`. The static prompt is the cacheable prefix and comes first byte for byte; per-turn facts follow it.
+
+Measured on the voice path (audit in `reports/voice-latency-audit.md`): **1.24–1.26 s from speech end to the first sound**, ~3.1–3.5 s to finish a normal reply. The remaining cost is largely database round trips, which is why the pool is sized for the pooler (4 + 2) and the hot lines never wait for TTS.
+
+## Identity and tenancy
+
+- **One shop per owner, many owners per deployment.** Sign-up is one transaction (`meghna_owner_register_new`): shop, owner, bcrypt PIN hash, device binding and session commit together — an abandoned sign-up leaves no empty shop.
+- **Phone + 4-digit PIN.** The door asks one question at a time: `POST /api/auth/phone` says whether the number already has a shop, so an existing owner goes straight to the PIN pad. 5 wrong PINs → 15 minutes, then 60; 20 attempts per IP per 15 minutes.
+- **Sessions are device-bound.** A 180-day sliding token lives in an httpOnly cookie; its sha256 is the only copy in `auth_sessions`. Non-GET calls carry `X-Device-Id`, which must match the session’s device.
+- **`shop_id` never comes from the client.** It comes from the session cookie → device binding, with `DEMO_SHOP_SLUG` for local curl and tests.
 
 ## Quickstart
-
-### One command (whole stack)
 
 ```bash
 docker compose up --build      # → http://localhost:3000
 ```
 
-Brings up Postgres (with migrations applied on API start), the FastAPI service and nginx serving the built frontend. It runs with **no API keys** — the model router falls back to the offline mock planner and the browser's own speech voices, so the orb still answers.
+Brings up Postgres (migrations applied on API start), the FastAPI service and nginx serving the built SPA. It runs with **no API keys**: the router falls back to the offline mock planner and the browser’s own speech voices, so the orb still answers.
 
-### Local development
+Local development instead:
 
 ```bash
 npm install
-npm run dev:all                # vite on :3000 + uvicorn on :8000 (backend/.env)
+npm run dev:all                # vite on :3000 + uvicorn on :8000 (reads backend/.env)
 ```
 
-Or separately: `npm run dev` and `npm run dev:api`.
+Or separately: `npm run dev` and `npm run dev:api`. The database is Postgres; copy `.env.example` to `backend/.env` and set `DATABASE_URL`. Migrations in `supabase/migrations/*.sql` are applied automatically at startup by `apply_schema()`.
 
-The database is Postgres; set `DATABASE_URL` in `backend/.env` (copy `.env.example`). Migrations in `supabase/migrations/*.sql` are applied automatically at API startup by `apply_schema()`.
+Things to say:
 
-### Try it
-
-Open the app, tap the orb and say one of:
-
-- *"do Maggi aur ek Parle-G, cash"* → then *"haan"*
-- *"kitna stock bacha hai?"*
-- *"Ramesh ko do box Maggi mangwa do"*
-- *"mera khata dikhao"*
+- *“do Maggi aur ek Parle-G, cash”* → then *“haan”*
+- *“kitna stock bacha hai?”*
+- *“Ramesh ko do box Maggi mangwa do”*
+- *“Ramesh ke khate mein 500 likh do”*
+- *“yaad rakho Sharma ji Tuesday aate hain”*
 
 ## Configuration
 
-`.env.example` is the full list, all keyless by default. Keys are runtime environment only — never build args, never committed.
+`.env.example` lists everything; all of it runs keyless. Secrets are runtime environment only — never build args, never committed, never in a layer.
 
 | Variable | Effect |
 |---|---|
-| `DATABASE_URL` | Postgres DSN. For Supabase use the pooler (`postgresql+psycopg2://postgres.<ref>:<pw>@<region>.pooler.supabase.com:6543/postgres?sslmode=require`); the direct `db.<ref>.supabase.co` host is IPv6-only, and a container has no route to it. `GET /api/health` names the host it reached |
-| `GEMINI_API_KEY`, `GROQ_API_KEY`, `CEREBRAS_API_KEY` | The brain; any subset works, the router skips what is missing |
-| `SARVAM_API_KEY` | Streaming speech in and out; without it the app uses browser speech |
-| `REASONING_PROVIDER`, `SPEECH_PROVIDER`, `INFERENCE_PROVIDER` | Force a provider, or `auto` to route |
-| `DEMO_SHOP_SLUG` | Which shop this deployment serves (one shop per deployment today) |
-| `VOICE_STOP_SECS`, `VOICE_ACK_DELAY_SECS` | Endpointing and filler-ack timing for low-latency replies |
+| `DATABASE_URL` | Postgres DSN. On Supabase use the pooler host for the project’s own region; `GET /api/health` names the host it reached. Apply schema runs at startup |
+| `AZURE_API_KEY`, `AZURE_TEXT_ENDPOINT`, `AZURE_TEXT_DEPLOYMENT` | The planner and the camera (default `gpt-6-luna`) |
+| `CEREBRAS_API_KEY` | Failover planner |
+| `SARVAM_API_KEY`, `SARVAM_SPEECH_MODEL`, `SARVAM_TTS_MODEL` | Streaming speech in and out |
+| `LLM_PRIORITY` | Provider order, default `azure,cerebras` |
+| `REASONING_EFFORT_QUICK`, `_PLAN`, `_VISION` | Per-task effort, default `none` / `low` / `none` |
+| `PROVIDER_TIMEOUT_SECONDS`, `PLAN_DEADLINE_SECONDS`, `VISION_TIMEOUT_SECONDS` | Timeouts, clamped to floors so a short local value cannot abandon a healthy provider |
+| `EMBEDDING_PROVIDER` | `azure`, `local`, `hashing` or `auto` — recall works without any of them |
+| `SUPPLIER_CHANNEL`, `SUPPLIER_ORDER_EMAIL` | Where a confirmed order goes |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | The mailer; unset means orders are logged |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | Pool per process, sized for the Supabase pooler’s client limit (4 + 2) |
+| `DEMO_SHOP_SLUG` | The shop curl and tests talk to |
+| `VOICE_STOP_SECS` | Endpointing: how much silence ends the turn |
 
 ## API surface
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | Liveness |
-| `GET` | `/api/meta` | Provider and capability discovery for the client |
-| `POST` | `/api/tts` | Warm-cached speech synthesis |
+| `GET` | `/api/health` | Liveness, and the database host actually reached |
+| `GET` | `/api/meta`, `/api/status` | Provider and capability discovery for the client |
+| `POST` | `/api/tts`, `/api/hear` | Warm-cached synthesis; one-shot transcription |
 | `POST` | `/api/sessions` | Open a conversation session |
-| `GET` | `/api/sessions/{id}` | Session state (mode, parked proposal, language) |
-| `POST` | `/api/sessions/{id}/turn` | One typed turn |
-| `POST` | `/api/sessions/{id}/camera` | A camera still → catalog scan or cash check, then a normal turn |
-| `WS` | `/api/voice/ws` | Full-duplex voice loop (VAD → STT → turn → TTS) |
-| `GET` | `/api/dashboard` | Read-only view: today's sales, stock, dues |
-| `GET` | `/api/ledger` | Ledger and khata entries |
-| `GET` | `/api/products`, `/api/orders`, `/api/audit`, `/api/routing` | Catalog, purchase orders, audit trail, which model answers what |
-| `POST` | `/api/backoffice/tick` | Run one worker batch |
+| `GET` | `/api/sessions/{id}` | Session state: language, parked proposal, pending question |
+| `POST` | `/api/sessions/{id}/turn` | One typed or spoken turn |
+| `POST` | `/api/sessions/{id}/camera` | A still → scan → a normal turn |
+| `WS` | `/api/voice/ws` | Full-duplex voice: VAD → STT → turn → TTS |
+| `POST` | `/api/auth/phone`, `/login`, `/pin`, `/register/*` | The door: number lookup, PIN, sign-up |
+| `GET` | `/api/devices`, `POST /api/devices/{id}/revoke` | Bound phones and their revocation |
+| `GET` | `/api/dashboard`, `/api/ledger`, `/api/products`, `/api/orders`, `/api/audit` | Read-only views |
+| `GET` | `/api/routing` | Which model answered what, and why |
 | `GET` | `/api/backoffice/inbox` | What is waiting for the owner |
-| `POST` | `/api/backoffice/inbox/{id}` | Answer an inbox item |
+| `POST` | `/api/backoffice/inbox/{id}`, `/api/sessions/{id}/inbox/{id}` | Answer an inbox item |
+| `POST` | `/api/backoffice/tick` | Run one worker batch |
+| `GET`/`POST` | `/api/whatsapp/webhook` | Supplier channel ingress |
 
 ## Data model
 
-Migrations are plain SQL in `supabase/migrations/` (0001 → 0019, with `down/` for the later ones). Roughly six groups:
+Plain SQL migrations in `supabase/migrations/` (`0001` → `0035`, with `down/` for the later ones), applied on startup. Six groups:
 
-- **Catalog** — `products`, `product_aliases`, `price_history`, `inventory`, `stock_movements`
-- **People** — `suppliers`, `supplier_products`, `customers`, `reply_templates`
-- **Money** — `sales`, `sale_items`, `payments`, `khata_entries`, `ledger_entries` (append-only), and the `customer_balances` view
-- **Purchasing** — `purchase_orders`, `purchase_order_items`, `deliveries`, `delivery_items`, `supplier_payments`
-- **Agent state** — `proposals`, `idempotency_keys`, `workflow_runs`, `events`, `agent_memory`, `voice_sessions`, `model_usage`
-- **Platform** — `shops`, `shop_setup`, `devices`, `audit_logs`
+- **Catalogue** — `products`, `product_aliases`, `price_history`, `inventory`, `stock_movements`
+- **People** — `owners`, `owner_credentials`, `auth_sessions`, `auth_attempts`, `devices`, `shops`, `shop_setup`, `customers`, `suppliers`, `supplier_products`
+- **Money** — `sales`, `sale_items`, `payments`, `khata_entries`, `ledger_entries` (append-only), the `customer_balances` view, `supplier_payments`
+- **Purchasing** — `purchase_orders`, `purchase_order_items`, `deliveries`, `supplier_messages`, `supplier_invoices`
+- **Agent state** — `proposals`, `idempotency_keys`, `agent_notes`, `events`, `workflow_runs`, `voice_sessions`, `model_usage`
+- **Platform** — `audit_logs`, `auth_phone_lookups`
 
-Row-level security is on for every table with no permissive policy (deny-by-default for public keys). `ledger_entries` rejects `UPDATE` at the database level.
+Row-level security is on everywhere with no permissive policy (deny-by-default for public keys). `ledger_entries` rejects `UPDATE` at the database level.
 
 ## Testing
 
 ```bash
 cd backend
 DATABASE_URL="postgresql+psycopg2://postgres:postgres@localhost:5432/meghna_test" \
-  python3 -m pytest -q          # 190 tests
-npx tsc --noEmit                # frontend type check
+  ../.venv-check/bin/python -m pytest -q      # 40 test modules
+npx tsc --noEmit && npm run build              # frontend type check and bundle
 ```
 
-The suite covers the voice session, the plan/confirm split, setup onboarding, the money and khata invariants, the back office worker and inbox, the tool spec table, intent evaluation over recorded transcripts, and a schema test that fails if a new table is created without RLS.
+The suite covers the voice session, the plan/confirm split, the executor and its repair path, skill selection and the tool registry, setup onboarding, money and khata invariants, the back office worker and inbox, the supplier channel, camera tools, provider resilience and routing, and a schema test that fails if a new table is created without RLS.
+
+Two live suites grade behaviour against the real model, not against wording — they check the tools that ran and the rows that were written:
+
+- `backend/evals/setup_cases.jsonl` — **20/20** first-run and closed-shop conversations (`reports/setup-capabilities.md`)
+- `backend/evals/open_cases.jsonl` — **37/50** open-shop conversations (`reports/open-capabilities.md`)
+
+Run them with `python3 scripts/eval_setup_capabilities.py` and `python3 scripts/eval_open_capabilities.py` against a real `.env`.
 
 ## Deployment
 
-**Local / any compose host:** `docker compose up --build`. `docker compose down -v` deletes the books — never run it on a shop with data.
+Two Azure Container Apps (`api`, `web`) in front of Azure Container Registry, described entirely by `infra/main.bicep`; images are built by `.github/workflows/build-push.yml`.
 
-**Azure Container Apps:** `infra/main.bicep` provisions an ACR, a Container Apps environment, `meghna-api` (internal ingress, one warm replica so the worker ticks) and `meghna-web` (public nginx). Postgres is Supabase; the DSN, provider keys and SMTP password are Container App secrets. Both apps run `activeRevisionsMode: 'Multiple'`, so a deploy adds a revision and leaves the previous one standing.
+- **Images.** On every push to `main`, the workflow builds `backend/Dockerfile` and the root `Dockerfile` for `linux/amd64`, tags them `<sha7>` and `latest`, and caches layers in the registry. ACR Tasks are not permitted on this subscription, so the build runs on the runner.
+- **Deploy.** The second job runs only when the repository variable `AZURE_DEPLOY` is `true`, and deploys the `<sha7>` tags (never `latest`) so a rollback is one parameter. It logs in with a federated credential — no stored cloud password — and passes `PROD_PARAMS_JSON` for the secrets.
+- **Runtime.** Both apps run in `Single` revision mode with one replica each, https-only, with `DB_POOL_SIZE=4` and `DB_MAX_OVERFLOW=2` so one process cannot exhaust the Supabase pooler’s client limit. Secrets are Container App secrets, never plain env values in the template.
+- **Health.** `GET /api/health` checks the database and names the host it reached; the app has a container probe and the web app waits for the API to be healthy.
 
-```bash
-az acr login -n meghnacr1
-docker build -f backend/Dockerfile -t meghnacr1.azurecr.io/meghna-api:<tag> .
-docker build -t meghnacr1.azurecr.io/meghna-web:<tag> .
-docker push meghnacr1.azurecr.io/meghna-api:<tag> && docker push meghnacr1.azurecr.io/meghna-web:<tag>
-az deployment group create -g meghna-rg --template-file infra/main.bicep \
-  --parameters @params.json -p apiImage=meghnacr1.azurecr.io/meghna-api:<tag> \
-  -p webImage=meghnacr1.azurecr.io/meghna-web:<tag>
-```
-
-`params.json` (git-ignored) holds the non-secret values; the SMTP password and every other secret are passed on the command line from the environment, never written to a file in the repo:
+Manual deploy of a specific commit:
 
 ```bash
-az deployment group create -g meghna-rg --template-file infra/main.bicep \
-  --parameters @params.json -p smtpPassword="$SMTP_PASSWORD" -p smtpUsername=hansonnnnnnn@gmail.com \
-  -p supplierOrderEmail=kingson.org25@gmail.com -p apiImage=... -p webImage=...
+az containerapp update -n meghna-api -g <rg> \
+  --image meghnacr1.azurecr.io/meghna-api:<sha7>
 ```
 
-`build-push.yml` builds both images for every push to `main` and tags them `<sha7>` and `latest`. It deploys only when the repository variable `AZURE_DEPLOY` is `true` and the `production` environment exists with the federated-credential secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` plus `PROD_PARAMS_JSON` (the `params.json` content as one secret string); without them the job is skipped, so a missing credential never turns the build red.
+## Rollback
 
-### Rollback
-
-A bad revision is one traffic change away from undone, and the old revision is still there:
+The image tag is the rollback switch. Every deploy is pinned to a `<sha7>` tag, and the previous tags are still in the registry:
 
 ```bash
-az containerapp revision list -n meghna-api -g meghna-rg -o table
-az containerapp ingress traffic set -n meghna-api -g meghna-rg --revision-weight <previous-revision>=100
-az containerapp revision deactivate -n meghna-api -g meghna-rg --revision <bad-revision>
+# 1. See what ran before
+az containerapp revision list -n meghna-api -g <rg> -o table
+
+# 2. Point the app back at the last good image (new revision, same single-revision mode)
+az containerapp update -n meghna-api -g <rg> \
+  --image meghnacr1.azurecr.io/meghna-api:<previous-sha7>
+
+# 3. Confirm
+curl -s https://<api-host>/api/health
 ```
 
-The image-tag route works too: rerun `az deployment group create` with the previous `<sha7>` tags. Old revisions keep a warm replica while they are active, so deactivate the one you rolled away from.
-
-`PROVIDER_TIMEOUT_SECONDS`, `PLAN_DEADLINE_SECONDS`, `VISION_TIMEOUT_SECONDS` and `VOICE_STOP_SECS` are template parameters with the measured defaults (25/30/25/0.4). They are never left to a local `.env`: a 4 s timeout silently drops Azure even though the model answered.
-
-Three ingress details are already fixed in the template and worth knowing before changing it: the internal ingress listens on port 80 (not the container's 8000), nginx must send `Host $proxy_host`, and the internal API app sets `allowInsecure: true` so it does not 301 to an internal HTTPS host no browser can follow.
+Database changes are additive on purpose: a new migration may add a table or a nullable column, and a rollback to the previous image therefore still runs against a schema it understands. A destructive migration is never part of a deploy.
 
 ## Known limits
 
-- One shop per deployment, no authentication yet. RLS and `auth.uid()` policies are required before a second shop shares the database.
-- Outbound messages (supplier replies, reminders, morning brief) are simulated in-app; WhatsApp/SMS delivery is the next adapter.
-- Voice quality depends on the Sarvam key and the device microphone; the offline mock speaks browser voices.
-- No invoice/GST document generation.
-- English, Hindi and Marathi are wired end to end; other Indian languages need transcript fixtures and spoken copy before they can be claimed.
+- One shop per owner; the deployment is no longer pinned to a single demo shop, but there is no multi-shop switcher in the UI.
+- The back office covers the supplier channel only — no scheduled morning brief or khata reminders.
+- The live conversation suites are graded by a model rubric, so a pass is evidence, not a proof: 37/50 open-shop conversations pass, and the 13 that do not are mostly multi-intent turns.
+- Hindi and Marathi are the quality bar; English works but is less exercised.
 
-## About us
+## Repository layout
 
-Meghna is built by a small team that kept watching shop counters run on memory and a paper notebook — and kept meeting shopkeepers who cannot use the software that exists because it assumes reading and typing.
-
-We are building the opposite: software you talk to, that answers out loud, that never guesses about money, and that does the paperwork in the background while the counter keeps moving. The product decisions above are not fashion — the spoken *haan* gate, the integer paise, the append-only ledger and the audio-only interface are what make a voice system trustworthy enough to run someone's business on.
-
-If you are building for low-literacy or low-vision users, or you run a kirana chain and want to try this, we would like to hear from you.
-
-<!-- Add team names, links, email and any pilot/partnership details here. -->
+```
+backend/app/
+  agent/            selector, executor, slots, drafts, skills/
+  orchestrator/     the turn: proposals, confirmation, tools registry
+  engine/           mode gate (setup only), engine, idempotency
+  backoffice/       outbox worker, workflows, inbox
+  services/         the only code that touches tables (sales, ledger, khata, stock, vision, mailer)
+  providers/        prompt, OpenAI-compatible client, Azure, Sarvam, embeddings, http
+  routing/          provider catalog and the budget-aware router
+  voice/            Pipecat pipeline
+  api/              HTTP and websocket routes, auth
+supabase/migrations/  plain SQL, applied on startup
+src/                  React PWA: orb, wake word, camera, live socket
+infra/main.bicep      the whole Azure footprint
+scripts/              dev runner and the live capability suites
+reports/              measured results: capabilities, latency
+```
