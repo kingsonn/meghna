@@ -154,6 +154,33 @@ def test_the_ordinal_grammar_is_shared(client, empty_shop):
         assert db.scalar(select(Product.id)) is None
 
 
+def test_the_queue_names_every_line_and_the_field_it_is_missing():
+    payload = {
+        "items": [
+            {"name": "notebook", "quantity": 0, "unit": "pc", "price_paise": 0},
+            {"name": "pen", "quantity": 50, "unit": "pc", "price_paise": 0},
+            {"name": "milk", "quantity": 6, "unit": "packet", "price_paise": 2200},
+        ]
+    }
+
+    lines = slots.queued_lines(payload)
+
+    assert [(line["name"], line["missing"]) for line in lines] == [
+        ("notebook", "quantity"),
+        ("pen", "price"),
+        ("milk", None),
+    ]
+
+
+def test_the_question_the_queue_is_waiting_on_is_read_without_moving_it():
+    payload = {"items": [{"name": "pen", "quantity": 50, "unit": "pc", "price_paise": 0}]}
+
+    question = slots.pending_question(payload, "hi")
+
+    assert "pen" in question
+    assert payload.get("ask") is None, "reading the queue's question does not consume it"
+
+
 def test_one_sentence_prices_one_item_and_drops_another(client, empty_shop):
     _seed_queue(
         [

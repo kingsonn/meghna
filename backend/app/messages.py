@@ -740,6 +740,26 @@ def setup_progress(*, items_count: int, language: Language) -> str:
     return f"The list has {count} items so far."
 
 
+def setup_queue(*, items: list[dict], language: Language) -> str:
+    """The queue by name, not by count: "notebook 3, pen 50 — pen ka daam baaki"."""
+    parts = []
+    for item in items[:12]:
+        amount = f" {spoken_count(int(item['quantity']), language)} {item['unit']}" if item.get("quantity") else ""
+        line = f"{item['name']}{amount}".strip()
+        if item.get("missing") == "price":
+            line += {"hi": " — दाम बाकी", "mr": " — भाव बाकी", "en": " — price pending"}[language]
+        elif item.get("missing"):
+            line += {"hi": " — अधूरा", "mr": " — अपूर्ण", "en": " — incomplete"}[language]
+        parts.append(line)
+    listed = ", ".join(parts)
+    more = "" if len(items) <= 12 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
+    if language == "hi":
+        return f"सूची में अभी यह है: {listed}{more}।"
+    if language == "mr":
+        return f"यादीत आत्ता हे आहे: {listed}{more}."
+    return f"On the list right now: {listed}{more}."
+
+
 def setup_needs_price(*, product: str, language: Language) -> str:
     if language == "hi":
         return f"{product} का दाम क्या है? किलो या पैकेट का रेट बताइए।"

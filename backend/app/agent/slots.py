@@ -167,6 +167,35 @@ def priced_items(payload: dict) -> list[dict]:
     ]
 
 
+def queued_lines(payload: dict) -> list[dict]:
+    """Every line on the queue, priced or not, with the one field it is still missing.
+
+    `priced_items` is what will go on the shelf; this is what the owner is in the middle of saying.
+    "3 notebook, 50 pen" before any price is two lines on the list, not an empty shelf, and the
+    setup prompt has to see them as such.
+    """
+    lines = []
+    for item in payload.get("items") or []:
+        if item.get("pack"):
+            missing = "pack"
+        elif not item.get("quantity"):
+            missing = "quantity"
+        elif not item.get("price_paise"):
+            missing = "price"
+        else:
+            missing = None
+        lines.append(
+            {
+                "name": item.get("name") or "",
+                "quantity": int(item.get("quantity") or 0),
+                "unit": item.get("unit") or "pc",
+                "price_paise": int(item.get("price_paise") or 0),
+                "missing": missing,
+            }
+        )
+    return lines
+
+
 def _next_slot(payload: dict) -> dict | None:
     for index, item in enumerate(payload.get("items") or []):
         if item.get("pack"):
@@ -182,6 +211,24 @@ def pending(payload: dict) -> dict | None:
     return payload.get("ask") or None
 
 
+def _question(payload: dict, slot: dict, language: str) -> str:
+    item = payload["items"][slot["item"]]
+    progress = (slot["item"] + 1, len(payload["items"]))
+    if slot["field"] == "pack":
+        return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
+    if slot["field"] == "quantity":
+        return messages.setup_ask_quantity(name=item["name"], language=language, position=progress)
+    return messages.setup_ask_price(name=item["name"], language=language, position=progress)
+
+
+def pending_question(payload: dict, language: str) -> str | None:
+    """The queue's one open question, without moving the ask the next turn will fill."""
+    slot = _next_slot(payload)
+    if slot is None:
+        return None
+    return _question(payload, slot, language)
+
+
 def ask_next(db: Session, shop_id: int, language: str) -> str | None:
     """Set and speak the one missing field; None when the batch is complete."""
     payload = load(db, shop_id)
@@ -190,13 +237,7 @@ def ask_next(db: Session, shop_id: int, language: str) -> str | None:
     save(db, shop_id, payload)
     if slot is None:
         return None
-    item = payload["items"][slot["item"]]
-    progress = (slot["item"] + 1, len(payload["items"]))
-    if slot["field"] == "pack":
-        return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
-    if slot["field"] == "quantity":
-        return messages.setup_ask_quantity(name=item["name"], language=language, position=progress)
-    return messages.setup_ask_price(name=item["name"], language=language, position=progress)
+    return _question(payload, slot, language)
 
 
 def read_back(payload: dict, language: str) -> str:

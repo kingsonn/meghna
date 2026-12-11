@@ -10,36 +10,36 @@ trips (~1 s) every turn. Nothing is pre-switched by name; Cerebras still takes `
 `temperature=0`. Routing eval: first turn ~4.8 s, later ~2.4–2.7 s.
 
 ## One Azure deployment does text and vision (2026-12-10)
-The camera read used `AZURE_VISION_DEPLOYMENT=vision` (gpt-4.1-mini) while plans used gpt-6-luna: two
-models, two quotas, two places to get wrong. `azure.vision()` now reads with `AZURE_TEXT_DEPLOYMENT`,
-`AZURE_VISION_ENDPOINT` is only a fallback host, and `AZURE_VISION_DEPLOYMENT` is gone, so a leftover
-line in a local `.env` cannot pin the camera to an old model. One catalogue spec (`azure-oss`,
-`tasks=("plan","quick","vision")`) means camera tokens count against the same daily budget. On
-`backend/evals/fixtures/shelf.jpg` Luna reads 2 items in 8–13 s warm (8 photo steps: median 9.8 s,
-max 21 s) against 4.3 s for gpt-4.1-mini — hence `vision_timeout_seconds=25`. The lever if that is too
-slow is output tokens (it reasons ~500 per read), not image size.
+The camera read used gpt-4.1-mini while plans used gpt-6-luna: two models, two quotas, two places to
+get wrong. `azure.vision()` reads with `AZURE_TEXT_DEPLOYMENT`; `AZURE_VISION_ENDPOINT` is only a
+fallback host and `AZURE_VISION_DEPLOYMENT` is gone, so a stale `.env` cannot pin the camera to an old
+model. One catalogue spec (`azure-oss`) means camera tokens share the daily budget. Luna reads the
+shelf fixture in 8–13 s warm against 4.3 s for 4.1-mini; the lever is output tokens, not image size.
 
 ## Timeouts sized to the measured provider, and floored (2026-12-10)
-PROVIDER_TIMEOUT_SECONDS=25, PLAN_DEADLINE_SECONDS=30, VISION_TIMEOUT_SECONDS=25. Never ship a
+PROVIDER_TIMEOUT_SECONDS=25, PLAN_DEADLINE_SECONDS=30, VISION_TIMEOUT_SECONDS=15. Never ship a
 timeout under the provider's measured tail: gpt-6-luna answers in 2.5–5 s but single turns reached
 13.1 s and 23.5 s, and at 10 s the owner heard "समझने वाली सेवा अभी जवाब नहीं दे रही है" mid-list. A
-slow turn costs a second of waiting; a killed turn costs the batch.
+local `.env` carried 4 s/6 s and Azure was abandoned at 4.0 s while its 200 landed at 5.9 s, so
+`Settings` clamps the three timeouts to 10/15/15 s and `main.py` logs the effective `routing:` line.
+Usage is charged from the provider's own `usage` block; `len//4` is only the fallback.
 
-A local `.env` copied from an older `.env.example` still carried 4 s/6 s, and Azure was abandoned at
-`no answer within 4.0s` while its own 200 landed at 5.9 s — the paid model looked switched off.
-`Settings` clamps the three timeouts to floors of 10/15/15 s (`PROVIDER_TIMEOUT_FLOOR` in
-`app/config.py`), and `app/main.py` logs one startup line, `routing: priority=… azure=<deployment>@
-<endpoint> vision=… timeout=…s plan_deadline=…s`, so the effective values are readable instead of
-guessed. Verified with the 4 s/6 s values exported: the line reported 10/15 and 4/4 eval turns went
-to azure-oss.
+## Camera reads and setup answers (2026-12-11)
+`vision.scan` is one attempt per model inside `vision_total_seconds` (20 s; each attempt timed
+`min(15 s, budget left)`; another model only with ≥4 s left). `camera.waitForFrame` returns `null` at
+its deadline instead of the empty video, `grabFrame` waits 8 s for a first frame and retries once, and
+`takePhoto` speaks `copy.cameraOff` rather than going quiet. `setup.context()` carries `queued_items`
+and a `next_step` from `slots.pending_question`, `prompt.py` prints them, `_without_generic_ask` drops
+"start the shop" from a mid-queue reply, and `setup_status` names the queued lines (count only when
+the turn asked "kitne"). No `reading` socket hint: the client union is `src/lib/live.ts`, so
+`takePhoto` sets `phase='thinking'` itself.
 
 ## Routing budget is a runaway guard, not a quota (2026-12-10)
 Azure's daily token ceiling in `backend/app/routing/catalog.py` is ~50M (was 800k, which let the ~17k
 token post-setup prompt through only ~47 turns a day and silently dropped Azure after that — it
 looked like "Azure not being called"). A budget gate sits far above real use so it only trips on
 runaway loops; when it does, `available()` logs the reason and /api/routing shows `exhausted_since`.
-Never drop a provider silently again. Usage is charged from the provider's own `usage` block
-(`OpenAICompatClient.last_usage`); `len//4` is only the fallback.
+Never drop a provider silently again.
 
 ## Production Postgres is the Supabase Mumbai project ytcbxvygbijmlamrcwjl (2026-12-10)
 Production `DATABASE_URL` is the Supavisor pooler `aws-0-ap-south-1.pooler.supabase.com`, tenant

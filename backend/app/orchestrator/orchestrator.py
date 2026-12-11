@@ -1213,8 +1213,17 @@ class Orchestrator:
             return response
         question = slots.ask_next(db, shop.id, session.language)
         if question and question not in response.reply:
-            response.reply = f"{response.reply} {question}"
+            reply = self._without_generic_ask(response.reply, session.language)
+            response.reply = f"{reply} {question}" if reply else question
         return response
+
+    @staticmethod
+    def _without_generic_ask(reply: str, language: str) -> str:
+        """Drop the "start the shop" line: mid-queue the answer is the queue's question, not it."""
+        for generic in (messages.setup_needs_stock(language), messages.setup_ask_more(language)):
+            if generic and generic in reply:
+                reply = reply.replace(generic, " ")
+        return " ".join(reply.split())
 
     @staticmethod
     def _wants_close(transcript: str) -> bool:

@@ -104,8 +104,11 @@ class Settings(BaseSettings):
     # A shelf read returns ~360 tokens of JSON; 900 let a confused model ramble for seconds longer.
     vision_max_tokens: int = 600
     # gpt-6-luna reads a shelf photo in 8-13 s (it reasons first, ~500 output tokens), against 4.3 s
-    # for the gpt-4.1-mini this replaced; 15 s left no room for the tail.
-    vision_timeout_seconds: float = 25.0
+    # for the gpt-4.1-mini this replaced. One attempt gets this much, and the whole read (all models)
+    # gets `vision_total_seconds`: a phone photo once spent 50 s across two models tried twice, and
+    # the owner re-asked by hand because silence looked like a dead app.
+    vision_timeout_seconds: float = 15.0
+    vision_total_seconds: float = 20.0
     provider_retry_backoff_seconds: float = 0.5
     # Wall clock for the whole plan stage (all models together). Past this the turn answers with an
     # apology instead of stalling the voice. Two models at up to 25 s each do not fit in less.
@@ -174,6 +177,8 @@ class Settings(BaseSettings):
         self.provider_timeout_seconds = max(self.provider_timeout_seconds, PROVIDER_TIMEOUT_FLOOR)
         self.plan_deadline_seconds = max(self.plan_deadline_seconds, PLAN_DEADLINE_FLOOR)
         self.vision_timeout_seconds = max(self.vision_timeout_seconds, VISION_TIMEOUT_FLOOR)
+        # The whole read has to leave room for at least one attempt, or the camera never answers.
+        self.vision_total_seconds = max(self.vision_total_seconds, self.vision_timeout_seconds)
         return self
 
     def tts_speaker(self, language: str | None) -> str:

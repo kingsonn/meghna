@@ -25,6 +25,12 @@ const hadStoredLanguage =
   typeof window !== 'undefined' && window.localStorage.getItem(LANG_KEY) !== null;
 /** Where the live session id is parked, so a reload continues the same conversation. */
 const SESSION_KEY = 'meghna.session';
+/**
+ * How long a camera that is opening gets to deliver its first frame. A phone's rear lens takes
+ * 1.5-3 s warm and longer on the very first use, when the permission prompt is holding the stream;
+ * the old 2.5 s deadline gave up on the first photo and answered only when the owner asked again.
+ */
+const FIRST_FRAME_MS = 8000;
 
 /**
  * The counter has no sleeping state. It stays on the ear the whole shift: after a turn the next
@@ -171,15 +177,17 @@ function Counter() {
     );
   }, [goQuiet, refuseMic]);
 
-  /** One still from the live preview, for a reply that asked for a photo. */
+  /** One still from the preview; the first frame may take seconds on a phone camera. */
   const grabFrame = useCallback(async (): Promise<Blob | null> => {
+    // A live stream has a frame already; a camera that was just opened (or is still answering the
+    // permission prompt) needs up to FIRST_FRAME_MS, and a phone's rear lens is the slow case.
     let video = await waitForFrame(videoRef.current, 0);
-    if (!video || !video.videoWidth) {
+    if (!video) video = await waitForFrame(videoRef.current, FIRST_FRAME_MS);
+    if (!video) {
       await startCamera();
-      // No fixed sleep: wait for the first frame the camera actually delivers.
-      video = await waitForFrame(videoRef.current);
+      video = await waitForFrame(videoRef.current, FIRST_FRAME_MS);
     }
-    if (!video || !video.videoWidth) return null;
+    if (!video) return null;
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 900 / video.videoWidth);
     canvas.width = Math.round(video.videoWidth * scale);
@@ -197,14 +205,23 @@ function Counter() {
    */
   const takePhoto = useCallback(
     async (purpose: CameraPurpose, language: Language) => {
+      // The ear stays shut until the read-back: a socket turn competing with the photo would send
+      // half a sentence up while the still is in flight.
+      liveRef.current?.stopCapture();
+      earRef.current?.setMode('off');
+      setPhase('thinking');
       const frame = await grabFrame();
       if (!frame) {
+        // Say it once instead of going silent: to the owner a dead screen and a dead app look alike.
+        setLastStatus('error');
+        setPhase('speaking');
+        await speechRef.current.speakAsync(copy.cameraOff, language);
         goQuiet();
         return;
       }
       await turnRef.current((sessionId) => sendCameraFrame({ sessionId, image: frame, purpose, language }));
     },
-    [goQuiet, grabFrame],
+    [copy.cameraOff, goQuiet, grabFrame],
   );
 
   const handleTurn = useCallback(
@@ -230,6 +247,10 @@ function Counter() {
       if (body.language !== asked) setLanguage(body.language);
       setPhase('speaking');
 
+      // A camera reply is a request: open the lens now, under the words being spoken, so the still
+      // does not wait on a camera that would otherwise start only after the last sentence.
+      if (body.camera) void startCamera();
+
       // One utterance per line: a hot line is served from its stored audio at once, instead of
       // waiting for both sentences to be synthesized in a single round trip.
       await speechRef.current.speakAsync(body.reply, body.language);
@@ -253,7 +274,7 @@ function Counter() {
       // same continuous conversation a laptop has.
       await resumeEarRef.current('followup');
     },
-    [ensureSession, goQuiet, listenForCommand, takePhoto],
+    [ensureSession, goQuiet, listenForCommand, startCamera, takePhoto],
   );
   turnRef.current = handleTurn;
 

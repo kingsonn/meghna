@@ -436,6 +436,10 @@ SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shel
 Current setup state:
 {state}
 
+`queued_items` is the list he is filling right now. An entry with `missing: "price"` (or `"quantity"`,
+`"pack"`) is a line already on the list waiting for that one field: ask only for it, and never tell him
+to start the shop because the shelf looks empty — the queue is the work in progress.
+
 Next thing to do if nothing new was said: {next_step}"""
 
 READY_SETUP = "The shop is open and the shelf has stock. Normal bookkeeping applies."
@@ -458,6 +462,7 @@ def _setup_section(shop_context: dict[str, Any]) -> str:
                 "status": state.get("status"),
                 "items_count": state.get("items_count", 0),
                 "on_shelf": state.get("on_shelf", []),
+                "queued_items": state.get("queued_items", []),
             },
             ensure_ascii=False,
         ),

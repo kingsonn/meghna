@@ -169,8 +169,8 @@ def test_vision_falls_back_to_the_next_model_and_logs_every_attempt(monkeypatch)
         rows = db.scalars(
             select(ModelUsage).where(ModelUsage.task == "vision").order_by(ModelUsage.id)
         ).all()
-    assert [row.provider for row in rows] == ["azure", "azure", "cerebras"], "one retry per model, then fallback"
-    assert [row.ok for row in rows] == [False, False, True]
+    assert [row.provider for row in rows] == ["azure", "cerebras"], "one look per model, then fallback"
+    assert [row.ok for row in rows] == [False, True]
     assert rows[-1].tokens_in == 11 and rows[-1].tokens_out == 7
 
 

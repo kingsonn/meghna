@@ -43,19 +43,21 @@ export function attach(video: HTMLVideoElement, stream: MediaStream): Promise<vo
 
 /**
  * Waits until the stream has actually delivered a frame. A phone's rear camera takes 1.5–3 s to warm
- * up, a laptop's is ready at once; a fixed sleep is either too long or too short, so wait for the
- * frame itself and give up quietly at the deadline (the caller reports a missing frame).
+ * up and longer the very first time (the permission prompt holds it), a laptop's is ready at once;
+ * a fixed sleep is either too long or too short, so wait for the frame itself. `null` at the
+ * deadline, never the empty video: a caller that gets the video believes it has a picture.
  */
 export function waitForFrame(
   video: HTMLVideoElement | null,
   timeoutMs = 2500,
 ): Promise<HTMLVideoElement | null> {
-  if (!video || (video.videoWidth > 0 && video.readyState >= 2)) return Promise.resolve(video);
+  if (!video) return Promise.resolve(null);
+  if (video.videoWidth > 0 && video.readyState >= 2) return Promise.resolve(video);
   const deadline = Date.now() + timeoutMs;
   return new Promise((resolve) => {
     const check = () => {
       if (video.videoWidth > 0 && video.readyState >= 2) return resolve(video);
-      if (Date.now() >= deadline) return resolve(video);
+      if (Date.now() >= deadline) return resolve(null);
       window.setTimeout(check, 60);
     };
     check();

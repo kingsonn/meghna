@@ -124,14 +124,20 @@ def shelf(db: Session, shop_id: int, limit: int = 20) -> list[dict[str, Any]]:
 
 def context(db: Session, shop: Shop, language: Language) -> dict[str, Any]:
     """What the model needs to run the setup conversation, as plain JSON."""
+    from app.agent import slots  # local: the queue is the agent's, and it reads this service
+
     row = current(db, shop)
     items = shelf(db, shop.id)
+    queue = slots.load(db, shop.id)
     return {
         "status": row.status,
         "items_count": row.items_count,
         "on_shelf": items,
+        # The queue is what he is saying right now: mid-collection the shelf is empty while the
+        # lines he just named wait for a price, and that is the state the planner has to answer from.
+        "queued_items": slots.queued_lines(queue),
         "opening_question": messages.setup_intro(owner_name=shop.owner_name, language=language),
-        "next_step": _next_step(row, len(items), language),
+        "next_step": slots.pending_question(queue, language) or _next_step(row, len(items), language),
     }
 
 

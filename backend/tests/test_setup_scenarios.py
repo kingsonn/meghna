@@ -51,13 +51,13 @@ class _Planner:
 
     name = "fake"
 
-    def __init__(self, tool, arguments):
-        self._tool, self._arguments = tool, arguments
+    def __init__(self, tool, arguments, reply=""):
+        self._tool, self._arguments, self._reply = tool, arguments, reply
 
     def plan(self, **_kwargs):
         from app.providers.base import Plan
 
-        return Plan(tool=self._tool, arguments=self._arguments)
+        return Plan(tool=self._tool, arguments=self._arguments, reply=self._reply)
 
 
 def _seed_queue(lines, language="hi") -> None:
@@ -296,6 +296,64 @@ def test_a_question_is_answered_and_the_queue_question_rides_along(client, empty
     assert "atta" in answered["reply"]  # the open slot is still asked
     with SessionLocal() as db:
         assert slots.load(db, _shop(db).id)["items"][0]["price_paise"] == 0
+
+
+def test_a_price_turn_asks_the_queue_and_never_to_start_the_shop(
+    client, empty_shop, scratchpad, monkeypatch
+):
+    """The exact complaint: "add 3 notebooks and 50 pens" read every answer as "start the shop"."""
+    from app import messages
+    from app.api import routes
+
+    monkeypatch.setattr(
+        routes.orchestrator,
+        "reasoning",
+        _Planner(
+            "setup_add_stock",
+            {
+                "items": [
+                    {"name": "notebook", "quantity": 3, "unit": "pc", "price_paise": 0},
+                    {"name": "pen", "quantity": 50, "unit": "pc", "price_paise": 0},
+                ]
+            },
+            # The old prompt handed every mid-queue turn this line as `next_step`, so the model said it.
+            reply=messages.setup_needs_stock("hi"),
+        ),
+    )
+    sid = _session(client)
+
+    first = _turn(client, sid, "teen notebook aur pachaas pen stock mein daal do")
+    second = _turn(client, sid, "25 rupaye")
+    third = _turn(client, sid, "2 rupaye")
+
+    for body in (first, second):
+        assert "शुरू कर" not in body["reply"], "the queue is mid-collection, not a reason to open the shop"
+        assert body["reply"].count("?") == 1, "one question at a time, not the open slot after a lecture"
+    assert "notebook" in first["reply"]
+    assert "pen" in second["reply"]
+    assert third["status"] == "needs_confirmation"
+
+
+def test_the_queue_status_reads_the_list_by_name_and_counts_only_when_asked(
+    client, empty_shop, scratchpad, monkeypatch
+):
+    from app.api import routes
+
+    _seed_queue(
+        [
+            {"name": "notebook", "quantity": 3, "unit": "pc", "price_paise": 0},
+            {"name": "pen", "quantity": 50, "unit": "pc", "price_paise": 200},
+        ]
+    )
+    monkeypatch.setattr(routes.orchestrator, "reasoning", _Planner("setup_status", {}))
+    sid = _session(client)
+
+    body = _turn(client, sid, "mere paas kya kya hai?")
+    assert "notebook" in body["reply"] and "pen" in body["reply"]
+    assert "सामान हैं" not in body["reply"], "two queued lines are not two items of stock"
+
+    counted = _turn(client, sid, "kitne item hain?")
+    assert "दो सामान" in counted["reply"]
 
 
 # 9. Closing with an unfinished draft ---------------------------------------

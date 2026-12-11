@@ -224,12 +224,16 @@ def _cerebras(settings, spec):
         api_key=settings.cerebras_api_key or "",
         model=settings.cerebras_vision_model,
         timeout=settings.vision_timeout_seconds,
-        attempts=settings.provider_max_attempts,
+        attempts=1,
         max_tokens=settings.vision_max_tokens,
     )
 
 
 _CLIENTS = {"azure": _azure, "cerebras": _cerebras}
+
+# Below this many seconds left in the read budget another model cannot answer in time, so the turn
+# says the photo was unclear instead of opening a call it will have to abandon.
+_MIN_ATTEMPT_SECONDS = 4.0
 
 
 def _featureless(image: bytes) -> bool:
@@ -268,69 +272,79 @@ def scan(
         raise ProviderError("No vision model has budget left today")
 
     last_error: str = "vision_unavailable"
+    # One wall clock for the whole read: the owner is waiting with the camera on, and two models
+    # tried twice each at 25 s is two minutes of silence (a phone frame once took 50 s and the turn
+    # was re-asked by hand). Every attempt gets whatever is left of the budget.
+    deadline = time.monotonic() + settings.vision_total_seconds
+    logger.info(
+        "%s camera read: %d KB, %d candidate model(s)",
+        purpose,
+        max(1, len(image) // 1024),
+        len(candidates),
+    )
     for spec in candidates:
         build = _CLIENTS.get(spec.provider)
         if build is None:
             continue
-        client = build(settings, spec)
-        for attempt in (1, 2):
-            started = time.monotonic()
-            unreadable = False
-            try:
-                raw, tokens_in, tokens_out = client.read_structured(
-                    image=image,
-                    mime_type=mime_type,
-                    instruction=instruction,
-                    schema=schema,
-                )
-                parsed = model.model_validate_json(raw)
-                if isinstance(parsed, CatalogScan):
-                    kept = [line for line in parsed.items if line.confidence >= _MIN_CONFIDENCE]
-                    if len(kept) != len(parsed.items):
-                        logger.info(
-                            "vision: dropped %d unreadable line(s) below confidence %d",
-                            len(parsed.items) - len(kept),
-                            _MIN_CONFIDENCE,
-                        )
-                    parsed.items = kept
-                if isinstance(parsed, CatalogScan) and not parsed.items:
-                    unreadable = True
-                    raise ProviderError("nothing readable in that photo")
-                if isinstance(parsed, CashScan) and not parsed.notes:
-                    unreadable = True
-                    raise ProviderError("no notes readable in that photo")
-                usage_service.record(
-                    db,
-                    provider=spec.provider,
-                    model=spec.model,
-                    task="vision",
-                    tokens_in=tokens_in,
-                    tokens_out=tokens_out,
-                    credits=0,
-                    latency_ms=int((time.monotonic() - started) * 1000),
-                    ok=True,
-                    shop_id=shop_id,
-                )
-                return parsed
-            except (ProviderError, ValidationError, ValueError, json.JSONDecodeError) as exc:
-                last_error = getattr(exc, "code", "vision_failed") or "vision_failed"
-                logger.warning("%s vision attempt %s failed on %s: %s", purpose, attempt, spec.key, exc)
-                usage_service.record(
-                    db,
-                    provider=spec.provider,
-                    model=spec.model,
-                    task="vision",
-                    tokens_in=0,
-                    tokens_out=0,
-                    credits=0,
-                    latency_ms=int((time.monotonic() - started) * 1000),
-                    ok=False,
-                    error_code=last_error,
-                    shop_id=shop_id,
-                )
-                # The same photo gives the same empty answer on a second look. A retry only spends
-                # another five seconds of the owner's time, so try the next model instead.
-                if unreadable:
-                    break
+        remaining = deadline - time.monotonic()
+        if remaining < _MIN_ATTEMPT_SECONDS:
+            last_error = "vision_budget_spent"
+            logger.warning("%s vision budget spent before %s", purpose, spec.key)
+            break
+        started = time.monotonic()
+        try:
+            client = build(settings, spec)
+            client.timeout = min(float(settings.vision_timeout_seconds), remaining)
+            raw, tokens_in, tokens_out = client.read_structured(
+                image=image,
+                mime_type=mime_type,
+                instruction=instruction,
+                schema=schema,
+            )
+            parsed = model.model_validate_json(raw)
+            if isinstance(parsed, CatalogScan):
+                kept = [line for line in parsed.items if line.confidence >= _MIN_CONFIDENCE]
+                if len(kept) != len(parsed.items):
+                    logger.info(
+                        "vision: dropped %d unreadable line(s) below confidence %d",
+                        len(parsed.items) - len(kept),
+                        _MIN_CONFIDENCE,
+                    )
+                parsed.items = kept
+            if isinstance(parsed, CatalogScan) and not parsed.items:
+                raise ProviderError("nothing readable in that photo")
+            if isinstance(parsed, CashScan) and not parsed.notes:
+                raise ProviderError("no notes readable in that photo")
+            usage_service.record(
+                db,
+                provider=spec.provider,
+                model=spec.model,
+                task="vision",
+                tokens_in=tokens_in,
+                tokens_out=tokens_out,
+                credits=0,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                ok=True,
+                shop_id=shop_id,
+            )
+            return parsed
+        except (ProviderError, ValidationError, ValueError, json.JSONDecodeError) as exc:
+            last_error = getattr(exc, "code", "vision_failed") or "vision_failed"
+            logger.warning("%s vision failed on %s: %s", purpose, spec.key, exc)
+            usage_service.record(
+                db,
+                provider=spec.provider,
+                model=spec.model,
+                task="vision",
+                tokens_in=0,
+                tokens_out=0,
+                credits=0,
+                latency_ms=int((time.monotonic() - started) * 1000),
+                ok=False,
+                error_code=last_error,
+                shop_id=shop_id,
+            )
+            # A timed-out or broken model hands over to the next candidate; so does an unreadable
+            # frame, because the same photo gives the same empty answer on a second look.
     logger.warning("%s vision gave up after every candidate: %s", purpose, last_error)
     raise ProviderError(f"The camera read failed ({last_error})")

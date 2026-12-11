@@ -1076,13 +1076,19 @@ def _reorder_suggest(ctx: ToolContext, args: ReorderArgs) -> ToolResult:
 
 def _setup_status(ctx: ToolContext, args: SetupStatusArgs) -> ToolResult:
     state = setup.context(ctx.db, ctx.shop, ctx.language)
-    queued = slots.load(ctx.db, ctx.shop.id).get("items") or []
+    queued = state.get("queued_items") or []
     if state["on_shelf"]:
         reply = messages.setup_shelf(items=state["on_shelf"], language=ctx.language)
     elif queued:
-        # "How many items do I have?" on a shelf nothing is written to yet is about the list he just
-        # said, not about zero: 15 soaps waiting for their turn are still 15.
-        reply = messages.setup_progress(items_count=len(queued), language=ctx.language)
+        # A shelf nothing is written to yet: the list he just said is the answer. Name the lines, and
+        # speak a bare count only when he asked for one ("kitne item hain").
+        if any(
+            word in ctx.transcript.lower()
+            for word in ("कितने", "किती", "कितना", "kitne", "kitni", "kitna", "how many")
+        ):
+            reply = messages.setup_progress(items_count=len(queued), language=ctx.language)
+        else:
+            reply = messages.setup_queue(items=queued, language=ctx.language)
     else:
         reply = messages.setup_needs_stock(ctx.language)
     return ToolResult(reply=reply, data={"setup": state, "lifecycle": lifecycle.state(ctx.db, ctx.shop).value})
