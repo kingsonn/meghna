@@ -79,6 +79,11 @@ param smtpPassword string = ''
 param smtpFrom string = ''
 
 @description('Turn timeouts. Never ship one under the provider\'s measured tail (see .mlai/DECISIONS.md).')
+// Supabase's session pooler admits 15 clients for the project, so one api process keeps 4 + 2 at
+// most: a rolling deploy (two revisions briefly) fits in 12 and leaves room for the pooler itself.
+param dbPoolSize int = 4
+param dbMaxOverflow int = 2
+
 param providerTimeoutSeconds int = 25
 param planDeadlineSeconds int = 30
 param visionTimeoutSeconds int = 25
@@ -114,10 +119,11 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      // Multiple: a deploy adds a revision and leaves the old one standing, so a bad revision is
-      // one traffic-weight change away from undone instead of a redeploy. The old revisions are
-      // deactivated once the new one is proven (README: Rollback).
-      activeRevisionsMode: 'Multiple'
+      // Single: only one revision serves, so no retired revision keeps a DB pool open against the
+      // 15-client Supabase pooler (2026-12-11: a Multiple app with seven live revisions could not
+      // start the next one). Rollback is `containerapp update --image <previous tag>`, which is one
+      // command and keeps the same revision count.
+      activeRevisionsMode: 'Single'
       ingress: {
         external: false
         targetPort: 8000
@@ -173,6 +179,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           env: [
             { name: 'PORT', value: '8000' }
             { name: 'DATABASE_URL', secretRef: 'database-url' }
+            { name: 'DB_POOL_SIZE', value: string(dbPoolSize) }
+            { name: 'DB_MAX_OVERFLOW', value: string(dbMaxOverflow) }
             { name: 'AZURE_API_KEY', secretRef: 'azure-api-key' }
             { name: 'AZURE_TEXT_ENDPOINT', value: azureTextEndpoint }
             { name: 'AZURE_TEXT_DEPLOYMENT', value: azureTextDeployment }
@@ -240,7 +248,9 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      activeRevisionsMode: 'Multiple'
+      // A deploy adds a revision and the previous one is stood down (single mode): no retired
+      // revision keeps a DB pool open. Rollback is `containerapp update --image <previous tag>`.
+      activeRevisionsMode: 'Single'
       ingress: {
         external: true
         targetPort: 80
