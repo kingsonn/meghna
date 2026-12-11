@@ -26,8 +26,12 @@ class Settings(BaseSettings):
     # A pooled connection is cheap to keep and expensive to re-check (one round trip each). Recycle
     # before the server idle timeout closes it server-side.
     db_pool_recycle_seconds: int = 300
-    db_pool_size: int = 10
-    db_max_overflow: int = 20
+    # Supabase's session pooler admits 15 clients for the whole project, so one process must never
+    # reserve all of them: at 10 + 20 a single revision could, and the next revision to start died at
+    # startup with EMAXCONNSESSION while the old one was still draining. Two overlapping revisions
+    # (a rolling deploy) now fit in 12 with room for the pooler's own clients.
+    db_pool_size: int = 4
+    db_max_overflow: int = 2
     # How long a read-mostly answer (today's totals, setup state, hot audio) is reused in process.
     turn_cache_seconds: int = 60
 
