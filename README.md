@@ -101,18 +101,20 @@ Three layers, one database, and a strict rule about which layer may decide what.
 
 Each skill owns a disjoint set of registered tools, a one-line description that is always in the prompt, and a body that only loads when the skill is selected. The registry refuses to start if two skills claim the same tool, which is what keeps “who is allowed to do this” answerable.
 
-| Skill | What it is for | Example |
-|---|---|---|
-| `sale` | Cart, total, payment, bill edits | “do Maggi aur ek Parle-G, cash” |
-| `khata` | Customers, credit, repayments | “Ramesh ke khate mein 500 likh do” |
-| `catalogue` | Products, prices, aliases, photo intake | “Parle-G ka price 12 kar do” |
-| `stock` | Shelf counts, deliveries, adjustments | “kitna stock bacha hai?” |
-| `order` | Purchase orders to suppliers, customer orders | “Ramesh ko do box Maggi mangwa do” |
-| `supplier` | Supplier bills, cards, replies | “Sharma ji ka bill padho” + photo |
-| `inbox` | What is waiting on the owner | “kya pending hai?” |
-| `memory` | Remember and recall shop facts | “yaad rakho Sharma ji Tuesday aate hain” |
-| `setup` | First-run shelf, in its own gated mode | first launch |
-| `general` | Facts, day brief, control | “aaj ka hisaab sunao” |
+| Skill | Tools | What it is for | Example |
+|---|---|---|---|
+| `sale` | 9 | Cart, total, payment, bill edits | “do Maggi aur ek Parle-G, cash” |
+| `khata` | 5 | Customers, credit, repayments | “Ramesh ke khate mein 500 likh do” |
+| `catalogue` | 8 | Products, prices, aliases, photo intake | “Parle-G ka price 12 kar do” |
+| `stock` | 6 | Shelf counts, deliveries, adjustments | “kitna stock bacha hai?” |
+| `order` | 8 | Purchase orders to suppliers, customer orders | “Ramesh ko do box Maggi mangwa do” |
+| `supplier` | 9 | Supplier bills, cards, replies | “Sharma ji ka bill padho” + photo |
+| `inbox` | 4 | What is waiting on the owner | “kya pending hai?” |
+| `memory` | 3 | Remember and recall shop facts | “yaad rakho Sharma ji Tuesday aate hain” |
+| `setup` | 5 | First-run shelf, in its own gated mode | first launch |
+| `general` | 8 | Facts, day brief, control | “aaj ka hisaab sunao” |
+
+Ten skills own 65 of the 67 registered tools; the other two (`record_purchase`, `add_catalog_batch`) are hidden helpers the setup and catalogue skills reach for internally, never the planner directly.
 
 Setup is the only mode left in `app/engine/modes.py`: it gates the first-run conversation so the shelf is built before anything else. Every other turn is decided by intent.
 
