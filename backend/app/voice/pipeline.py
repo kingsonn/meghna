@@ -34,7 +34,7 @@ from pipecat.transports.websocket.fastapi import (
 
 from app import messages
 from app.config import Settings
-from app.db import SessionLocal, turn_scope
+from app.db import SessionLocal, retry_once, turn_scope
 from app.models import Shop
 from app.services import reply_templates
 from app.services.reply_templates import LANGUAGE_CODES
@@ -191,7 +191,10 @@ class MeghnaProcessor(FrameProcessor):
         db = SessionLocal()
         self._turn_db = db
         try:
-            shop = db.get(Shop, self._shop_id)
+            shop = retry_once(db, lambda: db.get(Shop, self._shop_id))
+            # The row, not this object, is the truth: an HTTP turn (the phone's own fallback, a
+            # second tab, the other worker) may have written since the socket opened.
+            retry_once(db, lambda: self._store.refresh(db, self._session))
             response = self._orchestrator_factory().handle_turn(
                 db=db, shop=shop, session=self._session, transcript=text
             )
@@ -298,6 +301,9 @@ def build_pipeline(
             audio_in_sample_rate=SAMPLE_RATE,
             audio_out_sample_rate=SAMPLE_RATE,
         ),
+        # A quiet shop keeps its socket: the 300 s default hung up between customers and the next
+        # breath paid a reconnect. The serializer's own 45 s ping/pong still closes a dead one.
+        idle_timeout_secs=None,
     )
     return task, control
 

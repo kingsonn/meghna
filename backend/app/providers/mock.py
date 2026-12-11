@@ -45,6 +45,10 @@ CHECK_CASH_WORDS = (
     "note gino", "cash gino", "paisa gino", "notes dekho", "cash dekho",
     "नोट गिनो", "नोट देखो", "कैश गिनो", "पैसे गिनो", "नोटा मोजा",
 )
+SCAN_CARD_WORDS = (
+    "card dikhao", "card dikhata", "card dikha", "card padho", "scan card", "visiting card",
+    "कार्ड दिखाओ", "कार्ड दिखाता", "कार्ड पढ़ो", "कार्ड दाखवा", "कार्ड वाच", "कार्ड",
+)
 SHOP_WORDS = (
     "shop", "dukan", "dukaan", "hisaab", "hisab", "report", "summary", "kaise chal",
     "kitni sale", "aaj", "today", "how was",
@@ -491,6 +495,8 @@ class MockReasoningProvider:
                 arguments["payment_mode"] = _payment_mode(text)
             return Plan(tool="start_sale", arguments=arguments)
         if any(word in text for word in SUPPLIER_WORDS):
+            if any(word in text for word in SCAN_CARD_WORDS):
+                return Plan(tool="scan_supplier", arguments={})
             return Plan(tool="go_suppliers", arguments={})
         if any(word in text for word in ADD_PRODUCT_WORDS) or (
             any(word in text for word in PRICE_CHANGE_WORDS) and _amount_paise(tokens)
@@ -641,6 +647,8 @@ def _catalog_plan(text: str, tokens: list[str], language: Language) -> Plan | No
 
 def _suppliers_plan(text: str, tokens: list[str], language: Language) -> Plan | None:
     phrase = _phrase_without(tokens, SUPPLIER_STOP)
+    if any(word in text for word in SCAN_CARD_WORDS):
+        return Plan(tool="scan_supplier", arguments={})
     if spoken.says(text, SUPPLIER_DUES_WORDS):
         return Plan(tool="supplier_dues", arguments={})
     if spoken.says(text, SUPPLIER_PAY_WORDS) and _amount_paise(tokens, limit=10**9) and phrase:

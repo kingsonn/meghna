@@ -18,6 +18,7 @@ Two writers, one reader, and the reader is what makes it feel alive:
 from __future__ import annotations
 
 import logging
+import statistics
 import unicodedata
 from typing import Any
 
@@ -41,6 +42,12 @@ RRF_K = 10.0
 # not an answer at all — it is the nearest of the irrelevant.
 SEMANTIC_FLOOR = 0.06
 
+# Cosine scores are compressed: on this embedder an unrelated note still sits within a few points of
+# the best one, which is how "where did I keep the spare bulbs" came back as every note the shop had.
+# So the floor is measured against the shop's own spread — a note has to be a real outlier, not just
+# the runner-up — instead of against a fixed distance from the best.
+SEMANTIC_SIGMA = 1.5
+
 # How far behind the best note still counts as "about the same thing", as a fraction of the best
 # fused score. Keeps a shop of hundreds of notes from answering every question with something.
 KEEP_RATIO = 0.55
@@ -61,15 +68,34 @@ _RECALL_SQL = text(_RECALL_COLUMNS.format(keyword="ts_rank_cd(search, :tsquery)"
 _RECALL_SQL_BY_MEANING = text(_RECALL_COLUMNS.format(keyword="0.0"))
 
 
+# Words every question carries and no note answers. "Where did I keep the spare padlock keys?"
+# matched a note about a scale because both hold "the": a stopword is not a topic.
+_STOPWORDS = {
+    # English
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "am", "do", "did", "does",
+    "i", "me", "my", "we", "our", "you", "your", "it", "its", "of", "to", "in", "on", "at",
+    "for", "with", "about", "and", "or", "but", "what", "which", "who", "where", "when", "how",
+    "that", "this", "there", "here", "have", "has", "had", "can", "could", "will", "would",
+    "should", "any", "some", "please", "tell", "said", "say", "know", "remember", "noted",
+    # Hindi / Marathi (both scripts of the everyday words)
+    "ka", "ki", "ke", "ko", "se", "mein", "me", "hai", "hain", "tha", "thi", "the", "ho",
+    "kya", "kaun", "kahan", "kab", "kaise", "aur", "ya", "par", "bhi", "toh", "to", "jo",
+    "क्या", "कौन", "कहां", "कहाँ", "कब", "कैसे", "का", "की", "के", "को", "से", "में", "मे",
+    "है", "हैं", "था", "थी", "थे", "हो", "और", "या", "पर", "भी", "तो", "जो", "कुछ", "बताओ",
+    "काय", "कोण", "कुठे", "केव्हा", "कसे", "आणि", "किंवा", "मध्ये", "आहे", "आहेत", "होते",
+}
+
+
 def _tsquery(query: str) -> str:
-    """Every word OR-ed, in the language it was said in.
+    """Every content word OR-ed, in the language it was said in.
 
     `plainto_tsquery` joins the words with AND, so "aata kaun deta hai" matched nothing at all. The
     words are split on whitespace and punctuation — a combining mark stays inside its word, so
     Devanagari, Marathi and Latin all keep whole words — and each is quoted so a stray operator
-    cannot change the meaning.
+    cannot change the meaning. A word every question carries ("the", "kya", "में") is not a topic:
+    OR-ed in, it matches every note that happens to hold it, so stopwords are dropped first.
     """
-    words = _words(query)
+    words = [word for word in _words(query) if word.casefold() not in _STOPWORDS]
     if not words:
         return ""
     return " | ".join(f"'{word}'" for word in words)
@@ -193,14 +219,14 @@ def recall(
     for rank, row in enumerate(by_keyword):
         row["score"] += 1.0 / (RRF_K + rank)
 
-    # A note is a candidate only if it touched a word or sits near the best by meaning. Without this
+    # A note is a candidate only if it touched a word or really is nearest by meaning. Without this
     # every note gets a rank in both lists and so a fused score, and a question the shop never
-    # answered would come back with the least-unrelated note as if it were the answer.
-    scored = [
-        row
-        for row in scored
-        if row["keyword"] > 0 or row["semantic"] >= top_semantic - SEMANTIC_FLOOR
-    ]
+    # answered would come back with the least-unrelated note as if it were the answer. The meaning
+    # cut is the shop's own spread: the best note has to stand clear of the pack, not merely lead it.
+    semantic_values = [row["semantic"] for row in scored]
+    spread = statistics.pstdev(semantic_values) if len(semantic_values) > 1 else 0.0
+    cutoff = max(top_semantic - SEMANTIC_FLOOR, statistics.fmean(semantic_values) + SEMANTIC_SIGMA * spread)
+    scored = [row for row in scored if row["keyword"] > 0 or row["semantic"] >= cutoff]
     scored.sort(key=lambda row: (row["score"], row["created_at"]), reverse=True)
     return [{**row, "matched_words": row["keyword"] > 0} for row in scored[:limit]]
 
@@ -211,7 +237,7 @@ def word_hits(content: str, asked: str) -> int:
     The ranking treats a hit on "the" the same as a hit on "timing"; choosing between two notes the
     owner offered needs the count, not the weight, so the note that shares more of her words wins.
     """
-    words = {word.lower() for word in _words(asked) if len(word) > 1}
+    words = {word.lower() for word in _words(asked) if len(word) > 1 and word.casefold() not in _STOPWORDS}
     text = content.lower()
     return sum(1 for word in words if word in text)
 

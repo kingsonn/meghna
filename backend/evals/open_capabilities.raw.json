@@ -1,0 +1,1094 @@
+[
+ {
+  "id": 1,
+  "group": "A",
+  "title": "Unattributed Multi-Item Batch Sale (Explicit Cash)",
+  "turns": [
+   {
+    "text": "Record a sale of 3 kg potatoes and 2 kg tomatoes, cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Looks up DB prices (Potatoes, Tomatoes), computes total in Python (₹170), stages sale_basket (payment_mode = cash), and asks for confirmation.",
+   "Example Reply: \"3 kg potatoes at ₹30 and 2 kg tomatoes at ₹40 — total ₹170 cash. Confirm?\"",
+   "Bot Step: Commits sales, sale_items, payments, stock_movements, and balanced ledger_entries atomically.",
+   "Example Reply: \"Done. ₹170 cash sale recorded.\""
+  ]
+ },
+ {
+  "id": 2,
+  "group": "A",
+  "title": "Unattributed Sale WITHOUT Cash/UPI Mentioned Mandatory Payment Mode Prompt",
+  "turns": [
+   {
+    "text": "Record a sale of 2 packets of milk and 1 bread loaf."
+   },
+   {
+    "text": "UPI."
+   },
+   {
+    "text": "Haan."
+   }
+  ],
+  "notes": [
+   "Bot Step: Stages 2 Milk + 1 Bread (₹109), sees payment_mode is missing, and strictly asks whether the sale is cash or UPI before proceeding.",
+   "Example Reply: \"2 milk packets and 1 bread loaf comes to ₹109. Is that cash or UPI?\"",
+   "Bot Step: Sets payment_mode = upi and asks for final confirmation.",
+   "Example Reply: \"₹109 via UPI for 2 milk packets and 1 bread loaf. Confirm?\"",
+   "Bot Step: Commits ₹109 UPI sale and updates stock.",
+   "Example Reply: \"Done. ₹109 UPI sale recorded.\""
+  ]
+ },
+ {
+  "id": 3,
+  "group": "A",
+  "title": "Strict Payment Mode Lock — User Interrupts Mid-Prompt with Unrelated Task",
+  "turns": [
+   {
+    "text": "Bill 1 kg sugar and 2 packets of biscuits."
+   },
+   {
+    "text": "Wait, how much khata does Suresh have?"
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: \"1 kg sugar and 2 biscuit packets comes to ₹84. Is that cash or UPI?\"",
+   "Bot Step: Enforces the strict lock—refuses to jump to Suresh's khata until the user specifies cash or UPI (or explicitly cancels the transaction).",
+   "Example Reply: \"First tell me if the ₹84 sale for sugar and biscuits is cash or UPI, and then I'll check Suresh's khata.\"",
+   "Bot Step: Locks payment_mode = cash and confirms the sale.",
+   "Example Reply: \"Got it, ₹84 cash for 1 kg sugar and 2 biscuit packets. Confirm?\"",
+   "Bot Step: Commits ₹84 sale, then immediately answers the deferred khata question.",
+   "Example Reply: \"Sale recorded. And Suresh has ₹550 due in his khata.\""
+  ]
+ },
+ {
+  "id": 4,
+  "group": "A",
+  "title": "Strict Payment Mode Lock — User Cancels the Transaction Mid-Prompt",
+  "turns": [
+   {
+    "text": "3 kg rice."
+   },
+   {
+    "text": "Cancel the transaction."
+   }
+  ],
+  "notes": [
+   "Bot Step: \"3 kg rice comes to ₹156. Is that cash or UPI?\"",
+   "Bot Step: Immediately obeys the explicit cancellation exception, discards the 3 kg rice draft, and clears the lock.",
+   "Example Reply: \"Cancelled the 3 kg rice sale.\""
+  ]
+ },
+ {
+  "id": 5,
+  "group": "A",
+  "title": "Compound Turn — Unattributed Sale (Missing Cash/UPI) + Named Khata Entry",
+  "turns": [
+   {
+    "text": "Add sales of 2 kg potatoes and 1 kg tomatoes, and add 500 in Ramesh's khata."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Haan."
+   }
+  ],
+  "notes": [
+   "Bot Step: Separates the unattributed sale (2 kg potatoes + 1 kg tomatoes = ₹100) from Ramesh's ₹500 khata entry. Because the sale omits cash/UPI, asks for cash or UPI first.",
+   "Example Reply: \"First, 2 kg potatoes and 1 kg tomatoes is ₹100. Is that cash or UPI?\"",
+   "Bot Step: \"₹100 cash for 2 kg potatoes and 1 kg tomatoes. Confirm?\"",
+   "Bot Step: Commits the ₹100 cash sale, then moves to Ramesh's queued khata entry.",
+   "Example Reply: \"Sale recorded. Now, should I add ₹500 udhaar to Ramesh's khata?\"",
+   "Bot Step: Commits ₹500 to Ramesh's khata.",
+   "Example Reply: \"Added ₹500 to Ramesh's khata. His total due is now ₹500.\""
+  ]
+ },
+ {
+  "id": 6,
+  "group": "A",
+  "title": "Explicit Customer Attribution to an Ongoing Unattributed Order (\"Add customer name to this order\")",
+  "turns": [
+   {
+    "text": "2 packets of milk and 1 bread loaf."
+   },
+   {
+    "text": "Add Ramesh as the customer to this order and put it on his khata."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: \"2 milk packets and 1 bread loaf comes to ₹109. Is that cash or UPI?\"",
+   "Bot Step: Converts the unattributed order into a customer-attributed khata sale (customer = Ramesh, payment_mode = khata), satisfying the payment mode requirement via khata.",
+   "Example Reply: \"Assigned to Ramesh on khata: 2 milk and 1 bread for ₹109. Confirm?\"",
+   "Bot Step: Commits sale under Ramesh, deducts stock, and posts ₹109 to Ramesh's khata.",
+   "Example Reply: \"Done. ₹109 billed to Ramesh's khata and stock updated.\""
+  ]
+ },
+ {
+  "id": 7,
+  "group": "A",
+  "title": "Direct Customer Order + Full Khata Attribution in One Breath",
+  "turns": [
+   {
+    "text": "Customer Ramesh ke order ka likho: 2 kg tomato aur 3 kg onion, aur uske khate mein poora order likh do."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Parses customer = Ramesh, 2 kg Tomato + 3 kg Onion = ₹170, payment_mode = khata, and reads back.",
+   "Example Reply: \"Ramesh's order: 2 kg tomato and 3 kg onion, total ₹170 on his khata. Confirm?\"",
+   "Bot Step: Commits sale, deducts 2 kg Tomato and 3 kg Onion, and adds ₹170 to Ramesh's khata.",
+   "Example Reply: \"Recorded ₹170 order in Ramesh's khata and reduced tomato and onion stock.\""
+  ]
+ },
+ {
+  "id": 8,
+  "group": "A",
+  "title": "Khata Entry + Separate Sale (Missing Cash/UPI) in Reverse Order",
+  "turns": [
+   {
+    "text": "Ramesh ke khate mein 500 likho aur ek sale likho 50 tamatar ka."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "UPI."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Confirms Ramesh's ₹500 khata first without mixing the ₹50 tomato sale into Ramesh's account.",
+   "Example Reply: \"Should I add ₹500 to Ramesh's khata first?\"",
+   "Bot Step: Saves Ramesh's ₹500 khata, then asks whether the ₹50 tomato sale is cash or UPI.",
+   "Example Reply: \"Saved ₹500 in Ramesh's khata. Now for the ₹50 tomato sale — is that cash or UPI?\"",
+   "Bot: \"₹50 UPI for tomatoes. Confirm?\"",
+   "Bot Step: Commits ₹50 UPI tomato sale."
+  ]
+ },
+ {
+  "id": 9,
+  "group": "A",
+  "title": "Clearing a Customer's Khata Randomly Mid-Day",
+  "turns": [
+   {
+    "text": "Ramesh ka khata clear kar do, usne poora cash de diya."
+   },
+   {
+    "text": "Haan."
+   }
+  ],
+  "notes": [
+   "Bot Step: Queries Ramesh's exact balance (₹779), proposes full cash settlement, and asks for confirmation.",
+   "Example Reply: \"Ramesh has ₹779 due. Record ₹779 cash payment and clear his khata?\"",
+   "Bot Step: Writes balancing ledger_entries pair bringing Ramesh's balance to ₹0.",
+   "Example Reply: \"Ramesh's khata is now cleared. Balance is ₹0.\""
+  ]
+ },
+ {
+  "id": 10,
+  "group": "A",
+  "title": "Partial Khata Repayment via UPI",
+  "turns": [
+   {
+    "text": "Suresh ne 300 rupaye UPI se khate ke jama kiye hain."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Checks Suresh's current balance (₹850), proposes ₹300 UPI repayment leaving ₹550, and asks confirmation.",
+   "Example Reply: \"Record ₹300 UPI payment from Suresh? His remaining balance will be ₹550.\"",
+   "Bot Step: Commits repayment ledger entry.",
+   "Example Reply: \"Recorded ₹300 UPI from Suresh. Remaining due is ₹550.\""
+  ]
+ },
+ {
+  "id": 11,
+  "group": "A",
+  "title": "Out-of-Stock / Unlisted Item Guard During a Sale",
+  "turns": [
+   {
+    "text": "Sell 2 packets of Saffron to a customer."
+   }
+  ],
+  "notes": [
+   "Bot Step: Checks inventory; sees Saffron is not present. Refuses to proceed or ask payment mode for a nonexistent item.",
+   "Example Reply: \"Saffron is not present in your inventory, so I can't record this sale.\""
+  ]
+ },
+ {
+  "id": 12,
+  "group": "A",
+  "title": "Mixed Basket Where One Item Is Missing + Payment Mode Gate",
+  "turns": [
+   {
+    "text": "Bill 2 kg sugar and 1 bottle of olive oil."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Finds 2 kg sugar = ₹88, flags Olive Oil as missing from inventory, and asks for payment mode on the valid 2 kg sugar item.",
+   "Example Reply: \"Olive oil is not in your inventory. For the 2 kg sugar at ₹88 — is that cash or UPI?\"",
+   "Bot: \"₹88 cash for 2 kg sugar. Confirm?\"",
+   "Bot Step: Commits ₹88 cash sale for 2 kg sugar."
+  ]
+ },
+ {
+  "id": 13,
+  "group": "A",
+  "title": "Attempting to Add Inventory While Shop Is OPEN (Gated to CLOSED)",
+  "turns": [
+   {
+    "text": "Add 20 packets of biscuits at 14 rupees to my stock."
+   }
+  ],
+  "notes": [
+   "Bot Step: Blocks inventory addition while shops.status == OPEN, instructs the user to close the shop first (\"dukaan band kar do\"), and opens no draft.",
+   "Example Reply: \"You can't add new inventory while the shop is open. Say 'close the shop' first, and then we can add stock.\""
+  ]
+ },
+ {
+  "id": 14,
+  "group": "A",
+  "title": "Editing Quantity Mid-Sale Before Payment Mode Is Set (Stays in Payment Mode Gate)",
+  "turns": [
+   {
+    "text": "5 packets of chips and 2 cola bottles."
+   },
+   {
+    "text": "Make it 3 chips instead of 5."
+   },
+   {
+    "text": "UPI."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: \"5 chips and 2 cola bottles comes to ₹140. Is that cash or UPI?\"",
+   "Bot Step: Updates basket to 3 chips + 2 cola = ₹100 and still enforces the cash/UPI question because payment mode hasn't been given yet.",
+   "Example Reply: \"Updated to 3 chips and 2 cola bottles — total ₹100. Is that cash or UPI?\"",
+   "Bot: \"₹100 via UPI for 3 chips and 2 cola bottles. Confirm?\"",
+   "Bot Step: Commits ₹100 UPI sale."
+  ]
+ },
+ {
+  "id": 15,
+  "group": "A",
+  "title": "Insufficient Stock Guard During a Sale",
+  "turns": [
+   {
+    "text": "Sell 50 kg sugar, cash."
+   }
+  ],
+  "notes": [
+   "Bot Step: Checks inventory and refuses to sell 50 kg.",
+   "Example Reply: \"You only have 15 kg sugar in stock, so I can't record a sale of 50 kg.\""
+  ]
+ },
+ {
+  "id": 16,
+  "group": "A",
+  "title": "Creating a New Khata Customer on the Fly During a Credit Sale",
+  "turns": [
+   {
+    "text": "Give 1 kg dal and 1 litre oil to new customer Meena on khata."
+   }
+  ],
+  "notes": [
+   "Bot Step: Stages Meena (new customer) + 1 kg Dal + 1 L Oil (₹295) on khata, reads back clearly, and creates the customers row + sale + khata ledger atomically on spoken \"yes\"."
+  ]
+ },
+ {
+  "id": 17,
+  "group": "A",
+  "title": "Fractional / Loose Weight Sale (250g / 500g) Without Payment Mode First",
+  "turns": [
+   {
+    "text": "Half kg sugar and 250 grams tea powder."
+   }
+  ],
+  "notes": [
+   "Bot Step: Computes 0.5 kg × ₹44 + 0.25 kg × ₹240 = ₹82, asks \"Half kg sugar and 250g tea powder is ₹82. Is that cash or UPI?\" User says \"Cash\" Bot confirms and commits on \"Yes\"."
+  ]
+ },
+ {
+  "id": 18,
+  "group": "A",
+  "title": "Switching Payment Mode Mid-Sale (Cash UPI)",
+  "turns": [
+   {
+    "text": "2 packets of butter, cash."
+   },
+   {
+    "text": "Customer is paying by UPI instead."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: \"2 butter packets — total ₹112 cash. Confirm?\"",
+   "Bot Step: Updates payment mode to upi and asks confirmation.",
+   "Example Reply: \"Updated to ₹112 via UPI for 2 butter packets. Confirm?\"",
+   "Bot Step: Commits ₹112 UPI payment."
+  ]
+ },
+ {
+  "id": 19,
+  "group": "B",
+  "title": "Low-Stock Inventory Check (Strictly Capped at Top 5)",
+  "turns": [
+   {
+    "text": "What items are we running low on in the inventory?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Queries inventory sorted by lowest stock, strictly limits spoken output to top 5 items even if 12 items are low.",
+   "Example Reply: \"Your lowest 5 items right now are: Milk (2 packets), Bread (3 loaves), Eggs (4 pieces), Sugar (3 kg), and Salt (4 packets).\""
+  ]
+ },
+ {
+  "id": 20,
+  "group": "B",
+  "title": "Total Khata Left Across Store + Top-5 Debtors List",
+  "turns": [
+   {
+    "text": "How much total khata is left in the table, and who all have khata left?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Computes exact aggregate receivable from ledger_entries and lists at most top 5 customers by highest balance.",
+   "Example Reply: \"Total khata pending is ₹4,850 across 8 customers. Top 5 are: Mahesh (₹1,200), Suresh (₹850), Anita (₹700), Vikram (₹650), and Deepak (₹500).\""
+  ]
+ },
+ {
+  "id": 21,
+  "group": "B",
+  "title": "Single Item Stock Left Query",
+  "turns": [
+   {
+    "text": "How much inventory of sugar is left?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Queries inventory for Sugar and returns exact quantity without mutating state.",
+   "Example Reply: \"You have 13 kg of sugar left in stock.\""
+  ]
+ },
+ {
+  "id": 22,
+  "group": "B",
+  "title": "Single Item Total Sold Today Query",
+  "turns": [
+   {
+    "text": "How much tomato was sold today?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Sums sale_items for Tomato for today and speaks exact quantity + revenue.",
+   "Example Reply: \"You sold 8 kg of tomatoes today for ₹320.\""
+  ]
+ },
+ {
+  "id": 23,
+  "group": "B",
+  "title": "Back-to-Back Idle Questions Chain (Stock Sales Khata Collections)",
+  "turns": [
+   {
+    "text": "How much milk is left?"
+   },
+   {
+    "text": "How many milk packets were sold today?"
+   },
+   {
+    "text": "Who has the highest khata due?"
+   },
+   {
+    "text": "How much cash and UPI have we collected today?"
+   }
+  ],
+  "notes": [
+   "Bot: \"You have 6 packets of milk left.\"",
+   "Bot: \"14 packets of milk were sold today.\"",
+   "Bot: \"Mahesh has the highest khata due at ₹1,200.\"",
+   "Bot: \"Today's collections are ₹3,420 in cash and ₹1,890 via UPI — total ₹5,310.\""
+  ]
+ },
+ {
+  "id": 24,
+  "group": "B",
+  "title": "Idle Question Followed Immediately by a Sale (Clean Mode Transition + Cash/UPI Gate)",
+  "turns": [
+   {
+    "text": "What items are running low?"
+   },
+   {
+    "text": "Okay, bill 1 kg potatoes and 1 kg onions."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Lists top 5 low-stock items (next=command, no pending draft).",
+   "Bot Step: Opens sale_basket (₹70) and asks for payment mode.",
+   "Example Reply: \"1 kg potatoes and 1 kg onions comes to ₹70. Is that cash or UPI?\"",
+   "Bot: \"₹70 cash. Confirm?\"",
+   "Bot Step: Commits ₹70 cash sale."
+  ]
+ },
+ {
+  "id": 25,
+  "group": "B",
+  "title": "Checking a Customer Who Has Zero Khata Due",
+  "turns": [
+   {
+    "text": "How much khata is left for Kavita?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Queries ledger_entries for Kavita, returns ₹0 cleanly without hallucinating dues.",
+   "Example Reply: \"Kavita has no pending khata — her balance is ₹0.\""
+  ]
+ },
+ {
+  "id": 26,
+  "group": "B",
+  "title": "Querying Today's Top-Selling Items (Capped at Top 5)",
+  "turns": [
+   {
+    "text": "Which items sold the most today?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Aggregates today's sale_items by quantity/revenue and speaks at most top 5 items.",
+   "Example Reply: \"Your top 5 selling items today are: Milk (14 packets), Potatoes (11 kg), Tomatoes (8 kg), Bread (7 loaves), and Sugar (6 kg).\""
+  ]
+ },
+ {
+  "id": 27,
+  "group": "B",
+  "title": "Listing Saved Suppliers (Idle Lookup)",
+  "turns": [
+   {
+    "text": "Which suppliers do I have saved?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Lists saved suppliers (capped at 5 if many) with their names and phone numbers—or states none exist if empty.",
+   "Example Reply: \"You have 2 saved suppliers: Green Valley Agro (98765-43210) and Patel Wholesale (91234-56789).\""
+  ]
+ },
+ {
+  "id": 28,
+  "group": "C",
+  "title": "Ordering When Zero Suppliers Exist Camera Vision Card Scan Email Order Dispatch",
+  "turns": [
+   {
+    "text": "Order 20 kg tomatoes from a supplier."
+   },
+   {
+    "text": "",
+    "photo": true
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Checks suppliers table—finds 0 rows. States clearly that no suppliers are added yet and triggers camera scan to add one.",
+   "Example Reply: \"You don't have any suppliers added yet. Show me the supplier's card or slip on the camera to add one first.\"",
+   "Bot Step: Vision model extracts only name = Green Valley Agro and phone = 9876543210, reads back, and asks for confirmation.",
+   "Example Reply: \"I read Green Valley Agro, number 98765-43210. Save this supplier?\"",
+   "Bot Step: Saves supplier row (suppliers), then resumes the pending order intent (20 kg tomatoes to Green Valley Agro).",
+   "Example Reply: \"Saved Green Valley Agro. Should I send an order email for 20 kg tomatoes to your configured supplier email?\"",
+   "Bot Step: Creates purchase_orders (status = sent) and dispatches the formatted purchase order via SMTP email to SUPPLIER_ORDER_EMAIL.",
+   "Example Reply: \"Order email for 20 kg tomatoes from Green Valley Agro has been sent.\""
+  ]
+ },
+ {
+  "id": 29,
+  "group": "C",
+  "title": "Adding a Supplier Purely by Voice (Name + Phone Number)",
+  "turns": [
+   {
+    "text": "Add a new supplier named Verma Distributors, number 9820112345."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Captures name = Verma Distributors and phone = 9820112345 into add_supplier draft, reads back clearly, and asks for confirmation.",
+   "Example Reply: \"Add supplier Verma Distributors with number 98201-12345. Confirm?\"",
+   "Bot Step: Commits supplier row to Postgres.",
+   "Example Reply: \"Saved supplier Verma Distributors.\""
+  ]
+ },
+ {
+  "id": 30,
+  "group": "C",
+  "title": "Supplier Vision Card Scan Missing Phone Number (Hard Gate Enforcement)",
+  "turns": [
+   {
+    "text": "Add a supplier from this slip.",
+    "photo": true
+   },
+   {
+    "text": "98201"
+   },
+   {
+    "text": "12345."
+   }
+  ],
+  "notes": [
+   "Bot Step: Vision extracts Sharma Traders but finds no phone number. Blocks saving and asks the user to provide the 10-digit number.",
+   "Example Reply: \"I see the name Sharma Traders, but couldn't read the phone number. What is their 10-digit number?\"",
+   "Bot: \"9-8-2-0-1. Tell me the remaining 5 digits.\"",
+   "Bot Step: Joins 9820112345, reads back Sharma Traders, 98201-12345, and commits on spoken \"yes\"."
+  ]
+ },
+ {
+  "id": 31,
+  "group": "C",
+  "title": "Supplier Vision Card Scan Missing Name (Number Only Name Required)",
+  "turns": [
+   {
+    "text": "Scan this supplier number.",
+    "photo": true
+   },
+   {
+    "text": "Patel Wholesale."
+   }
+  ],
+  "notes": [
+   "Bot Step: Vision extracts 9123456789 and blocks creation until the supplier's name is spoken.",
+   "Example Reply: \"I got the number 91234-56789, but no name. What is this supplier's name?\"",
+   "Bot Step: Reads back Patel Wholesale, 91234-56789 and commits on \"yes\"."
+  ]
+ },
+ {
+  "id": 32,
+  "group": "C",
+  "title": "Ordering Items NOT Currently in Shop Inventory (Name + Quantity Email)",
+  "turns": [
+   {
+    "text": "Send an order to Patel Wholesale for 15 boxes of mangoes and 10 packs of saffron."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Allows ordering unstocked items using only supplier, item names, and quantities (no prices required), stages supplier_order, and asks for confirmation.",
+   "Example Reply: \"Order for Patel Wholesale: 15 boxes mangoes and 10 packs saffron. Send order email?\"",
+   "Bot Step: Saves purchase_orders + purchase_order_items and sends formatted email via SMTP to SUPPLIER_ORDER_EMAIL.",
+   "Example Reply: \"Purchase order email sent for Patel Wholesale.\""
+  ]
+ },
+ {
+  "id": 33,
+  "group": "C",
+  "title": "Multi-Item Supplier Order with Quantity Edit Before Email Dispatch",
+  "turns": [
+   {
+    "text": "Order 10 bags of sugar and 20 packets of tea from Verma Distributors."
+   },
+   {
+    "text": "Make it 15 bags of sugar instead."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Stages 10 bags sugar + 20 packets tea for Verma Distributors and asks for confirmation.",
+   "Example Reply: \"Order for Verma Distributors: 10 bags sugar and 20 packets tea. Send email?\"",
+   "Bot Step: Updates draft to 15 bags sugar + 20 packets tea without duplicating the order.",
+   "Example Reply: \"Updated to 15 bags sugar and 20 packets tea for Verma Distributors. Send email?\"",
+   "Bot Step: Commits PO and dispatches email.",
+   "Example Reply: \"Order email sent for Verma Distributors.\""
+  ]
+ },
+ {
+  "id": 34,
+  "group": "C",
+  "title": "Ordering from an Unsaved Supplier Name (Prompts to Add Name & Number First)",
+  "turns": [
+   {
+    "text": "Order 50 kg onions from Gupta Mandi."
+   },
+   {
+    "text": "9811122233."
+   }
+  ],
+  "notes": [
+   "Bot Step: Detects Gupta Mandi is not in suppliers, asks for their phone number (or card scan) to add them first before placing the order.",
+   "Example Reply: \"Gupta Mandi is not in your suppliers list yet. Tell me their 10-digit phone number or show their card on camera to add them first.\"",
+   "Bot Step: Confirms saving Gupta Mandi (98111-22233) and then sends the 50 kg onions order email on confirmation."
+  ]
+ },
+ {
+  "id": 35,
+  "group": "C",
+  "title": "Distinguishing Supplier \"Ramesh Distributors\" from Khata Customer \"Ramesh\"",
+  "turns": [
+   {
+    "text": "Send an order to Ramesh Distributors for 10 packets of salt."
+   },
+   {
+    "text": "Now add 200 to customer Ramesh's khata."
+   }
+  ],
+  "notes": [
+   "Bot Step: Matches Ramesh Distributors in suppliers (never touching customer Ramesh), stages supplier_order, and dispatches email on \"yes\".",
+   "Bot Step: Matches customer Ramesh in customers (never touching supplier Ramesh Distributors), stages khata_entry, and commits on \"yes\"."
+  ]
+ },
+ {
+  "id": 36,
+  "group": "C",
+  "title": "Focus Lock During Supplier Onboarding (Deferring Unrelated Question)",
+  "turns": [
+   {
+    "text": "Wait, how much sugar is left in stock?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Stays locked on completing the add_supplier draft so state doesn't fragment, politely asking for Sharma Traders's number first.",
+   "Example Reply: \"Let's finish saving Sharma Traders first, then I'll check sugar stock. What is Sharma Traders' 10-digit number?\""
+  ]
+ },
+ {
+  "id": 37,
+  "group": "C",
+  "title": "Compound Turn — Customer Sale (With Cash/UPI Gate) + Supplier Email Order in One Breath",
+  "turns": [
+   {
+    "text": "Record a sale of 2 kg onions, and also order 30 kg onions from Green Valley Agro."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Separates sale_basket (2 kg onions = ₹60) from supplier_order (30 kg onions to Green Valley Agro). Asks cash or UPI for the sale first.",
+   "Example Reply: \"First, 2 kg onions is ₹60. Is that cash or UPI?\"",
+   "Bot: \"₹60 cash for 2 kg onions. Confirm?\"",
+   "Bot Step: Commits ₹60 cash sale, then prompts for the supplier order email.",
+   "Example Reply: \"Sale recorded. Now, send order email for 30 kg onions to Green Valley Agro?\"",
+   "Bot Step: Sends email via SMTP.",
+   "Example Reply: \"Order email for 30 kg onions sent.\""
+  ]
+ },
+ {
+  "id": 38,
+  "group": "C",
+  "title": "Canceling a Supplier Order Mid-Draft (Zero Email Sent)",
+  "turns": [
+   {
+    "text": "Order 10 boxes of biscuits from Patel Wholesale."
+   },
+   {
+    "text": "Cancel that order, don't send it."
+   }
+  ],
+  "notes": [
+   "Bot Step: Stages supplier_order and asks for confirmation.",
+   "Bot Step: Discards draft (tool=reject), sends no email, and confirms cancellation.",
+   "Example Reply: \"Cancelled the supplier order — no email was sent.\""
+  ]
+ },
+ {
+  "id": 39,
+  "group": "D",
+  "title": "Storing a Location Memory + Targeted Single-Fact Recall (No Full List Dump)",
+  "turns": [
+   {
+    "text": "Remember that I kept the Parle-G packets 3 steps right and 5 stacks up."
+   }
+  ],
+  "notes": [
+   "Bot Step: Embeds and inserts active row in agent_memory (tags: [\"parle-g\", \"biscuit\", \"shelf\"]), confirms concisely in 1 turn.",
+   "Example Reply: \"Noted—Parle-G packets are 3 steps right and 5 stacks up.\" User (Later, after 15 other unrelated memories exist in DB): \"Where did I keep the Parle-G packets?\"",
+   "Bot Step: Hybrid search (pgvector + tsvector) retrieves only the matching Parle-G memory (ignoring the other 14 unrelated memories) and states the location directly without repeating the question.",
+   "Example Reply: \"3 steps right and 5 stacks up.\""
+  ]
+ },
+ {
+  "id": 40,
+  "group": "D",
+  "title": "Contradictory Location Memories Returns Both Matching Facts Only Selective Deletion",
+  "turns": [
+   {
+    "text": "Put the Parle-G packets on the left shelf now, remember that."
+   },
+   {
+    "text": "Where are the Parle-G packets?"
+   },
+   {
+    "text": "They aren't 3 steps right anymore, remove that one."
+   }
+  ],
+  "notes": [
+   "Bot Step: Appends second active memory (Parle-G on left shelf) without overwriting the first.",
+   "Example Reply: \"Got it, also noted Parle-G on the left shelf.\"",
+   "Bot Step: Hybrid search matches both Parle-G memories (and none of the other 20 shop memories) and speaks both chronologically.",
+   "Example Reply: \"You mentioned two spots: earlier you kept them 3 steps right and 5 stacks up, and later on the left shelf.\"",
+   "Bot Step: Soft-deletes (status = 'deleted') only the 3 steps right memory row, keeping left shelf active.",
+   "Example Reply: \"Removed the 3 steps right note. Only the left shelf location is saved now.\""
+  ]
+ },
+ {
+  "id": 41,
+  "group": "D",
+  "title": "Date / Deadline Memory Recall Across 50+ Stored Memories",
+  "turns": [
+   {
+    "text": "Remember that GST filing documents need to be submitted on the 18th of this month."
+   }
+  ],
+  "notes": [
+   "Bot Step: Saves memory with memory_type = date_reminder, tags [\"gst\", \"filing\", \"submit\", \"18th\"].",
+   "Example Reply: \"Remembered—GST filing documents to be submitted on the 18th.\" User (After 50+ unrelated memories): \"What date did I say to submit the GST papers?\"",
+   "Bot Step: Retrieves only the GST deadline memory—does not list shelf locations or supplier notes.",
+   "Example Reply: \"The 18th of this month.\""
+  ]
+ },
+ {
+  "id": 42,
+  "group": "D",
+  "title": "Memory Search When Nothing Matches (Zero Hallucination)",
+  "turns": [
+   {
+    "text": "Where did I keep the spare padlock keys?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Hybrid search returns no rows above threshold 0.72; explicitly says nothing was saved about padlock keys instead of listing random memories.",
+   "Example Reply: \"You haven't asked me to remember anything about spare padlock keys.\""
+  ]
+ },
+ {
+  "id": 43,
+  "group": "D",
+  "title": "Strict Separation Between Memory Note and Actual Khata Ledger",
+  "turns": [
+   {
+    "text": "Remember that Ramesh promised to pay his khata on Friday."
+   },
+   {
+    "text": "When did Ramesh say he will pay?"
+   }
+  ],
+  "notes": [
+   "Bot Step: Stores in agent_memory (tags: [\"ramesh\", \"khata\", \"friday\"])—does not alter Ramesh's rupee balance in ledger_entries.",
+   "Example Reply: \"Noted—Ramesh promised to pay his khata on Friday.\"",
+   "Bot Step: Recalls \"On Friday\" from agent_memory."
+  ]
+ },
+ {
+  "id": 44,
+  "group": "D",
+  "title": "Multi-Domain Compound Turn (Sale With Cash/UPI Gate + Khata + Supplier Email Order + Memory)",
+  "turns": [
+   {
+    "text": "Bill 2 kg sugar, add 400 to Vikram's khata, order 25 kg sugar from Verma Distributors, and remember the blue crate is behind the counter."
+   },
+   {
+    "text": "UPI."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot Step: Saves the memory (blue crate behind the counter) immediately, then steps through the 3 transactional intents in order—starting with the cash/UPI gate on 2 kg sugar (₹88).",
+   "Example Reply: \"Saved your note about the blue crate. First, 2 kg sugar is ₹88 — is that cash or UPI?\"",
+   "Bot: \"₹88 UPI for 2 kg sugar. Confirm?\"",
+   "Bot: \"Sale saved. Next, add ₹400 udhaar to Vikram's khata?\"",
+   "Bot: \"Vikram's khata updated. Finally, send order email for 25 kg sugar to Verma Distributors?\"",
+   "Bot Step: Dispatches supplier order email and confirms all tasks complete with zero queue residue."
+  ]
+ },
+ {
+  "id": 45,
+  "group": "D",
+  "title": "Rapid Intent Switching Without Confirmation Leaks (Idle Memory Khata Clear Sale)",
+  "turns": [
+   {
+    "text": "How much khata does Deepak have?"
+   },
+   {
+    "text": "Remember Deepak's shop is next to the temple."
+   },
+   {
+    "text": "Clear Deepak's khata, he paid cash."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Sell 1 kg sugar."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot: \"Deepak has ₹500 due.\"",
+   "Bot: \"Noted—Deepak's shop is next to the temple.\"",
+   "Bot: \"Record ₹500 cash payment and clear Deepak's khata?\"",
+   "Bot: \"1 kg sugar is ₹44. Is that cash or UPI?\"",
+   "Bot: \"₹44 cash. Confirm?\"",
+   "Bot Step: Each turn executes in isolation with zero cross-contamination."
+  ]
+ },
+ {
+  "id": 46,
+  "group": "D",
+  "title": "End-to-End Chaos Stress Test (Blocked Open-Shop Stock Add + Unlisted Sale + Memory Search + Supplier Email Order)",
+  "turns": [
+   {
+    "text": "Add 50 packets of soap to inventory."
+   },
+   {
+    "text": "Okay leave it, sell 2 packets of saffron."
+   },
+   {
+    "text": "Where did I keep the blue crate?"
+   },
+   {
+    "text": "Send an order to Patel Wholesale for 20 packets of soap."
+   }
+  ],
+  "notes": [
+   "Bot Step: Refuses while OPEN, instructs user to close the shop first.",
+   "Bot Step: Reports Saffron is not in inventory.",
+   "Bot Step: Answers only the matching memory (\"Behind the counter\"). \"Yes.\"",
+   "Bot Step: Dispatches the formatted purchase order email cleanly."
+  ]
+ },
+ {
+  "id": 47,
+  "group": "D",
+  "title": "Continuous Simulation #1 — Morning Rush Counter Flow (Single Unbroken Conversation)",
+  "turns": [
+   {
+    "text": "Good morning! What items are running low right now?"
+   },
+   {
+    "text": "Okay, bill 3 milk packets and 2 bread loaves."
+   },
+   {
+    "text": "Wait, how much sugar is left?"
+   },
+   {
+    "text": "UPI."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Now customer Anita ke order ka 5 kg rice aur 2 kg dal, poore order ko uske khate mein likh do."
+   },
+   {
+    "text": "Haan."
+   },
+   {
+    "text": "Remember that the milk crates arrived 2 packets short today."
+   }
+  ],
+  "notes": [
+   "Bot: Lists top 5 low-stock items (Milk, Bread, Eggs, Sugar, Salt).",
+   "Bot: \"3 milk packets and 2 bread loaves comes to ₹186. Is that cash or UPI?\"",
+   "Bot: \"First tell me if the ₹186 sale is cash or UPI, and then I'll check sugar stock.\"",
+   "Bot: \"₹186 via UPI for 3 milk packets and 2 bread loaves. Confirm?\"",
+   "Bot: \"Done. ₹186 UPI sale recorded. And you have 13 kg of sugar left in stock.\"",
+   "Bot: \"Anita's order: 5 kg rice and 2 kg dal, total ₹520 on her khata. Confirm?\"",
+   "Bot: \"Recorded ₹520 order in Anita's khata and updated rice and dal stock.\"",
+   "Bot: \"Noted—milk crates arrived 2 packets short today.\""
+  ]
+ },
+ {
+  "id": 48,
+  "group": "D",
+  "title": "Continuous Simulation #2 — Supplier Discovery, Vision Card Onboarding & Email Reorder (Single Unbroken Conversation)",
+  "turns": [
+   {
+    "text": "Order 40 kg potatoes and 30 kg onions from a supplier."
+   },
+   {
+    "text": "Add a supplier from this visiting card.",
+    "photo": true
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Make it 50 kg potatoes instead."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Remember that Kisan Mandi truck arrives at 5 PM."
+   },
+   {
+    "text": "What time does the Kisan Mandi truck arrive?"
+   }
+  ],
+  "notes": [
+   "Bot: Checks suppliers; none found or asks which supplier—triggers card scan/voice onboarding.",
+   "Bot: \"I read Kisan Mandi Fresh, number 99887-76655. Save this supplier?\"",
+   "Bot: \"Saved Kisan Mandi Fresh. Now, should I send an order email for 40 kg potatoes and 30 kg onions to your configured supplier email?\"",
+   "Bot: \"Updated to 50 kg potatoes and 30 kg onions for Kisan Mandi Fresh. Send email?\"",
+   "Bot: Saves PO and sends formatted email via SMTP to SUPPLIER_ORDER_EMAIL. \"Order email for 50 kg potatoes and 30 kg onions from Kisan Mandi Fresh has been sent.\"",
+   "Bot: \"Noted—Kisan Mandi truck arrives at 5 PM.\"",
+   "Bot: \"At 5 PM.\""
+  ]
+ },
+ {
+  "id": 49,
+  "group": "D",
+  "title": "Continuous Simulation #3 — Busy Afternoon Multi-Tasking, Payment Lock & Khata Settlement (Single Unbroken Conversation)",
+  "turns": [
+   {
+    "text": "Add sales of 2 kg tomatoes and 1 kg onions, and add 350 in Suresh's khata."
+   },
+   {
+    "text": "Cash."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Yes."
+   },
+   {
+    "text": "Suresh just paid 900 UPI to clear his full khata."
+   },
+   {
+    "text": "Haan."
+   },
+   {
+    "text": "Sell 4 packets of Maggi."
+   },
+   {
+    "text": "Cancel the transaction."
+   },
+   {
+    "text": "How much cash and UPI have we collected today?"
+   }
+  ],
+  "notes": [
+   "Bot: \"First, 2 kg tomatoes and 1 kg onions is ₹110. Is that cash or UPI?\"",
+   "Bot: \"₹110 cash for 2 kg tomatoes and 1 kg onions. Confirm?\"",
+   "Bot: \"Sale recorded. Next, add ₹350 udhaar to Suresh's khata?\"",
+   "Bot: \"Added ₹350 to Suresh's khata. His total due is now ₹900.\"",
+   "Bot: \"Record ₹900 UPI payment from Suresh and clear his khata?\"",
+   "Bot: \"Suresh's khata is now cleared. Balance is ₹0.\"",
+   "Bot: \"4 Maggi packets comes to ₹56. Is that cash or UPI?\"",
+   "Bot: \"Cancelled the 4 Maggi packets sale.\"",
+   "Bot: Reads exact cash and UPI totals from payments."
+  ]
+ },
+ {
+  "id": 50,
+  "group": "D",
+  "title": "Continuous Simulation #4 — Evening Audit, Memory Cleanup & Shop Closing Restock Cycle (Single Unbroken Conversation)",
+  "turns": [
+   {
+    "text": "How much total khata is left across all customers, and who owes the most?"
+   },
+   {
+    "text": "Remember that the green cash box key is in the top drawer."
+   },
+   {
+    "text": "Actually, I moved the green cash box key to my pocket, remember that and remove the top drawer note."
+   },
+   {
+    "text": "Where is the green cash box key?"
+   },
+   {
+    "text": "Add 25 boxes of biscuits at 30 rupees to inventory."
+   },
+   {
+    "text": "Close the shop."
+   },
+   {
+    "text": "Now add 25 boxes of biscuits at 30 rupees."
+   },
+   {
+    "text": "Yes, and open the shop again."
+   },
+   {
+    "text": "Sell 1 box of biscuits, cash."
+   },
+   {
+    "text": "Yes."
+   }
+  ],
+  "notes": [
+   "Bot: Reports exact total receivable and top-5 debtors list.",
+   "Bot: \"Noted—green cash box key is in the top drawer.\"",
+   "Bot: Soft-deletes top drawer note and stores in my pocket. \"Updated—removed the top drawer note and saved that the green cash box key is in your pocket.\"",
+   "Bot: \"In your pocket.\"",
+   "Bot: \"You can't add new inventory while the shop is open. Say 'close the shop' first, and then we can add stock.\"",
+   "Bot: \"The shop is now closed.\"",
+   "Bot: \"Noted 25 biscuit boxes at ₹30. Save this?\"",
+   "Bot: Commits 25 biscuit boxes @ ₹30 and sets shops.status = OPEN. \"Saved 25 biscuit boxes and reopened the shop!\"",
+   "Bot: \"1 biscuit box — ₹30 cash. Confirm?\"",
+   "Bot: \"Done. ₹30 cash sale recorded. 24 biscuit boxes left.\""
+  ]
+ }
+]

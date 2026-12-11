@@ -155,7 +155,7 @@ def test_the_next_customer_gets_a_clean_cart(client, stocked_shop, monkeypatch):
         monkeypatch,
         [
             _sell_sugar(),
-            Plan(tool="take_payment", arguments={"payment_mode": "cash"}, reading="command"),
+            # "nakad" is answered on the bill with no model call, so the script has no plan for it.
             Plan(
                 steps=[
                     PlanStep(kind="tool", tool="start_sale", arguments={}),

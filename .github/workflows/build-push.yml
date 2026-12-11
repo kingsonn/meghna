@@ -53,3 +53,35 @@ jobs:
             ${{ env.REGISTRY }}/${{ matrix.name }}:latest
           cache-from: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache
           cache-to: type=registry,ref=${{ env.REGISTRY }}/${{ matrix.name }}:buildcache,mode=max
+
+  # Deploys the images this run just pushed, tagged by <sha7> rather than :latest, so a rollback is
+  # one param change. Skipped unless the repository variable AZURE_DEPLOY is "true" and the
+  # production environment holds the federated-credential secrets, so a missing credential never
+  # turns a green build red. The images above therefore push either way.
+  deploy:
+    needs: images
+    if: vars.AZURE_DEPLOY == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - id: tag
+        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the pushed tags
+        run: |
+          printf '%s' "$PROD_PARAMS_JSON" > infra/prod.params.json
+          az deployment group create -g meghna-rg \
+            --template-file infra/main.bicep \
+            --parameters @infra/prod.params.json \
+            --parameters apiImage="${{ env.REGISTRY }}/meghna-api:${{ steps.tag.outputs.tag }}" \
+            --parameters webImage="${{ env.REGISTRY }}/meghna-web:${{ steps.tag.outputs.tag }}"
+        env:
+          PROD_PARAMS_JSON: ${{ secrets.PROD_PARAMS_JSON }}

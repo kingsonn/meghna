@@ -44,6 +44,7 @@ from app.services import (
 from app.services.errors import (
     AmbiguousProduct,
     CashShort,
+    CatalogueLocked,
     CreditOverpaid,
     CustomerRequired,
     InsufficientStock,
@@ -59,6 +60,11 @@ from app.services.setup import SetupNeedsStock
 logger = logging.getLogger(__name__)
 
 LOW_STOCK_THRESHOLD = 5
+
+# A shelf name is a word or four ("Tata Sampann Poha", "SANDWICH SUPREME Soft & Tasty"). Anything
+# longer is the owner's sentence about the shelf, which must never become stock.
+_NAME_WORDS = 4
+_NAME_CHARS = 32
 
 
 @dataclass(frozen=True)
@@ -122,6 +128,18 @@ class RecordBasketSaleArgs(BaseModel):
     )
 
 
+class SalesByItemArgs(BaseModel):
+    product_name: str | None = Field(
+        default=None,
+        max_length=80,
+        description=(
+            "One product the owner asked about ('how many tomatoes did we sell'). Leave it empty to "
+            "hear today's best sellers, most sold first"
+        ),
+    )
+    period: Literal["today", "week"] = Field(default="today", description="today, or the last seven days")
+
+
 class CheckStockArgs(BaseModel):
     product_name: str = Field(min_length=1, max_length=80, description="Just the product, as the worker named it: no quantity, price or customer words")
 
@@ -145,10 +163,15 @@ class LookupPriceArgs(BaseModel):
 
 class CreditPaymentArgs(BaseModel):
     customer_name: str = Field(min_length=1, max_length=80)
-    amount_paise: int = Field(
+    amount_paise: int | None = Field(
+        default=None,
         gt=0,
         le=100_000_000,
-        description="Amount the customer paid, in paise. Rs 1 = 100 paise; Rs 500 = 50000.",
+        description=(
+            "Amount the customer paid, in paise. Rs 1 = 100 paise; Rs 500 = 50000. Leave it out when "
+            "the whole khata is being settled ('khata clear kar do, poora cash de diya'): the whole "
+            "balance is then read back and taken"
+        ),
     )
 
 
@@ -251,6 +274,15 @@ class SetupItemArgs(BaseModel):
         ge=0,
         le=10_000_000,
         description="Selling price per unit in paise (44 rupees = 4400). Leave 0 if the owner did not say it.",
+    )
+    add: bool = Field(
+        default=False,
+        description="True when the owner is adding more of an item already in the list ('6 more jam jars'), not restating it.",
+    )
+    alias: str = Field(
+        default="",
+        max_length=80,
+        description="Another name customers use for this item, in the owner's words ('sago' for sabudana). Empty when he gave none.",
     )
 
 
@@ -474,6 +506,49 @@ def _spoken_unit(product, language: Language) -> str:
     return formatting.localised_unit(product.unit, language)
 
 
+def _sales_by_item(ctx: ToolContext, args: SalesByItemArgs) -> ToolResult:
+    since = analytics.period_start(args.period)
+    if args.product_name:
+        product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+        rows = analytics.item_sales(ctx.db, ctx.shop.id, since=since, product_id=product.id)
+        name = _spoken_product(product, ctx.language)
+        if not rows:
+            reply = messages.sold_none_reply(product=name, period=args.period, language=ctx.language)
+        else:
+            row = rows[0]
+            reply = messages.sold_reply(
+                product=name,
+                quantity=f"{row['quantity']} {_spoken_unit(product, ctx.language)}",
+                total_paise=int(row["total_paise"]),
+                period=args.period,
+                language=ctx.language,
+            )
+        return ToolResult(reply=reply, data={"period": args.period, "items": rows})
+
+    rows = analytics.item_sales(ctx.db, ctx.shop.id, since=since, limit=5)
+    if not rows:
+        reply = messages.no_sales_reply(period=args.period, language=ctx.language)
+    else:
+        reply = messages.best_sellers_reply(
+            items=[f"{row['product_name']} {row['quantity']} {row['unit']}" for row in rows],
+            period=args.period,
+            language=ctx.language,
+        )
+    return ToolResult(reply=reply, data={"period": args.period, "items": rows})
+
+
+def _low_stock(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    rows = analytics.low_stock_items(ctx.db, ctx.shop.id)
+    if not rows:
+        reply = messages.low_stock_empty(ctx.language)
+    else:
+        reply = messages.low_stock_items_reply(
+            items=[f"{row['product_name']} {row['quantity']} {row['unit']}" for row in rows],
+            language=ctx.language,
+        )
+    return ToolResult(reply=reply, data={"low_stock": rows})
+
+
 def _check_stock(ctx: ToolContext, args: CheckStockArgs) -> ToolResult:
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
     return ToolResult(
@@ -494,7 +569,9 @@ def _check_stock(ctx: ToolContext, args: CheckStockArgs) -> ToolResult:
     )
 
 
-def _preflight_stock_update(ctx: ToolContext, args: UpdateStockArgs) -> str:
+def _preflight_stock_update(ctx: ToolContext, args: UpdateStockArgs, *, delivery: bool = False) -> str:
+    if _shelf_is_locked(ctx, delivery=delivery):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
     return messages.read_back_stock(
         product=_spoken_product(product, ctx.language),
@@ -505,7 +582,9 @@ def _preflight_stock_update(ctx: ToolContext, args: UpdateStockArgs) -> str:
     )
 
 
-def _update_stock(ctx: ToolContext, args: UpdateStockArgs) -> ToolResult:
+def _update_stock(ctx: ToolContext, args: UpdateStockArgs, *, delivery: bool = False) -> ToolResult:
+    if _shelf_is_locked(ctx, delivery=delivery):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
     spoken_name = _spoken_product(product, ctx.language)
     unit = _spoken_unit(product, ctx.language)
@@ -558,10 +637,25 @@ def _lookup_price(ctx: ToolContext, args: LookupPriceArgs) -> ToolResult:
     )
 
 
+def _credit_paid_paise(ctx: ToolContext, args: CreditPaymentArgs, customer) -> int:
+    """What the customer handed over: the amount said, or the whole khata when none was said."""
+    if args.amount_paise is not None:
+        return args.amount_paise
+    owed = customers.outstanding_paise(ctx.db, customer)
+    if owed <= 0:
+        raise CreditOverpaid(
+            messages.credit_nothing_owed(customer=customer.name, language=ctx.language),
+            customer=customer.name,
+            outstanding_paise=0,
+        )
+    return owed
+
+
 def _preflight_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> str:
     customer = customers.require_customer(ctx.db, ctx.shop.id, args.customer_name)
     owed = customers.outstanding_paise(ctx.db, customer)
-    if args.amount_paise > owed:
+    paid = _credit_paid_paise(ctx, args, customer)
+    if paid > owed:
         raise CreditOverpaid(
             messages.credit_overpaid(customer=customer.name, outstanding_paise=owed, language=ctx.language),
             customer=customer.name,
@@ -569,8 +663,8 @@ def _preflight_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> str:
         )
     return messages.read_back_credit_payment(
         customer=customer.name,
-        amount_paise=args.amount_paise,
-        remaining_paise=owed - args.amount_paise,
+        amount_paise=paid,
+        remaining_paise=owed - paid,
         language=ctx.language,
     )
 
@@ -581,7 +675,7 @@ def _record_credit_payment(ctx: ToolContext, args: CreditPaymentArgs) -> ToolRes
         ctx.db,
         shop_id=ctx.shop.id,
         customer=customer,
-        amount_paise=args.amount_paise,
+        amount_paise=_credit_paid_paise(ctx, args, customer),
         transcript=ctx.transcript,
     )
     return ToolResult(
@@ -875,6 +969,8 @@ def _pay_supplier(ctx: ToolContext, args: PaySupplierArgs) -> ToolResult:
 
 
 def _preflight_new_product(ctx: ToolContext, args: AddProductArgs) -> str:
+    if _shelf_is_locked(ctx):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     return messages.read_back_new_product(
         product=args.product_name,
         price_paise=args.price_paise,
@@ -885,6 +981,8 @@ def _preflight_new_product(ctx: ToolContext, args: AddProductArgs) -> str:
 
 
 def _add_product(ctx: ToolContext, args: AddProductArgs) -> ToolResult:
+    if _shelf_is_locked(ctx):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = catalog.add_product(
         ctx.db,
         ctx.shop,
@@ -911,6 +1009,8 @@ def _add_product(ctx: ToolContext, args: AddProductArgs) -> ToolResult:
 
 
 def _preflight_price_change(ctx: ToolContext, args: ChangePriceArgs) -> str:
+    if _shelf_is_locked(ctx) and not _prices_the_open_bill(ctx, args.product_name):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
     return messages.read_back_price_change(
         product=_spoken_product(product, ctx.language),
@@ -922,6 +1022,10 @@ def _preflight_price_change(ctx: ToolContext, args: ChangePriceArgs) -> str:
 
 
 def _change_price(ctx: ToolContext, args: ChangePriceArgs) -> ToolResult:
+    # A rate agreed for the bill already on the counter is that bill's line, not a shelf change; any
+    # other price move waits for closing time.
+    if _shelf_is_locked(ctx) and not _prices_the_open_bill(ctx, args.product_name):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product, old = catalog.update_price(
         ctx.db, ctx.shop, product_query=args.product_name, price_paise=args.price_paise
     )
@@ -972,8 +1076,13 @@ def _reorder_suggest(ctx: ToolContext, args: ReorderArgs) -> ToolResult:
 
 def _setup_status(ctx: ToolContext, args: SetupStatusArgs) -> ToolResult:
     state = setup.context(ctx.db, ctx.shop, ctx.language)
+    queued = slots.load(ctx.db, ctx.shop.id).get("items") or []
     if state["on_shelf"]:
         reply = messages.setup_shelf(items=state["on_shelf"], language=ctx.language)
+    elif queued:
+        # "How many items do I have?" on a shelf nothing is written to yet is about the list he just
+        # said, not about zero: 15 soaps waiting for their turn are still 15.
+        reply = messages.setup_progress(items_count=len(queued), language=ctx.language)
     else:
         reply = messages.setup_needs_stock(ctx.language)
     return ToolResult(reply=reply, data={"setup": state, "lifecycle": lifecycle.state(ctx.db, ctx.shop).value})
@@ -986,12 +1095,37 @@ class SetupNeedsPrice(MeghnaError):
 def _setup_lines(ctx: ToolContext, args: SetupStockArgs) -> list[dict[str, Any]]:
     """Every spoken line, priced or not: the queue decides what to ask, not this filter."""
     cap = get_settings().setup_batch_max
-    merged = spoken.merge_stock([item.model_dump() for item in args.items], ctx.transcript)
+    # A read-back the owner just confirmed is the batch he said a turn ago, so "did he say it now" is
+    # the wrong question on a "haan": only a fresh listing is read against this turn's words.
+    replay = spoken.detect_confirmation(ctx.transcript) is not None
+    lines_in = [item.model_dump() for item in args.items]
+    # The parked lines were already trimmed against the sentence that said them; running them through
+    # the same trimmer with "bas save kar do" as the transcript blanked the names and lost the batch.
+    merged = lines_in if replay else spoken.merge_stock(lines_in, ctx.transcript)
+    said = set(slots.folded(ctx.transcript).split())
+    queued = slots.load(ctx.db, ctx.shop.id).get("items") or []
     lines: list[dict[str, Any]] = []
     for item in merged[:cap]:
         name = " ".join(str(item.get("name", "")).split())[:80]
         if not name:
             continue
+        # A shelf line names something the owner named, in a word or four. A sentence — "I can't read
+        # this one", "biscuits on Suresh's khata" — or a name nobody said this turn is a comment or an
+        # answer to the open question, never stock.
+        words = name.split()
+        if not replay and (len(words) > _NAME_WORDS or len(name) > _NAME_CHARS):
+            continue
+        if not replay and said and not slots.said_in(name, ctx.transcript):
+            continue
+        # "नाही", "photo", "haan" are the owner talking about the list, not things on it.
+        if slots.folded(name) in slots.not_a_name():
+            continue
+        # The same item said again in the other script, or with a word missing: it is the line already
+        # queued, so the numbers land on that line instead of a second row nobody prices.
+        for known in queued:
+            if slots.same_item(name, known.get("name") or ""):
+                name = known["name"]
+                break
         quantity = int(item.get("quantity") or 0)
         unit = setup.normalise_unit(str(item.get("unit") or "pc"))
         label = units.pack_label(unit)
@@ -1006,9 +1140,19 @@ def _setup_lines(ctx: ToolContext, args: SetupStockArgs) -> list[dict[str, Any]]
                 "quantity": quantity,
                 "unit": unit,
                 "price_paise": int(item.get("price_paise") or 0),
+                "alias": (item.get("alias") or "").strip(),
+                "add": bool(item.get("add")),
             }
         )
     if not lines:
+        # Nothing in this turn was a shelf item: the owner was answering the open question, or saying
+        # something else, so say what the list looks like instead of calling his shelf empty.
+        question = slots.ask_next(ctx.db, ctx.shop.id, ctx.language)
+        queued = slots.load(ctx.db, ctx.shop.id).get("items") or []
+        if question:
+            raise SetupNeedsPrice(question)
+        if queued:
+            raise SetupNeedsPrice(messages.setup_progress(items_count=len(queued), language=ctx.language))
         raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
     return lines
 
@@ -1026,7 +1170,14 @@ def _preflight_setup_stock(ctx: ToolContext, args: SetupStockArgs) -> str:
 
 
 def _setup_add_stock(ctx: ToolContext, args: SetupStockArgs) -> ToolResult:
-    lines = [line for line in _setup_lines(ctx, args) if line["price_paise"] > 0]
+    # What the owner confirmed is the queue he heard read back, not the arguments of the turn that
+    # parked them: 10 jam jars plus "6 more" was written as 6 because the write took the parked line.
+    if spoken.detect_confirmation(ctx.transcript) is not None:
+        lines = slots.priced_items(slots.load(ctx.db, ctx.shop.id))
+    else:
+        fresh = [line for line in _setup_lines(ctx, args) if line["price_paise"] > 0]
+        slots.merge(ctx.db, ctx.shop.id, fresh, source="voice")
+        lines = slots.priced_items(slots.load(ctx.db, ctx.shop.id))
     if not lines:
         raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
     products = setup.add_stock(ctx.db, ctx.shop, lines, ctx.language)
@@ -1409,6 +1560,13 @@ class CartRemoveArgs(BaseModel):
     quantity: int | None = Field(default=None, ge=1, le=999, description="Leave empty to remove the line")
 
 
+class CartSetArgs(BaseModel):
+    """A correction: the line should bill exactly this many, whatever it said before."""
+
+    product_name: str = Field(min_length=1, max_length=80)
+    quantity: int = Field(ge=1, le=999)
+
+
 class CameraAskArgs(BaseModel):
     """The camera tools take no arguments: the photo comes on its own request after the ask."""
 
@@ -1425,6 +1583,29 @@ class AddCatalogBatchArgs(BaseModel):
 
 def _cart_total_paise(ctx: ToolContext) -> int:
     return sum(sales.compute_total_paise(product.price_paise, quantity) for product, quantity in _cart_pairs(ctx))
+
+
+def _prices_the_open_bill(ctx: ToolContext, product_name: str) -> bool:
+    """Whether this rate change is for a line already rung up on the counter."""
+    cart = getattr(getattr(ctx, "session", None), "cart", None) or []
+    wanted = (product_name or "").strip().lower()
+    if not wanted:
+        return False
+    for line in cart:
+        name = str(line.get("product_name") or "").strip().lower()
+        if name and (name == wanted or name in wanted or wanted in name):
+            return True
+    return False
+
+
+def _shelf_is_locked(ctx: ToolContext, *, delivery: bool = False) -> bool:
+    """The shelf is edited before opening or after closing, never under a running counter.
+
+    A price or count changed mid-sale is charged to the customer already at the counter, and the
+    owner sees a line that no longer matches what she read out. `delivery` is the one exception:
+    goods arriving from a supplier are not a catalogue decision.
+    """
+    return bool(getattr(ctx.shop, "is_open", False)) and not delivery
 
 
 def _scan_catalog(ctx: ToolContext, args: NoArgs) -> ToolResult:
@@ -1444,6 +1625,19 @@ def _check_cash(ctx: ToolContext, args: NoArgs) -> ToolResult:
         reply=messages.cash_requested(ctx.language),
         status="answer",
         data={"camera": "cash"},
+    )
+
+
+def _scan_supplier(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    """Ask for the card or bill. The frame endpoint reads name and number and parks `add_supplier`.
+
+    Nothing is written until the owner confirms the name and number read off the photo, so a card
+    that half-reads (a name but no number, or the number but no name) comes back as a question.
+    """
+    return ToolResult(
+        reply=messages.supplier_card_requested(ctx.language),
+        status="answer",
+        data={"camera": "supplier_card"},
     )
 
 
@@ -1474,6 +1668,8 @@ def _preflight_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> str
 
 
 def _add_catalog_batch(ctx: ToolContext, args: AddCatalogBatchArgs) -> ToolResult:
+    if _shelf_is_locked(ctx):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     matches, unknown = _catalog_matches(ctx, args)
     if not matches:
         raise ProductNotFound(", ".join(unknown), query=", ".join(unknown))
@@ -1583,9 +1779,30 @@ def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
         lines.insert(0, SaleLineArgs(product_name=args.product_name, quantity=args.quantity))
     # With the goods in hand, "what are we selling?" is a question the owner already answered.
     reply = "" if lines else messages.sale_mode(ctx.language)
+    missing: list[str] = []
+    resolved = 0
+    added: ToolResult | None = None
     for line in lines:
-        added = _add_item(ctx, CartAddArgs(product_name=line.product_name, quantity=line.quantity))
-        reply = f"{reply} {added.reply}".strip()
+        try:
+            added = _add_item(ctx, CartAddArgs(product_name=line.product_name, quantity=line.quantity))
+            resolved += 1
+        except AmbiguousProduct:
+            raise
+        except ProductNotFound:
+            # The name is not on the shelf. The rest of the basket still bills, and the unknown name
+            # is said back — never dropped in silence, which is how "olive oil" vanished from a bill.
+            missing.append(line.product_name.strip())
+    if missing and not resolved:
+        # Nothing on this bill could be found: that is the old contract, one error naming the item.
+        raise ProductNotFound(missing[0])
+    if lines and not missing and added is not None and len(lines) == 1:
+        reply = added.reply
+    elif lines:
+        reply = messages.bill_lines_added(
+            count=len(_cart(ctx)), total_paise=_cart_total_paise(ctx), language=ctx.language
+        )
+    if missing:
+        reply = f"{reply} {messages.not_in_catalogue(names=', '.join(missing), language=ctx.language)}".strip()
     if args.customer_name and args.customer_name.strip():
         note = messages.customer_on_bill(
             customer=args.customer_name.strip(), credit=args.payment_mode == "credit", language=ctx.language
@@ -1713,6 +1930,44 @@ def _add_item(ctx: ToolContext, args: CartAddArgs) -> ToolResult:
             language=ctx.language,
         ),
         data={"cart": cart, "total_paise": _cart_total_paise(ctx)},
+    )
+
+
+def _set_quantity(ctx: ToolContext, args: CartSetArgs) -> ToolResult:
+    """The owner restated a line's count: bill exactly that, not a difference from what it was."""
+    if not shops.is_open(ctx.shop):
+        raise ShopClosed(messages.shop_closed_refusal(ctx.language))
+    product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+    if args.quantity > int(product.stock_qty):
+        raise InsufficientStock(
+            messages.insufficient_stock(
+                _spoken_product(product, ctx.language), int(product.stock_qty), args.quantity,
+                product.unit, ctx.language,
+            ),
+            item=product.name,
+            have=int(product.stock_qty),
+            want=args.quantity,
+            unit=product.unit,
+        )
+    cart = _cart(ctx)
+    kept: list[dict[str, Any]] = []
+    found = False
+    for line in cart:
+        if line["product_id"] == product.id:
+            line["quantity"] = args.quantity
+            found = True
+        kept.append(line)
+    if not found:
+        return _add_item(ctx, CartAddArgs(product_name=args.product_name, quantity=args.quantity))
+    _store_cart(ctx, kept)
+    return ToolResult(
+        reply=messages.cart_quantity_set(
+            product=_spoken_product(product, ctx.language),
+            quantity=args.quantity,
+            total_paise=_cart_total_paise(ctx),
+            language=ctx.language,
+        ),
+        data={"cart": kept, "total_paise": _cart_total_paise(ctx)},
     )
 
 
@@ -1854,6 +2109,8 @@ def _set_language(ctx: ToolContext, args: SetLanguageArgs) -> ToolResult:
 
 
 def _update_product(ctx: ToolContext, args: UpdateProductArgs) -> ToolResult:
+    if _shelf_is_locked(ctx):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name, active_only=False)
     if args.new_name and args.new_name.strip():
         product.name = args.new_name.strip()
@@ -1884,6 +2141,8 @@ def _add_alias(ctx: ToolContext, args: AddAliasArgs) -> ToolResult:
 
 
 def _disable_product(ctx: ToolContext, args: DisableProductArgs) -> ToolResult:
+    if _shelf_is_locked(ctx):
+        raise CatalogueLocked(messages.catalogue_needs_closed_shop(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
     product.is_active = False
     ctx.db.commit()
@@ -1899,6 +2158,24 @@ def _find_supplier(ctx: ToolContext, name: str) -> Supplier:
         if supplier.name.strip().lower() == wanted:
             return supplier
     raise SupplierNotFound(f"No supplier named '{name}'", name=name)
+
+
+def _list_suppliers(ctx: ToolContext, args: NoArgs) -> ToolResult:
+    rows = ctx.db.scalars(
+        select(Supplier).where(Supplier.shop_id == ctx.shop.id).order_by(Supplier.name)
+    ).all()
+    named = [f"{row.name} {row.phone}" if row.phone else row.name for row in rows]
+    if not named:
+        return ToolResult(
+            reply=messages.no_suppliers(ctx.language),
+            data={"suppliers": []},
+        )
+    return ToolResult(
+        reply=messages.supplier_list(items=named, language=ctx.language),
+        data={
+            "suppliers": [{"name": row.name, "phone": row.phone} for row in rows],
+        },
+    )
 
 
 def _add_supplier(ctx: ToolContext, args: AddSupplierArgs) -> ToolResult:
@@ -1954,6 +2231,11 @@ def _add_supplier(ctx: ToolContext, args: AddSupplierArgs) -> ToolResult:
         notes=args.notes.strip(),
     )
     ctx.db.add(supplier)
+    ctx.db.commit()
+    from app.agent import drafts
+
+    # The name-only draft is finished: left open it would keep claiming the next digits said aloud.
+    drafts.mark(ctx.db, ctx.shop.id, "add_supplier", "confirmed")
     ctx.db.commit()
     return ToolResult(
         reply=messages.supplier_added(supplier=supplier.name, language=ctx.language),
@@ -2054,7 +2336,7 @@ def _preflight_add_credit(ctx: ToolContext, args: AddCreditArgs) -> str:
 
 def _add_credit(ctx: ToolContext, args: AddCreditArgs) -> ToolResult:
     customer = customers.get_or_create_customer(ctx.db, ctx.shop.id, args.customer_name)
-    ledger.charge_khata(
+    entry = ledger.charge_khata(
         ctx.db,
         shop_id=ctx.shop.id,
         customer=customer,
@@ -2062,6 +2344,9 @@ def _add_credit(ctx: ToolContext, args: AddCreditArgs) -> ToolResult:
         note=args.note.strip() or "khata charge",
         transcript=ctx.transcript,
     )
+    # Flush first: the ledger pair points at the khata row, and an id that is still None reads as
+    # "ref=khata/None" in the log — a reference that cannot be followed.
+    ctx.db.flush()
     ledger.post(
         ctx.db,
         shop_id=ctx.shop.id,
@@ -2070,6 +2355,7 @@ def _add_credit(ctx: ToolContext, args: AddCreditArgs) -> ToolResult:
         amount_paise=args.amount_paise,
         memo=args.note.strip() or "khata charge",
         ref_type="khata",
+        ref_id=entry.id,
     )
     ctx.db.commit()
     due = customers.outstanding_paise(ctx.db, customer)
@@ -2103,12 +2389,20 @@ def _remember(ctx: ToolContext, args: RememberArgs) -> ToolResult:
 def _recall(ctx: ToolContext, args: RecallArgs) -> ToolResult:
     # A question can arrive with no words of its own ("what did I tell you?"): the owner's turn is
     # then the query, in whatever language she said it, and nothing is hard-coded.
-    found = notes.recall(ctx.db, ctx.shop.id, args.query.strip() or ctx.transcript, limit=args.limit)
+    asked = args.query.strip()
+    found = notes.recall(ctx.db, ctx.shop.id, asked or ctx.transcript, limit=args.limit)
     if not found:
         return ToolResult(status="answer", reply=messages.no_notes(ctx.language), data={"notes": []})
+    # One question about one thing is answered by the one note that answers it. Reading back
+    # whatever the ranker also liked is what makes the shop feel like it repeats everything it was
+    # ever told; a second note is said only when the owner's own words touched it too. An open
+    # question ("what do you remember?") still gets the newest few, which is what it asked for.
+    said = found[:3]
+    if asked:
+        said = [found[0], *[row for row in found[1:] if row["matched_words"]][:1]]
     return ToolResult(
         status="answer",
-        reply=messages.notes_reply(notes=[row["content"] for row in found], language=ctx.language),
+        reply=messages.notes_reply(notes=[row["content"] for row in said], language=ctx.language),
         data={
             "notes": [
                 {
@@ -2196,27 +2490,37 @@ def _draft_order(ctx: ToolContext, args: DraftOrderArgs) -> ToolResult:
                 reply=messages.supplier_not_found(args.supplier_name, language=ctx.language),
                 data={"lines": [], "supplier_unknown": args.supplier_name},
             )
-    wanted: list[tuple[Any, int]] = []
+    wanted: list[tuple[Any, int, str]] = []
     if args.items:
         for line in args.items:
-            wanted.append((inventory.find_product(ctx.db, ctx.shop.id, line.product_name), line.quantity))
+            try:
+                product = inventory.find_product(ctx.db, ctx.shop.id, line.product_name)
+            except ProductNotFound:
+                # The shelf does not hold it yet, and the shelf may not change while the shop is
+                # open: the order carries the typed name and the delivery decides the product.
+                product = None
+            wanted.append((product, line.quantity, line.product_name))
     else:
         for product in ctx.db.scalars(select(Product).where(Product.shop_id == ctx.shop.id)):
             if product.is_active and product.stock_qty <= (product.reorder_level or LOW_STOCK_THRESHOLD):
-                wanted.append((product, max(1, (product.reorder_level or LOW_STOCK_THRESHOLD) * 2 - product.stock_qty)))
+                wanted.append((product, max(1, (product.reorder_level or LOW_STOCK_THRESHOLD) * 2 - product.stock_qty), product.name))
     if not wanted:
         return ToolResult(reply=messages.draft_order_empty(language=ctx.language), data={"lines": []})
 
     draft = []
-    for product, quantity in wanted:
+    for product, quantity, typed_name in wanted:
         if named is not None:
-            supplier, price = named, _supplier_rate(ctx, named, product)
-        else:
+            supplier = named
+            price = _supplier_rate(ctx, named, product) if product is not None else None
+        elif product is not None:
             supplier, price = _supplier_choice(ctx, product)
+        else:
+            supplier, price = None, None
         draft.append(
             {
-                "product_id": product.id,
-                "product_name": product.name,
+                "product_id": product.id if product is not None else None,
+                "product_name": product.name if product is not None else typed_name.strip(),
+                "unit": (product.unit or "") if product is not None else "",
                 "quantity": quantity,
                 "unit_price_paise": int(price) if price is not None else 0,
                 "supplier_id": supplier.id if supplier else None,
@@ -2239,22 +2543,30 @@ def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
     cart = _cart(ctx)
     if not cart:
         return ToolResult(reply=messages.draft_order_empty(language=ctx.language))
-    product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name, active_only=False)
+    try:
+        product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name, active_only=False)
+    except ProductNotFound:
+        product = None
+    wanted = (args.product_name or "").strip().lower()
     kept: list[dict[str, Any]] = []
     touched = False
     for line in cart:
-        if line["product_id"] == product.id:
+        matches = line.get("product_id") == product.id if product is not None else (
+            wanted and wanted in str(line.get("product_name") or "").lower()
+        )
+        if matches:
             touched = True
             if args.quantity == 0:
                 continue
             line["quantity"] = args.quantity
         kept.append(line)
     if not touched and args.quantity > 0:
-        supplier, price = _supplier_choice(ctx, product)
+        supplier, price = (_supplier_choice(ctx, product) if product is not None else (None, None))
         kept.append(
             {
-                "product_id": product.id,
-                "product_name": product.name,
+                "product_id": product.id if product is not None else None,
+                "product_name": product.name if product is not None else args.product_name.strip(),
+                "unit": (product.unit or "") if product is not None else "",
                 "quantity": args.quantity,
                 "unit_price_paise": int(price) if price is not None else 0,
                 "supplier_id": supplier.id if supplier else None,
@@ -2263,7 +2575,7 @@ def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
         )
     _store_cart(ctx, kept)
     return ToolResult(
-        reply=messages.draft_line_set(product=product.name, quantity=args.quantity, language=ctx.language),
+        reply=messages.draft_line_set(product=args.product_name, quantity=args.quantity, language=ctx.language),
         data={"lines": kept},
     )
 
@@ -2286,16 +2598,21 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
     cart = _cart(ctx)
     if not cart:
         raise InvalidQuantity("The order is empty")
-    by_supplier: dict[int, list[tuple[Any, int, int]]] = {}
+    by_supplier: dict[int, list[dict]] = {}
     for line in cart:
         if not line.get("supplier_id"):
             raise SupplierNotFound(
                 messages.draft_needs_supplier(language=ctx.language),
                 spoken=messages.draft_needs_supplier(language=ctx.language),
             )
-        product = inventory.find_product(ctx.db, ctx.shop.id, line["product_name"], active_only=False)
         by_supplier.setdefault(int(line["supplier_id"]), []).append(
-            (product, int(line["quantity"]), int(line["unit_price_paise"]))
+            {
+                "product_id": line.get("product_id"),
+                "name": line["product_name"],
+                "unit": line.get("unit") or "",
+                "qty": int(line["quantity"]),
+                "cost_paise": int(line["unit_price_paise"]),
+            }
         )
     sent: list[str] = []
     total_all = 0
@@ -2304,7 +2621,9 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
         supplier = ctx.db.get(Supplier, supplier_id)
         order = supplier_orders.create_draft(ctx.db, ctx.shop, supplier=supplier, lines=lines, note=args.note)
         supplier_channel.dispatch_order(ctx.db, shop=ctx.shop, order=order)
-        if order.dispatch_status != "sent":
+        # "logged" means the mailer wrote the whole message to the log because no SMTP host is set
+        # yet: the order has left the shop's workflow, and only the transport is missing.
+        if order.dispatch_status not in {"sent", "logged"}:
             dispatched = False
             emit(
                 ctx.db,
@@ -2350,11 +2669,34 @@ def _open_invoice_for(ctx: ToolContext, name: str):
     return None, None
 
 
+def _delivery_is_expected(ctx: ToolContext, product_name: str) -> bool:
+    """Goods arriving against an order that was actually sent to a supplier.
+
+    Everything else that moves the shelf is closed-shop work. Without this the model could read "add
+    20 packets of biscuits to my stock" as a delivery and edit the catalogue under an open counter.
+    """
+    from app.models import PurchaseOrder, PurchaseOrderItem
+
+    rows = ctx.db.execute(
+        select(PurchaseOrderItem.id)
+        .join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.purchase_order_id)
+        .join(Product, Product.id == PurchaseOrderItem.product_id)
+        .where(
+            PurchaseOrder.shop_id == ctx.shop.id,
+            PurchaseOrder.status == "sent",
+            Product.name == product_name,
+        )
+    ).first()
+    return rows is not None
+
+
 def _preflight_supplier_delivery(ctx: ToolContext, args: ReceiveDeliveryArgs) -> str:
     """Read back what will be stocked before anything moves."""
     if args.product_name and args.quantity and not args.lines:
         return _preflight_stock_update(
-            ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
+            ctx,
+            UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add"),
+            delivery=_delivery_is_expected(ctx, args.product_name),
         )
     supplier, invoice = _open_invoice_for(ctx, args.supplier_name)
     if invoice is None or supplier is None:
@@ -2384,7 +2726,9 @@ def _receive_delivery(ctx: ToolContext, args: ReceiveDeliveryArgs) -> ToolResult
 
     if args.product_name and args.quantity and not args.lines:
         return _update_stock(
-            ctx, UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add")
+            ctx,
+            UpdateStockArgs(product_name=args.product_name, quantity=args.quantity, mode="add"),
+            delivery=_delivery_is_expected(ctx, args.product_name),
         )
     supplier, invoice = _open_invoice_for(ctx, args.supplier_name)
     if supplier is None:
@@ -2667,7 +3011,7 @@ def _morning_brief(ctx: ToolContext, args: NoArgs) -> ToolResult:
         reply=messages.brief_reply(
             sales_paise=summary.total_paise,
             sales_count=summary.count,
-            low_stock=len(low),
+            low_stock_names=[item.product_name for item in low[:3]],
             inbox=len(items),
             language=ctx.language,
         ),
@@ -2775,6 +3119,7 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     ),
     "add_item": ToolSpec(name="add_item", description="Put a product and quantity on the open bill.", args_model=CartAddArgs, run=_add_item),
     "remove_item": ToolSpec(name="remove_item", description="Take a product off the open bill, or lower its quantity.", args_model=CartRemoveArgs, run=_remove_item),
+    "set_quantity": ToolSpec(name="set_quantity", description="A restated count for a line on the open bill: bill exactly that many, whatever it said before.", args_model=CartSetArgs, run=_set_quantity),
     "read_total": ToolSpec(name="read_total", description="Read-only. What the open bill says so far.", args_model=NoArgs, run=_read_total),
     "take_payment": ToolSpec(
         name="take_payment",
@@ -2793,6 +3138,12 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         description="Count the notes the customer handed over on the camera, then read the change back.",
         args_model=NoArgs,
         run=_check_cash,
+    ),
+    "scan_supplier": ToolSpec(
+        name="scan_supplier",
+        description="Read a supplier's visiting card or bill through the camera, then offer the name and number for one yes.",
+        args_model=NoArgs,
+        run=_scan_supplier,
     ),
     "add_catalog_batch": ToolSpec(
         name="add_catalog_batch",
@@ -2895,6 +3246,34 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
     "go_suppliers": ToolSpec(name="go_suppliers", description="Go to the suppliers.", args_model=NoArgs, run=_go_mode("SUPPLIERS")),
     "go_stock": ToolSpec(name="go_stock", description="Go to stock.", args_model=NoArgs, run=_go_mode("STOCK")),
     "ask_price": ToolSpec(name="ask_price", description="Read-only. What a product sells for.", args_model=LookupPriceArgs, run=_lookup_price),
+    "sales_by_item": ToolSpec(
+        name="sales_by_item",
+        description=(
+            "Read-only. How much of an item went out, as a quantity and rupees, today or the last seven "
+            "days; with no product named it lists the best sellers. Use for 'kitna bik gaya', 'aaj "
+            "sabse zyada kya bika', 'how many tomatoes did we sell today', 'did the milk move'."
+        ),
+        args_model=SalesByItemArgs,
+        run=_sales_by_item,
+    ),
+    "low_stock": ToolSpec(
+        name="low_stock",
+        description=(
+            "Read-only. Which items are running low, named, with how many are left. Use for 'kya kam ho "
+            "gaya hai', 'which items are low', 'what should I reorder'."
+        ),
+        args_model=NoArgs,
+        run=_low_stock,
+    ),
+    "list_suppliers": ToolSpec(
+        name="list_suppliers",
+        description=(
+            "Read-only. Name the suppliers this shop has saved, with their numbers. Use for 'mere "
+            "supplier kaun hain', 'who are my suppliers', 'supplier list'."
+        ),
+        args_model=NoArgs,
+        run=_list_suppliers,
+    ),
     "open_shop": ToolSpec(
         name="open_shop",
         description="Open the counter for the day so sales are allowed again.",

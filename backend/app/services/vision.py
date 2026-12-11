@@ -9,6 +9,7 @@ twice (one retry for a bad read), every attempt is written to `model_usage`, and
 caller gets a `ProviderError` to turn into a spoken "show me again".
 """
 
+import io
 import json
 import logging
 import time
@@ -23,6 +24,10 @@ from app.services import usage as usage_service
 from app.services.errors import ProviderError
 
 logger = logging.getLogger(__name__)
+
+# A pack the model could barely read is not stock: 60 out of 100 is "the name is on the packet and I
+# can read it", and anything lower is a guess dressed as a product.
+_MIN_CONFIDENCE = 60
 
 # What each purpose needs from the model, and the shape its JSON must take.
 CATALOG_SCHEMA = {
@@ -40,6 +45,13 @@ CATALOG_SCHEMA = {
                     "mrp_paise": {
                         "type": "integer",
                         "description": "Printed price per unit in paise (₹20 = 2000). 0 when no price is visible.",
+                    },
+                    "confidence": {
+                        "type": "integer",
+                        "description": (
+                            "0-100: how clearly this pack's name can actually be read in this photo. "
+                            "A blurred or half-seen packet is below 60."
+                        ),
                     },
                 },
                 "required": ["product_name", "quantity"],
@@ -71,7 +83,9 @@ CATALOG_INSTRUCTION = (
     "Read this shop shelf or carton photo. Return every product you can actually see or read, with the "
     "name exactly as printed (do not translate, do not invent), the whole-unit quantity, and the price "
     "printed on the pack as mrp_paise (₹20 = 2000); when no price is visible put 0, never guess. "
-    "Indian notes and coins are not products. If nothing is readable, return an empty items list."
+    "Indian notes and coins are not products. Give each line a confidence out of 100 for how clearly "
+    "the pack's name is readable, and leave out anything you cannot read at all: a blurred, empty or "
+    "cluttered photo is an empty items list, never a guess at what might have been on the table."
 )
 CASH_INSTRUCTION = (
     "Count the Indian rupee notes and coins in this photo. Return each denomination in paise "
@@ -137,6 +151,9 @@ class CatalogLine(BaseModel):
     quantity: int = Field(default=1, ge=1, le=9999)
     unit_label: str = Field(default="", max_length=20)
     mrp_paise: int = Field(default=0, ge=0, le=10_000_000)
+    # How clearly the pack could be read. An empty table once came back as "Dabur Chyawanprash", so a
+    # line under this confidence is not stock.
+    confidence: int = Field(default=100, ge=0, le=100)
 
 
 class CatalogScan(BaseModel):
@@ -215,6 +232,20 @@ def _cerebras(settings, spec):
 _CLIENTS = {"azure": _azure, "cerebras": _cerebras}
 
 
+def _featureless(image: bytes) -> bool:
+    """True when the frame has almost no light variation, so there is nothing to read in it."""
+    try:
+        from PIL import Image, ImageStat
+
+        with Image.open(io.BytesIO(image)) as picture:
+            grey = picture.convert("L")
+            if grey.width * grey.height > 250_000:
+                grey.thumbnail((500, 500))
+            return ImageStat.Stat(grey).stddev[0] < 18
+    except Exception:  # an unreadable file is the model's problem, not this check's
+        return False
+
+
 def scan(
     db: Session,
     *,
@@ -228,6 +259,10 @@ def scan(
         raise ValueError(f"unknown camera purpose {purpose}")
     model, schema, instruction = PURPOSES[purpose]
     settings = get_settings()
+    if purpose == "catalog" and _featureless(image):
+        # A grey wall, a thumb over the lens, a table with nothing on it: the model reads something
+        # anyway (an empty table once came back as "Dabur Chyawanprash"), so this frame never reaches it.
+        raise ProviderError("nothing readable in that photo")
     candidates = router.available(db, "vision", settings)
     if not candidates:
         raise ProviderError("No vision model has budget left today")
@@ -249,6 +284,15 @@ def scan(
                     schema=schema,
                 )
                 parsed = model.model_validate_json(raw)
+                if isinstance(parsed, CatalogScan):
+                    kept = [line for line in parsed.items if line.confidence >= _MIN_CONFIDENCE]
+                    if len(kept) != len(parsed.items):
+                        logger.info(
+                            "vision: dropped %d unreadable line(s) below confidence %d",
+                            len(parsed.items) - len(kept),
+                            _MIN_CONFIDENCE,
+                        )
+                    parsed.items = kept
                 if isinstance(parsed, CatalogScan) and not parsed.items:
                     unreadable = True
                     raise ProviderError("nothing readable in that photo")

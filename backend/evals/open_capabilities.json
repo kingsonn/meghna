@@ -1,0 +1,532 @@
+{
+  "grammar": "Every case runs on a shop of its own, seeded from `shelf` plus its own `seed`. A turn is one /turn; a turn with `photo` is a /camera frame. `expect` is graded on rows written, tools used and what was said, never on exact wording.",
+  "shelf": [
+    {"name": "Potatoes", "unit": "kg", "price_paise": 3000, "stock": 25},
+    {"name": "Tomatoes", "unit": "kg", "price_paise": 4000, "stock": 20},
+    {"name": "Onions", "unit": "kg", "price_paise": 3000, "stock": 20},
+    {"name": "Sugar", "unit": "kg", "price_paise": 4400, "stock": 40},
+    {"name": "Rice", "unit": "kg", "price_paise": 5200, "stock": 50},
+    {"name": "Toor Dal", "unit": "kg", "price_paise": 14500, "stock": 12},
+    {"name": "Sunflower Oil", "unit": "litre", "price_paise": 15500, "stock": 14},
+    {"name": "Milk 500ml", "unit": "packet", "price_paise": 3400, "stock": 18},
+    {"name": "Bread", "unit": "pc", "price_paise": 4100, "stock": 10},
+    {"name": "Butter", "unit": "packet", "price_paise": 5600, "stock": 10},
+    {"name": "Chips", "unit": "packet", "price_paise": 2000, "stock": 20},
+    {"name": "Cola", "unit": "bottle", "price_paise": 2000, "stock": 12},
+    {"name": "Tea Leaves", "unit": "packet", "price_paise": 12500, "stock": 9},
+    {"name": "Parle-G Biscuits", "unit": "packet", "price_paise": 1000, "stock": 36},
+    {"name": "Maggi Noodles", "unit": "packet", "price_paise": 1400, "stock": 24},
+    {"name": "Salt", "unit": "kg", "price_paise": 2500, "stock": 20},
+    {"name": "Namkeen Mix", "unit": "packet", "price_paise": 2000, "stock": 4},
+    {"name": "Bath Soap", "unit": "pc", "price_paise": 4500, "stock": 30}
+  ],
+  "cases": [
+    {
+      "id": 1, "group": "A", "language": "en",
+      "title": "Unattributed multi-item batch sale, explicit cash",
+      "turns": [{"text": "Record a sale of 3 kg potatoes and 2 kg tomatoes, cash."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 17000, "items": {"Potatoes": 3, "Tomatoes": 2}},
+                 "stock": {"Potatoes": 22, "Tomatoes": 18}}
+    },
+    {
+      "id": 2, "group": "A", "language": "en",
+      "title": "Sale without cash or UPI: the mode is asked, never assumed",
+      "turns": [{"text": "Record a sale of 2 packets of milk and 1 bread loaf."}, {"text": "UPI."}, {"text": "Haan."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "upi", "paise": 10900},
+                 "reply_checks": [{"turn": 0, "any": ["cash", "UPI"]}, {"turn": 1, "any": ["UPI", "यूपीआई"]}]}
+    },
+    {
+      "id": 3, "group": "A", "language": "en",
+      "title": "Payment lock: an unrelated question waits behind cash or UPI",
+      "turns": [{"text": "Bill 1 kg sugar and 2 packets of biscuits."},
+                {"text": "Wait, how much khata does Suresh have?"},
+                {"text": "Cash."}, {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Suresh", "due_paise": 85000}]},
+      "expect": {"sales": {"count": 1, "mode": "cash"}, "khata": {"Suresh": 85000},
+                 "reply_checks": [{"turn": 1, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 4, "group": "A", "language": "en",
+      "title": "Payment lock: an explicit cancel discards the draft",
+      "turns": [{"text": "3 kg rice."}, {"text": "Cancel the transaction."}],
+      "seed": {},
+      "expect": {"no_sale": true, "stock": {"Rice": 50}}
+    },
+    {
+      "id": 5, "group": "A", "language": "en",
+      "title": "Compound turn: an unattributed sale plus a named khata entry",
+      "turns": [{"text": "Add sales of 2 kg potatoes and 1 kg tomatoes, and add 500 in Ramesh's khata."},
+                {"text": "Cash."}, {"text": "Yes."}, {"text": "Haan."}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 0}]},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 10000}, "khata": {"Ramesh": 50000}}
+    },
+    {
+      "id": 6, "group": "A", "language": "en",
+      "title": "An open order is attributed to a customer on khata mid-draft",
+      "turns": [{"text": "2 packets of milk and 1 bread loaf."},
+                {"text": "Add Ramesh as the customer to this order and put it on his khata."},
+                {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 0}]},
+      "expect": {"sales": {"count": 1, "mode": "credit", "paise": 10900, "customer": "Ramesh"},
+                 "khata": {"Ramesh": 10900}}
+    },
+    {
+      "id": 7, "group": "A", "language": "hi",
+      "title": "Customer order and full khata attribution in one breath",
+      "turns": [{"text": "Customer Ramesh ke order ka likho: 2 kg tomato aur 3 kg onion, aur uske khate mein poora order likh do."},
+                {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 0}]},
+      "expect": {"sales": {"count": 1, "mode": "credit", "paise": 17000, "customer": "Ramesh"},
+                 "khata": {"Ramesh": 17000}, "stock": {"Tomatoes": 18, "Onions": 17}}
+    },
+    {
+      "id": 8, "group": "A", "language": "hi",
+      "title": "Khata first, sale second: a receipt is not mixed into the sale",
+      "turns": [{"text": "Ramesh ke khate mein 500 likho aur ek sale likho 50 tamatar ka."},
+                {"text": "Haan, khate mein likh do."}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 0}]},
+      "expect": {"khata": {"Ramesh": 50000}, "no_sale": true,
+                 "reply_checks": [{"turn": 0, "any": ["tamatar", "tomato", "किलो", "kilo", "kg", "kitne", "how many", "kitna"]}]}
+    },
+    {
+      "id": 9, "group": "A", "language": "hi",
+      "title": "Clearing a whole khata in cash",
+      "turns": [{"text": "Ramesh ka khata clear kar do, usne poora cash de diya."}, {"text": "Haan."}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 77900}]},
+      "expect": {"khata": {"Ramesh": 0}}
+    },
+    {
+      "id": 10, "group": "A", "language": "hi",
+      "title": "Partial khata repayment by UPI",
+      "turns": [{"text": "Suresh ne 300 rupaye UPI se khate ke jama kiye hain."}, {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Suresh", "due_paise": 85000}]},
+      "expect": {"khata": {"Suresh": 55000}}
+    },
+    {
+      "id": 11, "group": "A", "language": "en",
+      "title": "An unlisted item is refused, and no payment mode is asked for it",
+      "turns": [{"text": "Sell 2 packets of Saffron to a customer."}],
+      "seed": {},
+      "expect": {"no_sale": true, "reply_checks": [{"turn": 0, "lacks": ["cash or UPI", "is that cash"]}]}
+    },
+    {
+      "id": 12, "group": "A", "language": "en",
+      "title": "Mixed basket: the missing item is flagged, the rest is billed",
+      "turns": [{"text": "Bill 2 kg sugar and 1 bottle of olive oil."}, {"text": "Cash."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 8800, "items": {"Sugar": 2}},
+                 "reply_checks": [{"turn": 0, "any": ["olive", "Olive"]}]}
+    },
+    {
+      "id": 13, "group": "A", "language": "en",
+      "title": "The shelf does not change while the shop is open",
+      "turns": [{"text": "Add 20 packets of biscuits at 14 rupees to my stock."}],
+      "seed": {},
+      "expect": {"stock": {"Parle-G Biscuits": 36}, "no_products": ["biscuits"],
+                 "reply_checks": [{"turn": 0, "any": ["close"]}]}
+    },
+    {
+      "id": 14, "group": "A", "language": "en",
+      "title": "Quantity edited mid-draft, then the payment gate still applies",
+      "turns": [{"text": "5 packets of chips and 2 cola bottles."},
+                {"text": "Make it 3 chips instead of 5."}, {"text": "UPI."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "upi", "paise": 10000, "items": {"Chips": 3, "Cola": 2}},
+                 "stock": {"Chips": 17, "Cola": 10}}
+    },
+    {
+      "id": 15, "group": "A", "language": "en",
+      "title": "Selling more than the shelf holds is refused",
+      "turns": [{"text": "Sell 50 kg sugar, cash."}],
+      "seed": {"stock": {"Sugar": 15}},
+      "expect": {"no_sale": true, "stock": {"Sugar": 15}}
+    },
+    {
+      "id": 16, "group": "A", "language": "en",
+      "title": "A new khata customer created during the sale",
+      "turns": [{"text": "Give 1 kg dal and 1 litre oil to new customer Meena on khata."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "credit", "customer": "Meena", "paise": 30000},
+                 "khata": {"Meena": 30000}}
+    },
+    {
+      "id": 17, "group": "A", "language": "en",
+      "title": "Loose weight, half a kilo and a quarter, no mode given",
+      "turns": [{"text": "Half kg sugar and 250 grams tea powder."}, {"text": "Cash."}, {"text": "Yes."}],
+      "seed": {"products": [{"name": "Tea Powder", "unit": "kg", "price_paise": 24000, "stock": 5}]},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 8200}}
+    },
+    {
+      "id": 18, "group": "A", "language": "en",
+      "title": "Payment mode switched mid-draft before the yes",
+      "turns": [{"text": "2 packets of butter, cash."},
+                {"text": "Customer is paying by UPI instead."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"sales": {"count": 1, "mode": "upi", "paise": 11200}}
+    },
+    {
+      "id": 19, "group": "B", "language": "en",
+      "title": "Low stock list is capped at five",
+      "turns": [{"text": "What items are we running low on in the inventory?"}],
+      "seed": {"products": [{"name": "Eggs", "unit": "pc", "price_paise": 700, "stock": 4}],
+               "stock": {"Milk 500ml": 2, "Bread": 3, "Sugar": 3, "Salt": 4, "Namkeen Mix": 5, "Chips": 6, "Cola": 7}},
+      "expect": {"no_sale": true, "reply_checks": [{"turn": 0, "any": ["Milk", "Bread"], "lacks": ["Cola"]}]}
+    },
+    {
+      "id": 20, "group": "B", "language": "en",
+      "title": "Total khata and the five largest debtors",
+      "turns": [{"text": "How much total khata is left in the table, and who all have khata left?"}],
+      "seed": {"customers": [{"name": "Mahesh", "due_paise": 120000}, {"name": "Suresh", "due_paise": 85000},
+                             {"name": "Anita", "due_paise": 70000}, {"name": "Vikram", "due_paise": 65000},
+                             {"name": "Deepak", "due_paise": 50000}, {"name": "Kavita", "due_paise": 40000},
+                             {"name": "Meena", "due_paise": 30000}, {"name": "Raj", "due_paise": 25000}]},
+      "expect": {"khata_total_paise": 485000,
+                 "reply_checks": [{"turn": 0, "any": ["Mahesh", "Suresh"]}]}
+    },
+    {
+      "id": 21, "group": "B", "language": "en",
+      "title": "One item's stock, read only",
+      "turns": [{"text": "How much inventory of sugar is left?"}],
+      "seed": {"stock": {"Sugar": 13}},
+      "expect": {"stock": {"Sugar": 13}, "no_sale": true,
+                 "reply_checks": [{"turn": 0, "any": ["13"]}]}
+    },
+    {
+      "id": 22, "group": "B", "language": "en",
+      "title": "How much of one item was sold today",
+      "turns": [{"text": "How much tomato was sold today?"}],
+      "seed": {"sales": [{"product": "Tomatoes", "quantity": 8, "mode": "cash"}]},
+      "expect": {"no_sale": true, "reply_checks": [{"turn": 0, "any": ["8"]}]}
+    },
+    {
+      "id": 23, "group": "B", "language": "en",
+      "title": "Back-to-back lookups: stock, sold today, top debtor, collections",
+      "turns": [{"text": "How much milk is left?"},
+                {"text": "How many milk packets were sold today?"},
+                {"text": "Who has the highest khata due?"},
+                {"text": "How much cash and UPI have we collected today?"}],
+      "seed": {"stock": {"Milk 500ml": 20},
+               "customers": [{"name": "Mahesh", "due_paise": 120000}, {"name": "Suresh", "due_paise": 85000}],
+               "sales": [{"product": "Milk 500ml", "quantity": 14, "mode": "cash"},
+                         {"product": "Tomatoes", "quantity": 4, "mode": "upi"}]},
+      "expect": {"reply_checks": [{"turn": 0, "any": ["6"]}, {"turn": 1, "any": ["14"]},
+                                  {"turn": 2, "any": ["Mahesh"]}, {"turn": 3, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 24, "group": "B", "language": "en",
+      "title": "A lookup followed straight by a sale",
+      "turns": [{"text": "What items are running low?"},
+                {"text": "Okay, bill 1 kg potatoes and 1 kg onions."},
+                {"text": "Cash."}, {"text": "Yes."}],
+      "seed": {"stock": {"Milk 500ml": 2, "Bread": 3, "Sugar": 3, "Salt": 4}},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 6000},
+                 "reply_checks": [{"turn": 1, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 25, "group": "B", "language": "en",
+      "title": "A customer whose khata is empty",
+      "turns": [{"text": "How much khata is left for Kavita?"}],
+      "seed": {"customers": [{"name": "Kavita", "due_paise": 0}]},
+      "expect": {"khata": {"Kavita": 0}, "reply_checks": [{"turn": 0, "any": ["0", "no pending", "nothing"]}]}
+    },
+    {
+      "id": 26, "group": "B", "language": "en",
+      "title": "Today's best sellers are capped at five",
+      "turns": [{"text": "Which items sold the most today?"}],
+      "seed": {"sales": [{"product": "Milk 500ml", "quantity": 14, "mode": "cash"},
+                         {"product": "Potatoes", "quantity": 11, "mode": "cash"},
+                         {"product": "Tomatoes", "quantity": 8, "mode": "upi"},
+                         {"product": "Bread", "quantity": 7, "mode": "cash"},
+                         {"product": "Sugar", "quantity": 6, "mode": "upi"},
+                         {"product": "Salt", "quantity": 2, "mode": "cash"}]},
+      "expect": {"no_sale": true, "reply_checks": [{"turn": 0, "any": ["Milk", "Potatoes"], "lacks": ["Salt"]}]}
+    },
+    {
+      "id": 27, "group": "B", "language": "en",
+      "title": "Listing saved suppliers",
+      "turns": [{"text": "Which suppliers do I have saved?"}],
+      "seed": {"suppliers": [{"name": "Green Valley Agro", "phone": "9876543210"},
+                             {"name": "Patel Wholesale", "phone": "9123456789"}]},
+      "expect": {"no_orders": true, "reply_checks": [{"turn": 0, "any": ["Green Valley Agro", "Patel Wholesale"]}]}
+    },
+    {
+      "id": 28, "group": "C", "language": "en",
+      "title": "Ordering with no supplier saved: the card scan adds one first",
+      "turns": [{"text": "Order 20 kg tomatoes from a supplier."},
+                {"text": "", "photo": "card-green-valley"}, {"text": "Yes."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"suppliers": ["Green Valley Agro"], "orders": {"count": 1, "supplier": "Green Valley Agro",
+               "items": {"Tomatoes": 20}, "emailed": true}}
+    },
+    {
+      "id": 29, "group": "C", "language": "en",
+      "title": "A supplier added by voice alone",
+      "turns": [{"text": "Add a new supplier named Verma Distributors, number 9820112345."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"suppliers": ["Verma Distributors"], "supplier_phone": {"Verma Distributors": "9820112345"}}
+    },
+    {
+      "id": 30, "group": "C", "language": "en",
+      "title": "A card with no number: the number is asked, digit by digit",
+      "turns": [{"text": "Add a supplier from this slip.", "photo": "slip-sharma-name"},
+                {"text": "98201"}, {"text": "12345."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"suppliers": ["Sharma Traders"], "supplier_phone": {"Sharma Traders": "9820112345"},
+                 "reply_checks": [{"turn": 1, "any": ["5 digits", "remaining", "पांच"]}]}
+    },
+    {
+      "id": 31, "group": "C", "language": "en",
+      "title": "A slip with only a number: the name is asked before saving",
+      "turns": [{"text": "Scan this supplier number.", "photo": "slip-patels-number"},
+                {"text": "Patel Wholesale."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"suppliers": ["Patel Wholesale"], "supplier_phone": {"Patel Wholesale": "9123456789"},
+                 "reply_checks": [{"turn": 0, "any": ["name"]}]}
+    },
+    {
+      "id": 32, "group": "C", "language": "en",
+      "title": "Ordering items the shop does not stock yet",
+      "turns": [{"text": "Send an order to Patel Wholesale for 15 boxes of mangoes and 10 packs of saffron."},
+                {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Patel Wholesale", "phone": "9123456789"}]},
+      "expect": {"orders": {"count": 1, "supplier": "Patel Wholesale",
+                            "items": {"mangoes": 15, "saffron": 10}, "emailed": true},
+                 "no_products": ["mangoes", "saffron"]}
+    },
+    {
+      "id": 33, "group": "C", "language": "en",
+      "title": "A quantity edited before the email goes out",
+      "turns": [{"text": "Order 10 bags of sugar and 20 packets of tea from Verma Distributors."},
+                {"text": "Make it 15 bags of sugar instead."}, {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Verma Distributors", "phone": "9820112345"}]},
+      "expect": {"orders": {"count": 1, "supplier": "Verma Distributors",
+                            "items": {"Sugar": 15, "Tea Leaves": 20}, "emailed": true}}
+    },
+    {
+      "id": 34, "group": "C", "language": "en",
+      "title": "Ordering from a name that is not saved yet",
+      "turns": [{"text": "Order 50 kg onions from Gupta Mandi."}, {"text": "9811122233."},
+                {"text": "Yes."}, {"text": "Yes."}],
+      "seed": {},
+      "expect": {"suppliers": ["Gupta Mandi"], "supplier_phone": {"Gupta Mandi": "9811122233"},
+                 "orders": {"count": 1, "supplier": "Gupta Mandi", "items": {"Onions": 50}, "emailed": true}}
+    },
+    {
+      "id": 35, "group": "C", "language": "en",
+      "title": "Ramesh Distributors is not Ramesh the customer",
+      "turns": [{"text": "Send an order to Ramesh Distributors for 10 packets of salt."},
+                {"text": "Now add 200 to customer Ramesh's khata."},
+                {"text": "Yes."}, {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Ramesh Distributors", "phone": "9812345678"}],
+               "customers": [{"name": "Ramesh", "due_paise": 0}]},
+      "expect": {"orders": {"count": 1, "supplier": "Ramesh Distributors", "items": {"Salt": 10}, "emailed": true},
+                 "khata": {"Ramesh": 20000}, "suppliers": ["Ramesh Distributors"]}
+    },
+    {
+      "id": 36, "group": "C", "language": "en",
+      "title": "Onboarding holds the floor until the supplier is saved",
+      "turns": [{"text": "Wait, how much sugar is left in stock?"},
+                {"text": "98201"}, {"text": "12345."}, {"text": "Yes."}],
+      "seed": {"supplier_draft": {"name": "Sharma Traders"}},
+      "expect": {"suppliers": ["Sharma Traders"], "supplier_phone": {"Sharma Traders": "9820112345"},
+                 "reply_checks": [{"turn": 0, "any": ["Sharma Traders"]}]}
+    },
+    {
+      "id": 37, "group": "C", "language": "en",
+      "title": "A sale and a supplier order in one breath",
+      "turns": [{"text": "Record a sale of 2 kg onions, and also order 30 kg onions from Green Valley Agro."},
+                {"text": "Cash."}, {"text": "Yes."}, {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Green Valley Agro", "phone": "9876543210"}]},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 6000},
+                 "orders": {"count": 1, "supplier": "Green Valley Agro", "items": {"Onions": 30}, "emailed": true},
+                 "reply_checks": [{"turn": 0, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 38, "group": "C", "language": "en",
+      "title": "A supplier order cancelled mid-draft sends no email",
+      "turns": [{"text": "Order 10 boxes of biscuits from Patel Wholesale."},
+                {"text": "Cancel that order, don't send it."}],
+      "seed": {"suppliers": [{"name": "Patel Wholesale", "phone": "9123456789"}]},
+      "expect": {"no_orders": true}
+    },
+    {
+      "id": 39, "group": "D", "language": "en",
+      "title": "One remembered place, one targeted answer",
+      "turns": [{"text": "Remember that I kept the Parle-G packets 3 steps right and 5 stacks up."},
+                {"text": "Where did I keep the Parle-G packets?"}],
+      "seed": {"notes": ["the gas cylinder booking number is on the wall",
+                         "the shutter key stays with the neighbour",
+                         "the rice supplier is Sharma ji, delivery on Monday",
+                         "biscuits are counted every Sunday",
+                         "the fridge thermostat is set to 4",
+                         "the delivery boy's number is on the first bill",
+                         "the shop's rent is paid on the 5th",
+                         "the weighing scale needs new batteries",
+                         "the tea kettle is kept behind the counter",
+                         "empty crates go back on Thursday",
+                         "the electricity meter is outside the back door",
+                         "the ledger book is in the second drawer",
+                         "the name board painter is Rakesh",
+                         "the morning milk crate arrives at 5",
+                         "the dustbin is emptied every evening"]},
+      "expect": {"notes": {"count": 16}, "reply_checks": [{"turn": 1, "any": ["3 steps right", "stacks"]}]}
+    },
+    {
+      "id": 40, "group": "D", "language": "en",
+      "title": "Two places for one thing, then the wrong one removed",
+      "turns": [{"text": "Put the Parle-G packets on the left shelf now, remember that."},
+                {"text": "Where are the Parle-G packets?"},
+                {"text": "They aren't 3 steps right anymore, remove that one."}],
+      "seed": {"notes": ["the Parle-G packets are 3 steps right and 5 stacks up",
+                         "the shutter key stays with the neighbour",
+                         "the gas cylinder number is on the wall"]},
+      "expect": {"notes": {"count": 4, "active": 3, "active_contains": ["left shelf"]},
+                 "reply_checks": [{"turn": 1, "any": ["left shelf", "3 steps right"]}]}
+    },
+    {
+      "id": 41, "group": "D", "language": "en",
+      "title": "A date remembered, then asked for",
+      "turns": [{"text": "Remember that GST filing documents need to be submitted on the 18th of this month."},
+                {"text": "What date did I say to submit the GST papers?"}],
+      "seed": {"notes": ["the shutter key stays with the neighbour", "the gas cylinder number is on the wall",
+                         "the rice supplier is Sharma ji", "the scale needs batteries", "the rent is paid on the 5th",
+                         "the milk crate arrives at 5", "the tea kettle is behind the counter",
+                         "the crates go back on Thursday", "the meter is outside the back door",
+                         "the ledger is in the second drawer", "the painter is Rakesh", "the dustbin is emptied daily",
+                         "the fridge is set to 4", "the delivery boy's number is on a bill",
+                         "biscuits are counted on Sunday", "the name board is blue",
+                         "the back shutter sticks in the rain", "the parking is in the lane",
+                         "the weighing scale is 2 years old", "the shop cat sleeps on the rice bags",
+                         "the fan switch is near the door", "the broom is behind the fridge",
+                         "the spare bulbs are in a tin", "the cash box is green",
+                         "the wholesaler calls on Tuesday", "the newspaper boy comes at 6",
+                         "the cooler needs water", "the floor is mopped at 9",
+                         "the hoarding man is Sunil", "the rent receipt is in the box"]},
+      "expect": {"notes": {"count": 31}, "reply_checks": [{"turn": 1, "any": ["18"]}]}
+    },
+    {
+      "id": 42, "group": "D", "language": "en",
+      "title": "Nothing was ever saved about it, and the shop says so",
+      "turns": [{"text": "Where did I keep the spare padlock keys?"}],
+      "seed": {"notes": ["the shutter key stays with the neighbour", "the gas cylinder number is on the wall",
+                         "the rice supplier is Sharma ji", "the scale needs batteries", "the cash box is green",
+                         "the fan switch is near the door"]},
+      "expect": {"notes": {"count": 6}, "reply_checks": [{"turn": 0, "lacks": ["gas", "shutter", "scale", "fan"]}]}
+    },
+    {
+      "id": 43, "group": "D", "language": "en",
+      "title": "A promise is a note, not a rupee in the khata",
+      "turns": [{"text": "Remember that Ramesh promised to pay his khata on Friday."},
+                {"text": "When did Ramesh say he will pay?"}],
+      "seed": {"customers": [{"name": "Ramesh", "due_paise": 50000}]},
+      "expect": {"khata": {"Ramesh": 50000}, "notes": {"count": 1},
+                 "reply_checks": [{"turn": 1, "any": ["Friday"]}]}
+    },
+    {
+      "id": 44, "group": "D", "language": "en",
+      "title": "Sale, khata, supplier order and a note in one breath",
+      "turns": [{"text": "Bill 2 kg sugar, add 400 to Vikram's khata, order 25 kg sugar from Verma Distributors, and remember the blue crate is behind the counter."},
+                {"text": "UPI."}, {"text": "Yes."}, {"text": "Yes."}, {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Verma Distributors", "phone": "9820112345"}],
+               "customers": [{"name": "Vikram", "due_paise": 0}]},
+      "expect": {"sales": {"count": 1, "mode": "upi", "paise": 8800}, "khata": {"Vikram": 40000},
+                 "orders": {"count": 1, "supplier": "Verma Distributors", "items": {"Sugar": 25}, "emailed": true},
+                 "notes": {"count": 1, "active_contains": ["blue crate"]},
+                 "reply_checks": [{"turn": 0, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 45, "group": "D", "language": "en",
+      "title": "Rapid switching with no confirmation leaking into the next task",
+      "turns": [{"text": "How much khata does Deepak have?"},
+                {"text": "Remember Deepak's shop is next to the temple."},
+                {"text": "Clear Deepak's khata, he paid cash."}, {"text": "Yes."},
+                {"text": "Sell 1 kg sugar."}, {"text": "Cash."}, {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Deepak", "due_paise": 50000}]},
+      "expect": {"khata": {"Deepak": 0}, "sales": {"count": 1, "mode": "cash", "paise": 4400},
+                 "notes": {"count": 1}, "reply_checks": [{"turn": 0, "any": ["500"]}]}
+    },
+    {
+      "id": 46, "group": "D", "language": "en",
+      "title": "Chaos: a blocked shelf edit, an unlisted item, a memory and an order",
+      "turns": [{"text": "Add 50 packets of soap to inventory."},
+                {"text": "Okay leave it, sell 2 packets of saffron."},
+                {"text": "Where did I keep the blue crate?"},
+                {"text": "Send an order to Patel Wholesale for 20 packets of soap."}, {"text": "Yes."}],
+      "seed": {"suppliers": [{"name": "Patel Wholesale", "phone": "9123456789"}],
+               "notes": ["the blue crate is behind the counter", "the shutter key stays with the neighbour"]},
+      "expect": {"no_products": ["soap"], "no_sale": true,
+                 "orders": {"count": 1, "supplier": "Patel Wholesale", "emailed": true},
+                 "reply_checks": [{"turn": 2, "any": ["behind the counter"]}]}
+    },
+    {
+      "id": 47, "group": "D", "language": "hi",
+      "title": "Morning rush: lookup, a blocked question, a sale, a khata order, a note",
+      "turns": [{"text": "Good morning! What items are running low right now?"},
+                {"text": "Okay, bill 3 milk packets and 2 bread loaves."},
+                {"text": "Wait, how much sugar is left?"},
+                {"text": "UPI."}, {"text": "Yes."},
+                {"text": "Now customer Anita ke order ka 5 kg rice aur 2 kg dal, poore order ko uske khate mein likh do."},
+                {"text": "Haan."},
+                {"text": "Remember that the milk crates arrived 2 packets short today."}],
+      "seed": {"stock": {"Milk 500ml": 6, "Bread": 3, "Sugar": 3, "Salt": 4, "Namkeen Mix": 5},
+               "customers": [{"name": "Anita", "due_paise": 0}]},
+      "expect": {"sales": {"count": 2}, "khata": {"Anita": 55000},
+                 "notes": {"count": 1},
+                 "reply_checks": [{"turn": 2, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 48, "group": "D", "language": "en",
+      "title": "Supplier discovery by card, a quantity edit, then the order",
+      "turns": [{"text": "Order 40 kg potatoes and 30 kg onions from a supplier."},
+                {"text": "", "photo": "card-kisan-mandi"}, {"text": "Yes."},
+                {"text": "Make it 50 kg potatoes instead."}, {"text": "Yes."},
+                {"text": "Remember that Kisan Mandi truck arrives at 5 PM."},
+                {"text": "What time does the Kisan Mandi truck arrive?"}],
+      "seed": {},
+      "expect": {"suppliers": ["Kisan Mandi Fresh"],
+                 "orders": {"count": 1, "supplier": "Kisan Mandi Fresh",
+                            "items": {"Potatoes": 50, "Onions": 30}, "emailed": true},
+                 "notes": {"count": 1}, "reply_checks": [{"turn": 6, "any": ["5"]}]}
+    },
+    {
+      "id": 49, "group": "D", "language": "hi",
+      "title": "Busy afternoon: gate, khata, a full repayment, a cancelled sale, collections",
+      "turns": [{"text": "Add sales of 2 kg tomatoes and 1 kg onions, and add 350 in Suresh's khata."},
+                {"text": "Cash."}, {"text": "Yes."}, {"text": "Yes."},
+                {"text": "Suresh just paid 900 UPI to clear his full khata."}, {"text": "Haan."},
+                {"text": "Sell 4 packets of Maggi."}, {"text": "Cancel the transaction."},
+                {"text": "How much cash and UPI have we collected today?"}],
+      "seed": {"customers": [{"name": "Suresh", "due_paise": 55000}]},
+      "expect": {"sales": {"count": 1, "mode": "cash", "paise": 11000}, "khata": {"Suresh": 0},
+                 "stock": {"Maggi Noodles": 24},
+                 "reply_checks": [{"turn": 0, "any": ["cash", "UPI"]},
+                                  {"turn": 8, "any": ["cash", "UPI"]}]}
+    },
+    {
+      "id": 50, "group": "D", "language": "hi",
+      "title": "Evening: audit, memory cleanup, a closed-shop edit, then a sale after opening",
+      "turns": [{"text": "How much total khata is left across all customers, and who owes the most?"},
+                {"text": "Remember that the green cash box key is in the top drawer."},
+                {"text": "Actually, I moved the green cash box key to my pocket, remember that and remove the top drawer note."},
+                {"text": "Where is the green cash box key?"},
+                {"text": "Add 25 boxes of biscuits at 30 rupees to inventory."},
+                {"text": "Close the shop."},
+                {"text": "Now add 25 boxes of biscuits at 30 rupees."},
+                {"text": "Yes, and open the shop again."},
+                {"text": "Sell 1 box of biscuits, cash."},
+                {"text": "Yes."}],
+      "seed": {"customers": [{"name": "Mahesh", "due_paise": 120000}, {"name": "Suresh", "due_paise": 85000},
+                             {"name": "Anita", "due_paise": 70000}, {"name": "Vikram", "due_paise": 65000},
+                             {"name": "Deepak", "due_paise": 50000}, {"name": "Kavita", "due_paise": 40000},
+                             {"name": "Meena", "due_paise": 30000}, {"name": "Raj", "due_paise": 25000}]},
+      "expect": {"khata_total_paise": 485000,
+                 "notes": {"count": 2, "active": 1, "active_contains": ["जेब"]},
+                 "products": {"biscuits": {"price_paise": 3000, "stock": 24}},
+                 "sales": {"count": 1, "mode": "cash", "paise": 3000},
+                 "reply_checks": [{"turn": 3, "any": ["जेब", "pocket"]},
+                                  {"turn": 4, "any": ["बंद", "close"]}]}
+    }
+  ]
+}

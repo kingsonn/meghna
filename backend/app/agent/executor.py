@@ -81,7 +81,7 @@ class StepOutcome:
 
 # Writes that only change the bill on the counter. Said in the same breath as the "haan" that
 # answers a parked payment, they run straight away: they are part of what the owner just confirmed.
-BILL_EDITS = {"add_item", "remove_item", "set_price"}
+BILL_EDITS = {"add_item", "remove_item", "set_price", "set_quantity"}
 # Writes that bill the cart. close_shop bills it too, so a queue holding both must pay only once.
 BILL_WRITES = {"take_payment"}
 

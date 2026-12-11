@@ -14,6 +14,10 @@ from app.schemas import Language
 
 logger = logging.getLogger(__name__)
 
+# One breath may carry a whole evening's work: bill two lines, put 400 on a khata, order 25 kg and
+# save a note. Three steps read that sentence back in pieces and dropped the last job.
+MAX_PLAN_STEPS = 5
+
 
 class ToolDoc(BaseModel):
     """What a model is allowed to see about a tool."""
@@ -47,7 +51,7 @@ class Plan(BaseModel):
     tool: str | None = Field(default=None, description="Name of a registered tool, or null to only reply")
     arguments: dict[str, Any] = Field(default_factory=dict)
     reply: str | None = Field(default=None, description="Spoken answer when no tool is called")
-    steps: list[PlanStep] = Field(default_factory=list, description="Optional queued steps; at most three")
+    steps: list[PlanStep] = Field(default_factory=list, description="Optional queued steps; at most five")
     reading: str = Field(
         default="",
         description="What the provider believes the owner meant: command | confirm | reject | close | greeting | question",
@@ -64,8 +68,8 @@ class Plan(BaseModel):
 
     @model_validator(mode="after")
     def _steps_shape(self) -> "Plan":
-        if len(self.steps) > 3:
-            raise ValueError("at most three steps per turn")
+        if len(self.steps) > MAX_PLAN_STEPS:
+            raise ValueError(f"at most {MAX_PLAN_STEPS} steps per turn")
         for i, step in enumerate(self.steps):
             if step.kind == "tool" and not step.tool:
                 raise ValueError(f"step {i}: kind 'tool' needs a tool name")

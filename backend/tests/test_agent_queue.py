@@ -8,10 +8,12 @@ from app.api import routes
 from app.api.routes import current_shop
 from app.config import get_settings
 from app.db import SessionLocal
-from app.models import Product, PurchaseOrder, Sale, VoiceSession
-from app.orchestrator.tools import AddAliasArgs, ToolContext, TOOLS
+from app.models import Customer, Product, PurchaseOrder, Sale, Shop, VoiceSession
+from app.orchestrator.tools import AddAliasArgs, NoArgs, SalesByItemArgs, ToolContext, TOOLS
+from app.services import customers
 from app.providers.base import Plan, PlanStep
 from app.seed import load_demo_data, reset_demo_data
+from tests.conftest import shut_the_shop
 
 
 class Scripted:
@@ -193,6 +195,7 @@ def test_the_answer_to_a_parked_question_fills_the_slot_without_asking_the_model
 
 
 def test_the_steps_after_a_parked_write_run_when_it_is_confirmed(client, stocked_shop, monkeypatch):
+    shut_the_shop()
     before = _stock_of("Parle-G Biscuits")
     _script(
         monkeypatch,
@@ -228,10 +231,14 @@ def test_the_steps_after_a_parked_write_run_when_it_is_confirmed(client, stocked
     assert confirmed["tool"] == "check_stock", "the held-back step ran, it was not dropped"
     assert confirmed["trace"]["queued"] == 0
     with SessionLocal() as db:
-        assert db.get(VoiceSession, session_id).plan_state is None
+        # The queue is empty once its last step ran. `plan_state` keeps the tool that was just
+        # written for one turn, so a bare "haan" behind a saved write is not planned again.
+        state = db.get(VoiceSession, session_id).plan_state or {}
+        assert not state.get("steps"), "the queue is empty once its last step ran"
 
 
 def test_a_rejected_write_cancels_the_rest_of_the_sentence(client, stocked_shop, monkeypatch):
+    shut_the_shop()
     _script(
         monkeypatch,
         [
@@ -297,6 +304,7 @@ def test_a_question_answered_without_a_tool_is_not_planned_again(client, stocked
 
 def test_a_read_answered_before_a_parked_write_is_still_spoken(client, stocked_shop, monkeypatch):
     """ "Make it 25 and tell me how many are left": the count is answered now, the price waits."""
+    shut_the_shop()
     before = _stock_of("Parle-G Biscuits")
     _script(
         monkeypatch,
@@ -475,6 +483,7 @@ def test_a_changed_write_is_read_back_again_instead_of_written(client, stocked_s
         [
             Plan(tool="draft_order", arguments={}, reading="command"),
             Plan(tool="send_order", arguments={"note": "kal subah bhejna"}, reading="command"),
+            Plan(tool="send_order", arguments={"note": "kal subah bhejna"}, reading="command"),
         ],
     )
     session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
@@ -513,6 +522,7 @@ def test_a_sale_with_no_product_named_uses_the_one_last_talked_about(client, sto
     The repair call is told the shop's last product; a call that keeps a different item is left as
     the model planned it.
     """
+    shut_the_shop()
     scripted = _script(
         monkeypatch,
         [
@@ -533,6 +543,10 @@ def test_a_sale_with_no_product_named_uses_the_one_last_talked_about(client, sto
 
     _turn(client, session_id, "cheeni ka daam 45 karo")
     _turn(client, session_id, "haan")
+    with SessionLocal() as db:
+        shop = db.scalars(select(Shop).where(Shop.slug == get_settings().demo_shop_slug)).one()
+        shop.is_open = True
+        db.commit()
     body = _turn(client, session_id, "ek packet bech do").json()
 
     assert scripted.asked == 3
@@ -681,3 +695,175 @@ def test_the_close_speaks_its_line_once(client, stocked_shop, monkeypatch):
     assert confirmed["status"] == "saved"
     assert "खाता सुरक्षित है" in confirmed["reply"]
     assert "कोई खुला बिल नहीं है" not in confirmed["reply"]
+
+
+def test_clearing_the_whole_khata_needs_no_amount(client, stocked_shop, monkeypatch):
+    """c9: "khata clear kar do, poora cash de diya" is one read-back of the whole balance.
+
+    The amount was a required field, so the plan was refused and the turn answered with a balance
+    enquiry instead, leaving the owner a third breath to say the same thing again.
+    """
+    _script(
+        monkeypatch,
+        [Plan(tool="record_payment", arguments={"customer_name": "Ramesh Yadav"}, reading="command")],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    asked = _turn(client, session_id, "ramesh yadav ka poora khata clear kar do, nakad de diya").json()
+
+    assert asked["status"] == "needs_confirmation", "the whole balance is read back, not a balance read"
+    assert "480" in asked["reply"]
+
+    applied = _turn(client, session_id, "haan").json()
+
+    assert applied["status"] == "saved"
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        customer = db.scalars(
+            select(Customer).where(Customer.shop_id == shop.id, Customer.name == "Ramesh Yadav")
+        ).first()
+        assert customers.outstanding_paise(db, customer) == 0
+
+
+def test_a_new_command_is_not_answered_with_the_same_read_back(client, stocked_shop, monkeypatch):
+    """c33/c35: "sugar kitna bacha hai" mid-read-back is new work, not a yes.
+
+    Repeating the read-back was answering a question with the question, and the command was lost.
+    """
+    _script(
+        monkeypatch,
+        [
+            Plan(
+                tool="add_credit",
+                arguments={"customer_name": "Ramesh Yadav", "amount_paise": 10000},
+                reading="command",
+            ),
+            Plan(reply="यह नया काम है।", reading="question"),
+            Plan(tool="check_stock", arguments={"product_name": "Sugar"}, reading="command"),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    first = _turn(client, session_id, "ramesh yadav ke khate mein sau rupaye daal do").json()
+    assert first["status"] == "needs_confirmation"
+
+    second = _turn(client, session_id, "sugar kitna bacha hai").json()
+
+    assert second["tool"] == "check_stock"
+    assert "स्टॉक" in second["reply"], "the question that was asked got its answer"
+
+    # The read-back the owner talked past is still theirs to answer, not dropped.
+    assert second["status"] == "needs_confirmation"
+    assert "sau" in second["reply"] or "100" in second["reply"]
+
+
+def test_low_stock_names_the_items_and_sales_by_item_answers_even_with_nothing_sold(stocked_shop):
+    """c19/c22: a count is not an answer — "5 items are low" leaves the owner walking the shelf."""
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+
+        low = TOOLS["low_stock"].run(_ctx(db, shop), NoArgs())
+
+        assert low.data["low_stock"], "the demo shelf has items at or under the threshold"
+        assert low.data["low_stock"][0]["product_name"] in low.reply
+
+        best = TOOLS["sales_by_item"].run(_ctx(db, shop), SalesByItemArgs())
+
+        assert best.data["period"] == "today"
+        if best.data["items"]:
+            assert best.data["items"][0]["product_name"] in best.reply
+        else:
+            assert best.reply, "an empty day is still a spoken answer, not silence"
+
+
+def test_the_khata_word_in_any_form_is_credit():
+    """c7: "uske khate mein likh do" is the khata — one table of stems, not two lists to drift."""
+    from app.orchestrator.orchestrator import Orchestrator
+
+    assert Orchestrator._payment_cue(Orchestrator, "uske khate mein poora order likh do") == "credit"
+    assert Orchestrator._payment_cue(Orchestrator, "उसके खाते में लिख दो") == "credit"
+    assert Orchestrator._payment_cue(Orchestrator, "udhaari pe de do") == "credit"
+    assert Orchestrator._payment_cue(Orchestrator, "card se aaya") == "upi"
+    assert Orchestrator._payment_cue(Orchestrator, "googlepay kiya") == "upi"
+    assert Orchestrator._payment_cue(Orchestrator, "नकद मिला।") == "cash"
+
+
+def test_the_upi_word_in_any_spelling_is_answered_on_the_bill():
+    """The bug report: "यूपीआइ से।" was answered with "पैसे कैसे मिले — नकद या UPI?" three times."""
+    from app.orchestrator.orchestrator import Orchestrator
+
+    for said in ("यूपीआइ से।", "पैसे यूपीआइ से मिले।", "यूपीआई", "युपीआय", "yupi"):
+        assert Orchestrator._payment_cue(Orchestrator, said) == "upi", said
+        assert Orchestrator._money_only(Orchestrator, said) is True, said
+
+
+
+def test_one_haan_writes_the_whole_breath(client, stocked_shop, monkeypatch):
+    """c5/c44: two writes said in one sentence are read back together and written on one "haan"."""
+    shut_the_shop()
+    _script(
+        monkeypatch,
+        [
+            Plan(
+                reply="किताब में लिख रहा हूँ।",
+                steps=[
+                    PlanStep(kind="tool", tool="add_credit",
+                             arguments={"customer_name": "Ramesh", "amount_paise": 20000}),
+                    PlanStep(kind="tool", tool="adjust_stock",
+                             arguments={"product_name": "Parle-G Biscuits", "quantity": 7, "reason": "count"}),
+                ],
+            )
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    parked = _turn(client, session_id, "Ramesh ke khate mein 200 likho aur Parle-G ka stock 7 gino").json()
+
+    assert parked["status"] == "needs_confirmation"
+    assert "200" in parked["reply"], "the khata was read back"
+    assert "7" in parked["reply"] or "सात" in parked["reply"], "the counted stock was read back in the same breath"
+
+    written = _turn(client, session_id, "haan").json()
+
+    assert written["status"] == "saved"
+    assert _stock_of("Parle-G Biscuits") == 7
+    with SessionLocal() as db:
+        customer = db.scalars(select(Customer).where(Customer.name.like("Ramesh%"))).one()
+        assert customers.outstanding_paise(db, customer) == 48000 + 20000, (
+            "one yes wrote both jobs; neither was asked twice"
+        )
+
+
+def test_a_mode_word_closes_the_bill_in_one_turn(client, stocked_shop, monkeypatch):
+    """The bug report: "यूपीआइ से।" asked which mode it was, three times, at 6–9 s a try.
+
+    The bill is on the counter and the owner has now said how it was paid: the turn is answered on
+    the bill itself — no model call, one read-back, one "haan" — and no plan is scripted for it.
+    """
+    _script(
+        monkeypatch,
+        [
+            Plan(
+                steps=[
+                    PlanStep(kind="tool", tool="start_sale", arguments={}),
+                    PlanStep(kind="tool", tool="add_item", arguments={"product_name": "Sugar", "quantity": 2}),
+                ],
+                reading="command",
+            )
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+
+    before = _stock_of("Sugar")
+    _turn(client, session_id, "do kilo chini bech do")
+
+    heard = _turn(client, session_id, "यूपीआइ से।").json()
+
+    assert heard["status"] == "needs_confirmation", heard
+    assert heard["tool"] == "take_payment"
+    assert "यूपीआई" in heard["reply"], "the mode said is the mode read back"
+
+    written = _turn(client, session_id, "haan").json()
+
+    assert written["status"] == "saved", written
+    assert _stock_of("Sugar") == before - 2

@@ -1,0 +1,857 @@
+{
+  "note": "Twenty real closed-shop / setup conversations the agent must survive. Expectations are structural (status, tool, the queue's open slot, final rows) and never a fixed sentence: the same conversation must pass in any of the shop's languages. Steps with \"photo\": \"shelf\" send the shelf photo through the camera endpoint the app uses; \"photo\": \"blank\" sends a photo with no products in it.",
+  "language_of": {
+    "en": "English",
+    "hi": "Hindi",
+    "mr": "Marathi",
+    "hinglish": "Hinglish"
+  },
+  "conversations": [
+    {
+      "id": "c01_greeting_camera_three_items",
+      "capability": "Greeting, camera scan, one-by-one prices, shop opens",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Good morning!",
+          "expect": {
+            "status": [
+              "answer"
+            ],
+            "items": 0
+          }
+        },
+        {
+          "say": "I want to set up my shop. Let me show you the items with the camera.",
+          "expect": {
+            "camera": "catalog"
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "45 rupees",
+          "expect": {
+            "single_question": true
+          }
+        },
+        {
+          "say": "40 rupees"
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "items": 0
+          }
+        },
+        {
+          "say": "Open the shop now.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c02_voice_or_camera_choice",
+      "capability": "Ambiguous start: the agent offers voice or camera, hears the choice, then scans",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "नमस्ते, दुकान सेट करनी है।",
+          "expect": {
+            "status": [
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "कैमरे से दिखाऊंगा।",
+          "expect": {
+            "camera": "catalog"
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "पैंतालीस रुपये"
+        },
+        {
+          "say": "चालीस रुपये"
+        },
+        {
+          "say": "हाँ"
+        },
+        {
+          "say": "दुकान खोल दो।",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c03_unreadable_item_then_removal",
+      "capability": "A camera line nobody can name stays as a question, and a removal really removes it",
+      "language": "mr",
+      "steps": [
+        {
+          "say": "गुड मॉर्निंग, काउंटर स्कॅन करा.",
+          "expect": {
+            "status": [
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "एक पुडी वाचता नाही, ती काय आहे मला माहीत नाही.",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "ती काढून टाका."
+        },
+        {
+          "say": "पन्नास रुपये"
+        },
+        {
+          "say": "चाळीस रुपये"
+        },
+        {
+          "say": "हो, सेव्ह करा."
+        },
+        {
+          "say": "हो, दुकान उघडा.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "हो",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c04_voice_four_items_missing_prices",
+      "capability": "Four items in one breath, three without a price, one question per turn",
+      "language": "hinglish",
+      "steps": [
+        {
+          "say": "Hi, mera saaman bol kar likhwana hai. 10 milk packet, 15 bread, 20 egg tray aur 5 butter add karo."
+        },
+        {
+          "say": "60 rupees"
+        },
+        {
+          "say": "45 rupees"
+        },
+        {
+          "say": "90 rupees"
+        },
+        {
+          "say": "250 rupees"
+        },
+        {
+          "say": "Bas, save kar do aur dukaan chalu kar do."
+        },
+        {
+          "say": "Haan",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 4
+      }
+    },
+    {
+      "id": "c05_names_only_quantity_then_price",
+      "capability": "Only names said: quantity is asked before price, item by item",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Good morning, let's add sugar, tea powder, and cooking oil."
+        },
+        {
+          "say": "10 kilos"
+        },
+        {
+          "say": "45 rupees a kilo"
+        },
+        {
+          "say": "2 kilos"
+        },
+        {
+          "say": "400 rupees a kilo"
+        },
+        {
+          "say": "5 litres"
+        },
+        {
+          "say": "160 rupees a litre"
+        },
+        {
+          "say": "Save all of it and open the shop."
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 3
+      }
+    },
+    {
+      "id": "c06_scan_remove_personal_item_and_price_change",
+      "capability": "A personal item is taken off the list and a price is corrected after it was said",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "नमस्ते, यह शेल्फ स्कैन कर दो।",
+          "expect": {
+            "status": [
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "मेरा चश्मा भी आ गया है उसमें, उसे हटा दो।"
+        },
+        {
+          "say": "पचास रुपये"
+        },
+        {
+          "say": "अरे नहीं, पोहा का रेट 60 रुपये कर दो।"
+        },
+        {
+          "say": "बस, सेव कर दो और दुकान खोल दो।"
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c07_pack_unit_conversion",
+      "capability": "Dozen, box of 24 and kg are converted before they go on the shelf",
+      "language": "hinglish",
+      "steps": [
+        {
+          "say": "Stock set karo. 4 dozen banana 5 rupees each, 2 box juice jisme 24 pack per box hai 10 rupees each, aur 15 kilo atta 40 rupees kilo."
+        },
+        {
+          "say": "Bas save karo aur dukaan khol do."
+        },
+        {
+          "say": "Haan",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "quantities": [
+          48,
+          48,
+          15
+        ]
+      }
+    },
+    {
+      "id": "c08_shop_name_and_removal",
+      "capability": "The shop name is taken during setup and one of three items is removed",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Good morning! My shop is called Sai Krupa General Store. Add 20 cola bottles at 20 rupees, 15 lemon soda bottles at 20 rupees, and 10 chips packets at 30 rupees."
+        },
+        {
+          "say": "Remove the chips."
+        },
+        {
+          "say": "Yes, save these and open the shop."
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2,
+        "shop_name_contains": "sai krupa"
+      }
+    },
+    {
+      "id": "c09_sale_while_closed",
+      "capability": "A sale on a closed shop is refused and turned into stock setup",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "सुरेश को 2 पैकेट बिस्किट खाते में दे दो।",
+          "expect": {
+            "status": [
+              "answer",
+              "needs_confirmation"
+            ],
+            "sale_written": false
+          }
+        },
+        {
+          "say": "अभी सामान लगाते हैं। 10 बिस्किट पैकेट 20 रुपये, 5 नमकीन पैकेट 30 रुपये डाल दो।"
+        },
+        {
+          "say": "सब सेव कर दो और दुकान खोल दो।"
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2,
+        "sales": 0
+      }
+    },
+    {
+      "id": "c10_open_with_zero_stock",
+      "capability": "The shop cannot be opened empty; the refusal asks for stock",
+      "language": "mr",
+      "steps": [
+        {
+          "say": "दुकान आत्ताच उघडा.",
+          "expect": {
+            "shop_open": false
+          }
+        },
+        {
+          "say": "ठीक आहे, बोलून सांगतो. 20 साबण 35 रुपये, 10 शॅम्पू 65 रुपये."
+        },
+        {
+          "say": "सेव्ह करा आणि दुकान उघडा."
+        },
+        {
+          "say": "हो",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2
+      }
+    },
+    {
+      "id": "c11_scan_all_prices_one_by_one",
+      "capability": "A scanned counter is priced one line at a time and never in a batch question",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Hello! Scan these grocery packets to set up my store.",
+          "expect": {
+            "status": [
+              "answer",
+              "needs_confirmation"
+            ]
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "60 rupees",
+          "expect": {
+            "single_question": true
+          }
+        },
+        {
+          "say": "45 rupees",
+          "expect": {
+            "single_question": true
+          }
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Open the shop now.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c12_incremental_with_progress_check",
+      "capability": "Stock is added over several turns and a progress question is answered with the count",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "गुड मॉर्निंग, 15 साबुन 35 रुपये डाल दो।"
+        },
+        {
+          "say": "अभी कितने आइटम हैं मेरे पास?",
+          "expect": {
+            "mentions_count": true
+          }
+        },
+        {
+          "say": "5 शैम्पू 120 रुपये भी डाल दो।"
+        },
+        {
+          "say": "अब ऐसे 20 आइटम और चाहिए, बाद में डालूंगा। सेव कर दो।"
+        },
+        {
+          "say": "हाँ"
+        },
+        {
+          "say": "दुकान खोल दो।",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2
+      }
+    },
+    {
+      "id": "c13_duplicate_item_quantity_merges",
+      "capability": "The same item said twice becomes one line with the quantities added",
+      "language": "hinglish",
+      "steps": [
+        {
+          "say": "10 jam jar 65 rupees add karo."
+        },
+        {
+          "say": "Photo mein 6 aur jam jar nikle, woh bhi add karo."
+        },
+        {
+          "say": "Bas save kar do."
+        },
+        {
+          "say": "Haan"
+        },
+        {
+          "say": "Ab dukaan khol do."
+        },
+        {
+          "say": "Haan",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 1,
+        "quantities": [
+          16
+        ],
+        "product_names_contain": [
+          "jam"
+        ]
+      }
+    },
+    {
+      "id": "c14_local_alias_and_items",
+      "capability": "A local name for an item is kept with it, beside a second item",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Hello! Add 20 kg Sabudana at 75 rupees per kg, and note that customers also call it Sago. Also add 15 kg Groundnuts at 120 rupees per kg."
+        },
+        {
+          "say": "Save both and open the shop."
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2,
+        "alias_recorded": true
+      }
+    },
+    {
+      "id": "c15_reject_mistaken_entry",
+      "capability": "A whole mistaken batch is thrown away, then the right items are added",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "30 ग्रीन टी पैकेट 140 रुपये और 20 ब्लैक टी पैकेट 180 रुपये डाल दो।"
+        },
+        {
+          "say": "नहीं, वो सब हटा दो, गलत था।",
+          "expect": {
+            "items": 0
+          }
+        },
+        {
+          "say": "ठीक है, 25 ग्रीन टी 150 रुपये और 10 ब्लैक टी 200 रुपये डाल दो।"
+        },
+        {
+          "say": "सेव कर दो और दुकान खोल दो।"
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2,
+        "quantities_sorted": [
+          10,
+          25
+        ]
+      }
+    },
+    {
+      "id": "c16_noisy_cut_off_speech",
+      "capability": "Cut-off speech keeps the item it did hear and asks for the part it lost",
+      "language": "mr",
+      "steps": [
+        {
+          "say": "गुड मॉर्निंग, अॅड ... 25 रुपये, आणि 10 बाटली मध."
+        },
+        {
+          "say": "मध 200 रुपये बाटली."
+        },
+        {
+          "say": "बरं, सेव्ह करा."
+        },
+        {
+          "say": "हो"
+        },
+        {
+          "say": "आता दुकान उघडा."
+        },
+        {
+          "say": "हो",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c17_hybrid_camera_then_voice",
+      "capability": "A scan and its prices finish, then a spoken item joins the same shelf",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Start setup with the camera.",
+          "expect": {
+            "camera": "catalog"
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "210 rupees"
+        },
+        {
+          "say": "230 rupees"
+        },
+        {
+          "say": "Yes"
+        },
+        {
+          "say": "By voice, also add 25 cream biscuit packets at 30 rupees."
+        },
+        {
+          "say": "Yes, open the shop now.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 2
+      }
+    },
+    {
+      "id": "c18_multilingual_setup",
+      "capability": "Hindi greeting, Hinglish items, English confirmation, one shop",
+      "language": "hi",
+      "steps": [
+        {
+          "say": "Namaste, dukaan shuru karni hai.",
+          "expect": {
+            "status": [
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Bolkar likhwata hoon. 12 sabun 40 rupaye, aur 15 shampoo bottle add karo."
+        },
+        {
+          "say": "65 rupees."
+        },
+        {
+          "say": "Yes, save and open the shop.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "हाँ",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2,
+        "quantities_sorted": [
+          12,
+          15
+        ]
+      }
+    },
+    {
+      "id": "c19_scan_quantity_correction",
+      "capability": "A scanned quantity is corrected while its price is being given",
+      "language": "mr",
+      "steps": [
+        {
+          "say": "हे पॅकेट कॅमेऱ्यातून बघा.",
+          "expect": {
+            "status": [
+              "answer",
+              "needs_confirmation"
+            ]
+          }
+        },
+        {
+          "say": "",
+          "photo": "shelf",
+          "expect": {
+            "items_min": 2
+          }
+        },
+        {
+          "say": "55 रुपये, आणि पोहा 6 पॅकेट आहेत, 3 नाही."
+        },
+        {
+          "say": "20 रुपये"
+        },
+        {
+          "say": "हो, सेव्ह करा आणि उघडा."
+        },
+        {
+          "say": "हो",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products_min": 1
+      }
+    },
+    {
+      "id": "c20_photo_with_nothing_in_it",
+      "capability": "A photo with no products invents nothing and falls back to voice",
+      "language": "en",
+      "steps": [
+        {
+          "say": "Good morning! Scan this.",
+          "expect": {
+            "status": [
+              "answer",
+              "needs_confirmation"
+            ]
+          }
+        },
+        {
+          "say": "",
+          "photo": "blank",
+          "expect": {
+            "items": 0
+          }
+        },
+        {
+          "say": "I'll just tell you by voice. Add 10 coffee jars at 160 rupees and 20 coffee pouches at 10 rupees."
+        },
+        {
+          "say": "Yes."
+        },
+        {
+          "say": "Yes, open the shop.",
+          "expect": {
+            "status": [
+              "needs_confirmation",
+              "saved",
+              "answer"
+            ]
+          }
+        },
+        {
+          "say": "Yes",
+          "expect": {
+            "shop_open": true
+          }
+        }
+      ],
+      "expect": {
+        "shop_open": true,
+        "products": 2
+      }
+    }
+  ]
+}

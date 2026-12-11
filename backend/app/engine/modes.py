@@ -60,6 +60,9 @@ MODE_TOOLS: dict[Mode, frozenset[str]] = {
             "check_stock",
             "ask_price",
             "morning_brief",
+            "low_stock",
+            "sales_by_item",
+            "list_suppliers",
             "open_inbox",
             "order_from_supplier",
             "go_catalog",
@@ -76,10 +79,30 @@ MODE_TOOLS: dict[Mode, frozenset[str]] = {
         {"add_product", "update_product", "set_price", "add_alias", "disable_product", "scan_catalog"}
     ),
     Mode.SUPPLIERS: frozenset(
-        {"add_supplier", "update_supplier", "link_product_supplier", "supplier_dues", "pay_supplier", "set_delivery_price"}
+        {
+            "add_supplier",
+            "update_supplier",
+            "link_product_supplier",
+            "supplier_dues",
+            "pay_supplier",
+            "set_delivery_price",
+            "list_suppliers",
+            "scan_supplier",
+        }
     ),
-    Mode.STOCK: frozenset({"receive_delivery", "adjust_stock", "check_stock", "expiry_check"}),
-    Mode.SALE: frozenset({"add_item", "remove_item", "read_total", "take_payment", "cancel_sale", "check_cash"}),
+    Mode.STOCK: frozenset({"receive_delivery", "adjust_stock", "check_stock", "low_stock", "expiry_check"}),
+    Mode.SALE: frozenset(
+        {
+            "add_item",
+            "remove_item",
+            "set_quantity",
+            "read_total",
+            "take_payment",
+            "cancel_sale",
+            "check_cash",
+            "sales_by_item",
+        }
+    ),
     Mode.KHATA: frozenset({"add_customer", "add_credit", "record_payment", "read_balance"}),
     Mode.SUPPLIER_ORDER: frozenset(
         {"draft_order", "edit_order", "send_order", "reorder_suggest", "place_order", "list_orders", "deliver_order"}
@@ -117,6 +140,7 @@ TOOL_MODE: dict[str, Mode] = {
     "start_sale": Mode.SALE,
     "scan_catalog": Mode.CATALOG,
     "check_cash": Mode.SALE,
+    "scan_supplier": Mode.SUPPLIERS,
     "open_khata": Mode.KHATA,
     "open_inbox": Mode.INBOX,
     "order_from_supplier": Mode.SUPPLIER_ORDER,

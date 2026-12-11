@@ -6,7 +6,9 @@ from app.agent.skills import Skill
 SKILL = Skill(
     name="stock",
     description="Record deliveries, fix counts, check what is left and what expires.",
-    tools=frozenset({"receive_delivery", "adjust_stock", "check_stock", "expiry_check", "go_stock"}),
+    tools=frozenset(
+        {"receive_delivery", "adjust_stock", "check_stock", "low_stock", "expiry_check", "go_stock"}
+    ),
     triggers={
         ("hi"): (
             "आया है",

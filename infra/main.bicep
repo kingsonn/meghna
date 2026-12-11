@@ -25,23 +25,22 @@ param webImage string
 @description('Image the api app runs (FastAPI + pipecat).')
 param apiImage string
 
-@description('SQLAlchemy DSN of the Supabase project. The pooler host must carry the project\'s own region (this one is Tokyo: aws-1-ap-northeast-1); a Mumbai pooler (aws-*-ap-south-1) fails with "tenant/user not found", because the project is not there.')
+@description('SQLAlchemy DSN of the Supabase project. The pooler host must carry the project\'s own region (production is Mumbai: aws-0-ap-south-1, project ytcbxvygbijmlamrcwjl); a pooler in another region fails with "tenant/user not found", because the project is not there.')
 @secure()
 param databaseUrl string
 
+@description('Azure AI Foundry key. Secure, so it never appears in a deployment record.')
+@secure()
 param azureApiKey string = ''
 
 @description('Azure AI Foundry endpoint, e.g. https://meghna-ai-in.services.ai.azure.com')
 param azureTextEndpoint string = 'https://meghna-ai-in.services.ai.azure.com'
 
-@description('Deployment name on that endpoint, not the model family: gpt-oss-120b.')
-param azureTextDeployment string = 'gpt-oss-120b'
+@description('Deployment name on that endpoint, not the model family: gpt-6-luna.')
+param azureTextDeployment string = 'gpt-6-luna'
 
-@description('Leave empty to reuse the text endpoint.')
-param azureVisionEndpoint string = 'https://meghna-ai-in.services.ai.azure.com'
-
-@description('The camera deployment (gpt-4.1-mini, deployed as "vision").')
-param azureVisionDeployment string = 'vision'
+@description('Leave empty to reuse the text endpoint. Every model reads from azureTextDeployment, so this only matters for a second resource.')
+param azureVisionEndpoint string = ''
 
 @description('azure,cerebras makes Azure primary; cerebras,azure swaps them.')
 param llmPriority string = 'azure,cerebras'
@@ -63,6 +62,28 @@ param sarvamTtsSpeaker string = 'kavya_hi_conversational'
 
 @description('Per-language TTS voices as lang=voice pairs, comma separated.')
 param sarvamTtsSpeakers string = 'hi=kavya_hi_conversational,mr=ishita_mr_conversational,en=simran_enhi_customer'
+
+@description('Supplier channel: email sends every purchase order to supplierOrderEmail; whatsapp keeps the old channel.')
+param supplierChannel string = 'email'
+
+@description('The one inbox every supplier order is mailed to.')
+param supplierOrderEmail string = ''
+
+@description('SMTP host for order mail. Empty keeps the mailer log-only, which is the safe default.')
+param smtpHost string = ''
+param smtpPort int = 587
+param smtpUsername string = ''
+@secure()
+param smtpPassword string = ''
+@description('From address; empty falls back to smtpUsername.')
+param smtpFrom string = ''
+
+@description('Turn timeouts. Never ship one under the provider\'s measured tail (see .mlai/DECISIONS.md).')
+param providerTimeoutSeconds int = 25
+param planDeadlineSeconds int = 30
+param visionTimeoutSeconds int = 25
+@description('Seconds of silence that ends a spoken turn.')
+param voiceStopSecs string = '0.4'
 
 param demoShopSlug string = 'meghna-kirana'
 param apiCpu string = '0.5'
@@ -93,7 +114,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      activeRevisionsMode: 'Single'
+      // Multiple: a deploy adds a revision and leaves the old one standing, so a bad revision is
+      // one traffic-weight change away from undone instead of a redeploy. The old revisions are
+      // deactivated once the new one is proven (README: Rollback).
+      activeRevisionsMode: 'Multiple'
       ingress: {
         external: false
         targetPort: 8000
@@ -124,6 +148,10 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'sarvam-api-key'
           value: sarvamApiKey
         }
+        {
+          name: 'smtp-password'
+          value: smtpPassword
+        }
       ]
       registries: [
         {
@@ -149,7 +177,6 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AZURE_TEXT_ENDPOINT', value: azureTextEndpoint }
             { name: 'AZURE_TEXT_DEPLOYMENT', value: azureTextDeployment }
             { name: 'AZURE_VISION_ENDPOINT', value: empty(azureVisionEndpoint) ? azureTextEndpoint : azureVisionEndpoint }
-            { name: 'AZURE_VISION_DEPLOYMENT', value: azureVisionDeployment }
             { name: 'LLM_PRIORITY', value: llmPriority }
             { name: 'CEREBRAS_API_KEY', secretRef: 'cerebras-api-key' }
             { name: 'SARVAM_API_KEY', secretRef: 'sarvam-api-key' }
@@ -166,6 +193,18 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'MEMORY_BACKEND', value: 'supabase' }
             { name: 'DEMO_SHOP_SLUG', value: demoShopSlug }
             { name: 'SEED_DEMO', value: 'false' }
+            { name: 'SUPPLIER_CHANNEL', value: supplierChannel }
+            { name: 'SUPPLIER_ORDER_EMAIL', value: supplierOrderEmail }
+            { name: 'SMTP_HOST', value: smtpHost }
+            { name: 'SMTP_PORT', value: string(smtpPort) }
+            { name: 'SMTP_USERNAME', value: smtpUsername }
+            { name: 'SMTP_PASSWORD', secretRef: 'smtp-password' }
+            { name: 'SMTP_FROM', value: smtpFrom }
+            { name: 'SMTP_STARTTLS', value: 'true' }
+            { name: 'PROVIDER_TIMEOUT_SECONDS', value: string(providerTimeoutSeconds) }
+            { name: 'PLAN_DEADLINE_SECONDS', value: string(planDeadlineSeconds) }
+            { name: 'VISION_TIMEOUT_SECONDS', value: string(visionTimeoutSeconds) }
+            { name: 'VOICE_STOP_SECS', value: voiceStopSecs }
             { name: 'LOG_LEVEL', value: 'INFO' }
           ]
           probes: [
@@ -201,12 +240,14 @@ resource webApp 'Microsoft.App/containerApps@2024-03-01' = {
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      activeRevisionsMode: 'Single'
+      activeRevisionsMode: 'Multiple'
       ingress: {
         external: true
         targetPort: 80
         transport: 'auto'
-        allowInsecure: true
+        // The phone always reaches this app over https; http exists only to redirect, so nothing
+        // is served in the clear.
+        allowInsecure: false
       }
       secrets: [
         {

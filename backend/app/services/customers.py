@@ -193,6 +193,16 @@ def record_payment(
         db, shop_id=shop_id, customer=customer, amount_paise=amount_paise,
         note="khata payment", transcript=transcript,
     )
+    payment = CreditPayment(
+        shop_id=shop_id,
+        customer_id=customer.id,
+        amount_paise=amount_paise,
+        transcript=transcript[:500],
+    )
+    db.add(payment)
+    # Flush first: the ledger pair points at this payment, and an id that is still None reads as
+    # "ref=credit_payment/None" in the log — a reference that cannot be followed.
+    db.flush()
     ledger.post(
         db,
         shop_id=shop_id,
@@ -201,14 +211,8 @@ def record_payment(
         amount_paise=amount_paise,
         memo="khata payment",
         ref_type="credit_payment",
+        ref_id=payment.id,
     )
-    payment = CreditPayment(
-        shop_id=shop_id,
-        customer_id=customer.id,
-        amount_paise=amount_paise,
-        transcript=transcript[:500],
-    )
-    db.add(payment)
     db.commit()
     db.refresh(payment)
     db.refresh(customer)

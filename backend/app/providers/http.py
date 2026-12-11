@@ -36,6 +36,20 @@ def _retry_after(response: httpx.Response) -> float | None:
         return None  # an HTTP date: the backoff is as good a guess and keeps this simple
 
 
+def _error_message(response: httpx.Response) -> str:
+    """The provider's own sentence for a rejected request, truncated for a log-safe error."""
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    error = payload.get("error", {})
+    if isinstance(error, dict):
+        error = error.get("message") or ""
+    return str(error)[:200]
+
+
 def request_json(
     client: httpx.Client,
     method: str,
@@ -71,7 +85,13 @@ def request_json(
                 wait = _retry_after(response)
             elif response.status_code >= 400:
                 logger.warning("%s rejected the request: HTTP %s", provider, response.status_code)
-                raise ProviderError(f"{provider} rejected the request (HTTP {response.status_code})")
+                # The body often names the refused parameter ("'max_tokens' is not supported with
+                # this model"), which the caller needs to adapt the payload to a stricter model.
+                detail = _error_message(response)
+                raise ProviderError(
+                    f"{provider} rejected the request (HTTP {response.status_code})"
+                    + (f": {detail}" if detail else "")
+                )
             else:
                 try:
                     return response.json()

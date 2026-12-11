@@ -18,7 +18,7 @@ from app.api import auth
 from app.backoffice import inbox as backoffice
 from app.backoffice import worker
 from app.config import Settings, get_settings
-from app.db import get_db, SessionLocal
+from app.db import get_db, retry_once, SessionLocal
 from app.engine.idempotency import emit
 from app.models import PurchaseOrder, Shop, Supplier
 from app.orchestrator.orchestrator import Orchestrator, language_of
@@ -128,7 +128,7 @@ def current_shop(db: Session, settings: Settings) -> Shop:
 @router.get("/health")
 def health(db: Annotated[Session, Depends(get_db)]) -> Response:
     try:
-        db.execute(text("select 1"))
+        retry_once(db, lambda: db.execute(text("select 1")))
     except SQLAlchemyError as exc:
         where = dbcheck.target(get_settings().database_url)
         logger.error("health: database %s unreachable: %s", where, dbcheck.first_line(exc))

@@ -83,30 +83,56 @@ def create_draft(
     shop: Shop,
     *,
     supplier: Supplier,
-    lines: list[tuple[Product, int, int]],
+    lines: list[tuple[Product, int, int]] | list[dict],
     note: str = "",
     idempotency_key: str | None = None,
 ) -> PurchaseOrder:
-    if not lines:
+    """Write one draft order. A line is either a product tuple or a free name the shelf has not got."""
+    rows: list[dict] = []
+    for line in lines:
+        if isinstance(line, dict):
+            rows.append(
+                {
+                    "product_id": line.get("product_id"),
+                    "name": str(line.get("name") or "").strip(),
+                    "unit": str(line.get("unit") or "").strip(),
+                    "qty": int(line.get("qty") or line.get("quantity") or 0),
+                    "cost": int(line.get("cost_paise") or line.get("unit_cost_paise") or 0),
+                }
+            )
+        else:
+            product, quantity, cost = line
+            rows.append(
+                {
+                    "product_id": product.id,
+                    "name": product.name,
+                    "unit": product.unit or "",
+                    "qty": int(quantity),
+                    "cost": int(cost),
+                }
+            )
+    if not rows:
         raise InvalidQuantity("A purchase order needs at least one line")
     order = PurchaseOrder(
         shop_id=shop.id,
         supplier_id=supplier.id,
         status="draft",
-        total_paise=sum(quantity * cost for _, quantity, cost in lines),
+        total_paise=sum(row["qty"] * row["cost"] for row in rows),
         note=note[:200],
         idempotency_key=idempotency_key,
     )
     db.add(order)
     db.flush()
-    for product, quantity, cost in lines:
+    for row in rows:
         db.add(
             PurchaseOrderItem(
                 shop_id=shop.id,
                 purchase_order_id=order.id,
-                product_id=product.id,
-                ordered_qty=quantity,
-                unit_cost_paise=cost,
+                product_id=row["product_id"],
+                name=row["name"],
+                unit=row["unit"],
+                ordered_qty=row["qty"],
+                unit_cost_paise=row["cost"],
             )
         )
     db.commit()

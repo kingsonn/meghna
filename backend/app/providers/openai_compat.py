@@ -15,6 +15,7 @@ Two guard rails around the request itself:
 import base64
 import json
 import logging
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -32,6 +33,16 @@ logger = logging.getLogger(__name__)
 OPTIONAL_FIELDS = ("response_format", "reasoning_effort")
 
 
+def learned_path() -> Path:
+    """Where what a model refused is remembered between processes."""
+    from app.config import get_settings  # noqa: PLC0415 - settings are built after this module loads
+
+    configured = get_settings().provider_learned_path
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".cache" / "meghna" / "provider_learned.json"
+
+
 def _extract_json(raw: str) -> str:
     """The same tolerance as a plan: strip a fence or a sentence around the object."""
     text = raw.strip()
@@ -46,6 +57,44 @@ class OpenAICompatibleClient:
     """Shared request path: auth header, optional fields, retries and one error type."""
 
     name = "openai_compatible"
+
+    # Learned across all clients of the same endpoint+model: a fresh provider is built per turn
+    # (`routing/router.py`), so instance state would re-pay the refusals every turn.
+    _learned: dict[tuple[str, str], tuple[bool, bool]] = {}
+    # ...and across processes: a new container paid the two refused round trips (~700 ms) on its
+    # first turn, because the learning lived only in this process.
+    _learned_loaded = False
+
+    @classmethod
+    def _load_learned(cls) -> None:
+        if cls._learned_loaded:
+            return
+        cls._learned_loaded = True
+        try:
+            entries = json.loads(learned_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        for entry in entries if isinstance(entries, list) else []:
+            try:
+                key = (str(entry["endpoint"]), str(entry["model"]))
+                cls._learned[key] = (bool(entry.get("completion_tokens")), bool(entry.get("no_temperature")))
+            except (KeyError, TypeError):
+                continue
+
+    @classmethod
+    def _save_learned(cls) -> None:
+        path = learned_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            payload = [
+                {"endpoint": endpoint, "model": model, "completion_tokens": pair[0], "no_temperature": pair[1]}
+                for (endpoint, model), pair in cls._learned.items()
+            ]
+            part = path.with_suffix(path.suffix + ".part")
+            part.write_text(json.dumps(payload), encoding="utf-8")
+            part.replace(path)
+        except OSError:
+            logger.warning("could not remember the provider refusals at %s", path)
 
     def __init__(
         self,
@@ -66,6 +115,9 @@ class OpenAICompatibleClient:
         self.timeout = timeout
         self.attempts = attempts
         self.max_tokens = max_tokens
+        self._learned_key = (self.base_url, self.model)
+        self._load_learned()
+        self._completion_tokens, self._no_temperature = self._learned.get(self._learned_key, (False, False))
         # Azure authenticates with `api-key`; Cerebras and everyone else with a bearer token.
         self.auth_headers = (
             {"api-key": api_key} if api_key_header.lower() == "api-key" else {"Authorization": f"Bearer {api_key}"}
@@ -80,7 +132,11 @@ class OpenAICompatibleClient:
         if not self.base_url:
             raise ProviderError(f"{self.name} is selected but no endpoint is configured")
         body = dict(payload)
-        for _ in range(len(OPTIONAL_FIELDS) + 1):
+        if self._completion_tokens and "max_tokens" in body:
+            body["max_completion_tokens"] = body.pop("max_tokens")
+        if self._no_temperature:
+            body.pop("temperature", None)
+        for _ in range(len(OPTIONAL_FIELDS) + 3):
             try:
                 with new_client(timeout=self.timeout) as client:
                     return request_json(
@@ -93,8 +149,26 @@ class OpenAICompatibleClient:
                         json=body,
                     )
             except ProviderError as exc:
+                message = str(exc)
+                # Newer Foundry models (gpt-6-luna) renamed the token cap and only answer at the
+                # default temperature; the shared payload keeps both for Cerebras, so each is
+                # adapted here on the model's own refusal, never guessed from the name.
+                if "max_tokens" in body and "max_completion_tokens" in message:
+                    body["max_completion_tokens"] = body.pop("max_tokens")
+                    self._completion_tokens = True
+                    self._learned[self._learned_key] = (self._completion_tokens, self._no_temperature)
+                    self._save_learned()
+                    logger.info("%s wants max_completion_tokens; retrying with it", self.name)
+                    continue
+                if "temperature" in body and "'temperature' does not support" in message:
+                    body.pop("temperature")
+                    self._no_temperature = True
+                    self._learned[self._learned_key] = (self._completion_tokens, self._no_temperature)
+                    self._save_learned()
+                    logger.info("%s refuses a sampling temperature; retrying without it", self.name)
+                    continue
                 rejected = next(
-                    (field for field in OPTIONAL_FIELDS if field in body and "(HTTP 400)" in str(exc)),
+                    (field for field in OPTIONAL_FIELDS if field in body and "(HTTP 400)" in message),
                     None,
                 )
                 if rejected is None:

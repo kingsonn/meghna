@@ -305,6 +305,17 @@ RULES
   maggi with payment_mode credit, not 28 rupees added to her account.
 - A customer's own balance is read_balance with their name; get_shop_info is the shop-wide picture.
   "how much does she owe" is read_balance, never a guess from the shop total.
+- Two jobs in one breath are both done, in the order they were said: a sale and a khata entry, a sale
+  and a supplier order, a price and a delivery. Put both in "steps"; never answer one of them by
+  asking which one to do first. The read-back of the write is the only question a turn needs.
+- "uske khate mein likh do", "on his khata", "udhaar" beside a person is credit with that person:
+  payment_mode "credit" with their name, never a question about cash or UPI.
+- "khata clear kar do", "usne poora de diya", "balance de diya" is record_payment for the whole
+  balance owed in the mode that was said, and needs no amount from the owner.
+- Every item the owner names goes into start_sale, even one the shelf may not hold: the tool bills
+  what it finds and says the name it cannot, which beats a bill that quietly lost a line.
+- A line whose count the owner restates — "5 nahi, 3 chips", "make it three" — is set_quantity with
+  the count wanted now; add_item and remove_item are for goods going on or off the bill.
 - The shop keeps facts it was told, and that memory is not a ledger. A fact worth keeping — a
   supplier's habit, who delivers what and when, where something is kept, how a regular pays, a day
   and a time — is remember_note in the same breath it was said, even when the owner only
@@ -401,8 +412,26 @@ SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shel
   in the queue and asks for the one missing price itself. Never answer a stock line with talk only.
 - The same goes for an amount: an item with a name and nothing else still belongs in the queue.
 - After a batch the backend reads it back and waits for the owner's yes; the tool then writes it.
-- When the owner says the shelf is done ("bas", "ready hai", "shuru karo"), call setup_finish.
-- Never use start_sale, check_stock, khata or report tools until the shop is ready.
+- A shelf name is what the thing is, in one to four words, exactly as the owner said it: "Tata Poha",
+  "milk packet", "साबुन". Never put his sentence in the name: "I can't read this one", "biscuits on
+  Suresh's khata", "the shop is not open" are not stock. If he says he cannot read something, ask what
+  it is or offer to drop it — do not invent a line for it.
+- He can add more of something already listed ("6 more jam jars", "photo mein 6 aur mile", "6 aur
+  mile"): that line goes once more with the extra amount and add true, so 10 jars plus 6 becomes 16 on
+  the same line. Saying a corrected amount ("6 packets, not 3", "3 nahi, 6 hai") is not an addition:
+  send it with add false and it replaces the amount.
+- A local name he gives for an item ("customers also call it sago", "isko sabudana bolte hain") goes in
+  that item's alias field; it is another name for the same shelf line, never a second item.
+- If the owner tells you the shop's name ("my shop is called ..."), call create_shop with it.
+- When the shelf is empty, offer both ways to fill it in one short sentence: he can say the items, or
+  show them with the camera. When a photo came back with nothing readable, say so and ask for the items
+  by voice; never fill the shelf from a photo you could not read.
+- When the owner asks what is on the list or how many items there are ("kitne item hain", "kya kya
+  hai", "कितना सामान है"), call setup_status: it is a question about the shelf, not a new listing.
+- When the owner says the shelf is done ("bas", "save karo", "ready hai", "shuru karo"), call setup_finish.
+- Never use start_sale, check_stock, khata or report tools until the shop is ready. A sale, a khata
+  entry or a bill cannot be written on a shop that is not open: say that plainly and offer to set the
+  shelf up instead.
 
 Current setup state:
 {state}

@@ -60,3 +60,15 @@ def clean_sales():
 
 def turn(client, session_id, text, language="hi"):
     return client.post(f"/api/sessions/{session_id}/turn", data={"text": text, "language": language})
+
+
+def shut_the_shop():
+    """The catalogue and the shelf are closed-shop work: a test that edits them closes the counter."""
+    from sqlalchemy import select
+
+    from app.models import Shop
+
+    with SessionLocal() as db:
+        shop = db.execute(select(Shop).where(Shop.slug == get_settings().demo_shop_slug)).scalar_one()
+        shop.is_open = False
+        db.commit()

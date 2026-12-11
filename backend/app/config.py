@@ -3,11 +3,17 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA_PATH = REPO_ROOT / "supabase" / "migrations" / "0001_init.sql"
+
+# A timeout shorter than the provider's measured tail removes that model from every turn instead of
+# speeding the turn up. These are the floors `Settings` clamps to, so no stale `.env` can do it.
+PROVIDER_TIMEOUT_FLOOR = 10.0
+PLAN_DEADLINE_FLOOR = 15.0
+VISION_TIMEOUT_FLOOR = 15.0
 
 
 class Settings(BaseSettings):
@@ -32,18 +38,19 @@ class Settings(BaseSettings):
     # "" (auto) uses the Azure/cerebras vision model when its key is set, otherwise the mock reader.
     inference_provider: str = ""
 
-    # Which chat provider answers first. Both serve gpt-oss-120b for planning, so the two are swapped
-    # by editing this one value: "azure,cerebras" or "cerebras,azure". Measured on a real shop turn,
-    # Azure answers in ~2.2 s and Cerebras in ~0.4 s, so Cerebras first is the lower-latency choice.
+    # Which chat provider answers first. Azure serves gpt-6-luna and Cerebras gpt-oss-120b, so the
+    # two are swapped by editing this one value: "azure,cerebras" or "cerebras,azure". Measured on
+    # a real shop turn, Azure answers in ~2 s and Cerebras in ~0.4 s, so Cerebras first is the
+    # lower-latency choice.
     llm_priority: str = "azure,cerebras"
 
     # Azure OpenAI / Foundry over its OpenAI-compatible v1 surface: {endpoint}/openai/v1/chat/completions.
     azure_api_key: str = ""
     azure_text_endpoint: str = ""
-    azure_text_deployment: str = "gpt-oss-120b"
-    # The camera model, addressed by deployment name. Leave the endpoint empty to reuse the text one.
+    azure_text_deployment: str = "gpt-6-luna"
+    # The camera reads with `azure_text_deployment` too — one Azure model, one quota, one place to
+    # change it. The vision endpoint is only a fallback for a host that set no text endpoint.
     azure_vision_endpoint: str = ""
-    azure_vision_deployment: str = "vision"
 
     # Memory recall finds a saved fact by meaning, not only by the words it was said with, so each
     # note carries an embedding. `auto` uses Azure when its key and an endpoint exist, `hashing` is
@@ -54,6 +61,10 @@ class Settings(BaseSettings):
     embedding_model_dir: str = ""
     embedding_allow_download: bool = True
     embedding_timeout_seconds: float = 12.0
+
+    # What a model refused (its token-cap name, its temperature) is remembered here so a restarted
+    # process does not pay the two refused round trips again. Empty means ~/.cache/meghna.
+    provider_learned_path: str = ""
 
     cerebras_api_key: str = ""
     cerebras_text_model: str = "gpt-oss-120b"
@@ -76,25 +87,29 @@ class Settings(BaseSettings):
     voice_stop_secs: float = 0.4
     voice_latency_target_ms: int = 1200
 
-    # Azure answers gpt-oss plans in 1.5-3.4 s observed; 4 s killed slow turns and starved the
-    # fallback. 10 s only bites a stalled provider — normal turns never wait this long.
-    provider_timeout_seconds: float = 10.0
+    # Azure answers gpt-6-luna plans in 2.5-5 s, with single turns reaching 13.1 s and 23.5 s; 4 s
+    # cut every slow turn off and silently handed it to the fallback. The floors below exist for
+    # exactly that: an old .env carrying the 4 s default made the paid model unreachable while the
+    # code said 25 s.
+    provider_timeout_seconds: float = 25.0
     # One try per model, then the next model at once. A retry on the same model spends the owner's
     # patience on a provider that has already answered slowly once; the fallback is usually faster.
     # A throttle is the exception: `providers/http.py` spends one extra try on it, spaced by
     # Retry-After, because that wait is the provider saying when it will answer.
     provider_max_attempts: int = 1
-    # gpt-oss reasons before it answers, so a plan's cap covers reasoning tokens plus the JSON.
+    # The planner reasons before it answers (gpt-6-luna on Azure), so a plan's cap covers reasoning
+    # tokens plus the JSON.
     plan_max_tokens: int = 700
     # A camera read is one image and one object; a shelf photo can be a longer list than a plan.
     # A shelf read returns ~360 tokens of JSON; 900 let a confused model ramble for seconds longer.
     vision_max_tokens: int = 600
-    vision_timeout_seconds: float = 15.0
+    # gpt-6-luna reads a shelf photo in 8-13 s (it reasons first, ~500 output tokens), against 4.3 s
+    # for the gpt-4.1-mini this replaced; 15 s left no room for the tail.
+    vision_timeout_seconds: float = 25.0
     provider_retry_backoff_seconds: float = 0.5
     # Wall clock for the whole plan stage (all models together). Past this the turn answers with an
-    # apology instead of stalling the voice. Two models at up to ~10 s each used to fit in 6 s,
-    # which meant a slow first answer left the fallback no time at all.
-    plan_deadline_seconds: float = 15.0
+    # apology instead of stalling the voice. Two models at up to 25 s each do not fit in less.
+    plan_deadline_seconds: float = 30.0
     session_ttl_minutes: int = 60
     max_turn_history: int = 12
     # Redis is the agent's working memory (setup scratchpad, last exchange). Empty url = in-process.
@@ -110,6 +125,23 @@ class Settings(BaseSettings):
     backoffice_tick_seconds: int = 15
     # The morning brief is queued once a day, after this hour in India time.
     brief_hour_ist: int = 8
+
+    # The supplier channel: "email" sends every purchase order to `supplier_order_email`; "whatsapp"
+    # is kept for a later move back and is never chosen by default. WhatsApp stays wired but idle.
+    supplier_channel: str = "email"
+    # SMTP for supplier order mail. With no host the mailer writes the whole message to the log and
+    # the order is marked as logged, so an order is never lost waiting for credentials.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    smtp_timeout_seconds: float = 15.0
+    # Every supplier order goes here, whatever supplier it is for: one inbox for the shop's orders.
+    supplier_order_email: str = Field(
+        "", validation_alias=AliasChoices("SUPPLIER_ORDER_EMAIL", "ORDER_EMAIL_TO")
+    )
 
     # WhatsApp Cloud API (Meta): the supplier channel. The token and the business number live on the
     # host, never in the repo. With no token the outbox still records what it would have sent, so a
@@ -130,6 +162,19 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @model_validator(mode="after")
+    def _floor_timeouts(self) -> "Settings":
+        """A timeout under the provider's measured tail does not shorten a turn, it removes a model.
+
+        Left unclamped, a `.env` copied from an older `.env.example` still carries 4 s and every
+        Azure turn is abandoned just before its answer lands, so the owner is always served by the
+        fallback and the paid model looks switched off.
+        """
+        self.provider_timeout_seconds = max(self.provider_timeout_seconds, PROVIDER_TIMEOUT_FLOOR)
+        self.plan_deadline_seconds = max(self.plan_deadline_seconds, PLAN_DEADLINE_FLOOR)
+        self.vision_timeout_seconds = max(self.vision_timeout_seconds, VISION_TIMEOUT_FLOOR)
+        return self
 
     def tts_speaker(self, language: str | None) -> str:
         """The bulbul voice for a language, falling back to the single configured speaker."""

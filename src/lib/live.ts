@@ -37,8 +37,8 @@ export type LiveMessage =
   | ({ type: 'ping' } & Envelope)
   | ({ type: 'closed' } & Envelope);
 
-/** Which still the server wants: the shelf, or the notes at the till. */
-export type CameraPurpose = 'catalog' | 'cash';
+/** Which still the server wants: the shelf, the notes at the till, or a supplier's card. */
+export type CameraPurpose = 'catalog' | 'cash' | 'supplier_card';
 
 /** What came with the words: the language just spoken, and any photo the turn asks the phone for. */
 export type ReplyInfo = { language?: string; camera?: CameraPurpose | null };

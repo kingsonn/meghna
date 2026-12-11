@@ -7,7 +7,17 @@ SKILL = Skill(
     name="sale",
     description="Run a sale: add items, read the total back, take payment, confirm.",
     tools=frozenset(
-        {"start_sale", "add_item", "remove_item", "read_total", "take_payment", "cancel_sale", "check_cash"}
+        {
+            "start_sale",
+            "add_item",
+            "remove_item",
+            "set_quantity",
+            "read_total",
+            "take_payment",
+            "cancel_sale",
+            "check_cash",
+            "sales_by_item",
+        }
     ),
     triggers={
         ("hi"): (

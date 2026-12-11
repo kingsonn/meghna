@@ -14,6 +14,8 @@ SKILL = Skill(
             "supplier_dues",
             "pay_supplier",
             "set_delivery_price",
+            "list_suppliers",
+            "scan_supplier",
             "go_suppliers",
         }
     ),

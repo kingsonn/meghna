@@ -21,6 +21,17 @@ class ShopClosed(MeghnaError):
     code = "shop_closed"
 
 
+class CatalogueLocked(MeghnaError):
+    """The catalogue and the shelf stay as they are while the counter is open.
+
+    A running counter changes prices and counts under the owner's feet: the line read out for one
+    customer is not the line the next one is charged. So the shelf is edited before opening or after
+    closing, never mid-sale.
+    """
+
+    code = "catalogue_locked"
+
+
 class ProductNotFound(MeghnaError):
     code = "product_not_found"
 

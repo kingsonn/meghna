@@ -12,7 +12,7 @@ from app.models import AuditLog, Order, Product, SupplierPayment
 from app.api.routes import current_shop
 from app.config import get_settings
 from app.services import insights, orders
-from tests.conftest import turn
+from tests.conftest import shut_the_shop, turn
 
 
 def _haan(client, session_id, language="hi"):
@@ -83,6 +83,7 @@ def test_supplier_payment_is_read_back_and_capped_at_the_bill(client, session_id
 
 
 def test_price_change_is_read_back_and_keeps_history(client, session_id):
+    shut_the_shop()
     proposed = turn(client, session_id, "Sugar ka rate 48 kar do").json()
     assert proposed["tool"] == "go_catalog", proposed
     proposal = turn(client, session_id, "Sugar ka rate 48 kar do").json()
@@ -98,6 +99,7 @@ def test_price_change_is_read_back_and_keeps_history(client, session_id):
 
 
 def test_new_product_is_added_after_confirmation(client, session_id):
+    shut_the_shop()
     turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10")
     proposed = turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10").json()
     assert proposed["status"] == "needs_confirmation", proposed
@@ -132,7 +134,28 @@ def test_dashboard_carries_orders_expiry_and_reorder(client):
     assert body["stock_value_paise"] > 0
 
 
+def test_the_shelf_is_not_edited_while_the_counter_is_open(client, session_id):
+    """A shelf that changes under a running counter is charged to the customer already at it."""
+    turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10")
+    refused = turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10").json()
+    assert refused["error_code"] == "catalogue_locked", refused
+    assert "दुकान" in refused["reply"], refused
+    with SessionLocal() as db:
+        assert db.scalars(select(Product).where(Product.name == "biscuit")).first() is None
+
+    shut_the_shop()
+    proposed = turn(client, session_id, "naya maal jodo biscuit 20 rupaye stock 10").json()
+    assert proposed["status"] == "needs_confirmation", proposed
+    assert proposed["tool"] == "add_product"
+
+    saved = _haan(client, session_id).json()
+    assert saved["status"] == "saved"
+    with SessionLocal() as db:
+        assert db.scalars(select(Product).where(Product.name == "biscuit")).one()
+
+
 def test_writes_are_audited(client, session_id):
+    shut_the_shop()
     turn(client, session_id, "Sugar ka rate 48 kar do")
     turn(client, session_id, "Sugar ka rate 48 kar do")
     _haan(client, session_id)

@@ -29,6 +29,18 @@ COPY backend/entrypoint.sh ./entrypoint.sh
 # app/config.py resolves the schema directory as <repo root>/supabase/migrations.
 COPY supabase/migrations /supabase/migrations
 
+# The recall model ships in the image. It used to download on the first turn that needed it — inside
+# a live turn, into a home directory a new revision does not keep. Mirrors LOCAL_FILES in
+# app/providers/embeddings.py; docker caches this layer, so it runs once per image build.
+ENV EMBEDDING_MODEL_DIR=/opt/embeddings/e5-small
+RUN mkdir -p "$EMBEDDING_MODEL_DIR" && python3 -c "\
+import pathlib, urllib.request;\
+base='https://huggingface.co/intfloat/multilingual-e5-small/resolve/main';\
+files={'tokenizer.json':'tokenizer.json','model.onnx':'onnx/model_qint8_avx512_vnni.onnx','config.json':'config.json','tokenizer_config.json':'tokenizer_config.json'};\
+d=pathlib.Path('$EMBEDDING_MODEL_DIR');\
+[urllib.request.urlretrieve(f'{base}/{remote}', d/name) for name, remote in files.items()]" \
+    && chmod -R a+rX "$EMBEDDING_MODEL_DIR"
+
 # Windows checkouts save this script with CRLF; the shebang then points at /bin/sh\r.
 RUN sed -i 's/\r$//' ./entrypoint.sh \
     && chmod +x ./entrypoint.sh \

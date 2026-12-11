@@ -29,21 +29,49 @@ def configure_logging(level: str) -> None:
 
 
 def _warm_hot_lines(settings) -> None:
-    """Synthesize the standing lines once per boot, so a short reply never waits for a TTS call."""
+    """Seed, cache and synthesize the standing lines once per boot, so no short reply waits.
+
+    The rows were seeded only by the demo seeder, so a plain boot had an empty cache and every
+    "theek hai" paid a live Sarvam call; and the cache was loaded only after `warm`, so a failed
+    warm left even the saved recordings unread.
+    """
     from app.db import SessionLocal
     from app.services import reply_templates
 
     db = SessionLocal()
     try:
+        try:
+            added = reply_templates.seed(db)
+            if added:
+                logger.info("voice templates: seeded %s hot lines", added)
+            reply_templates.load_cache(db)
+        except Exception:  # noqa: BLE001 - an unseeded cache is slow, not broken
+            logger.exception("could not seed the hot lines")
         if settings.sarvam_api_key:
-            made = reply_templates.warm(db, settings)
-            if made:
-                logger.info("voice templates: synthesized %s hot lines", made)
-        reply_templates.load_cache(db)
-    except Exception:  # noqa: BLE001 - a cold cache is slow, not broken
-        logger.exception("could not pre-synthesize the hot lines")
+            try:
+                made = reply_templates.warm(db, settings)
+                if made:
+                    logger.info("voice templates: synthesized %s hot lines", made)
+            except Exception:  # noqa: BLE001 - a cold cache is slow, not broken
+                logger.exception("could not pre-synthesize the hot lines")
+        try:
+            reply_templates.load_cache(db)
+        except Exception:  # noqa: BLE001
+            logger.exception("could not load the hot lines")
     finally:
         db.close()
+
+
+def _warm_embedder() -> None:
+    """Download and load the recall model before a turn needs it, not inside the turn."""
+    from app.providers.embeddings import get_embedder
+
+    try:
+        embedder = get_embedder()
+        if getattr(embedder, "available", lambda: True)():
+            embedder.embed_query("theek hai")
+    except Exception:  # noqa: BLE001 - word search still works without the soft half
+        logger.exception("could not warm the embedding model")
 
 
 @asynccontextmanager
@@ -68,6 +96,7 @@ async def lifespan(app: FastAPI):
         )
         raise
     threading.Thread(target=_warm_hot_lines, args=(settings,), name="voice-templates", daemon=True).start()
+    threading.Thread(target=_warm_embedder, name="recall-model", daemon=True).start()
     stop_backoffice = threading.Event()
     backoffice_thread = None
     if settings.backoffice_worker:
@@ -79,6 +108,18 @@ async def lifespan(app: FastAPI):
         )
         backoffice_thread.start()
     logger.info("Meghna API ready (reasoning=%s speech=%s)", routes.providers.reasoning.name, routes.providers.speech.name)
+    # One line that answers "which model is actually being called, and with what patience" — a stale
+    # .env that starved Azure was invisible here before, and looked like Azure being switched off.
+    logger.info(
+        "routing: priority=%s azure=%s@%s vision=%s timeout=%.0fs plan_deadline=%.0fs vision_timeout=%.0fs",
+        settings.llm_priority,
+        settings.azure_text_deployment or "-",
+        settings.azure_text_endpoint or "-",
+        settings.azure_text_deployment or "-",
+        settings.provider_timeout_seconds,
+        settings.plan_deadline_seconds,
+        settings.vision_timeout_seconds,
+    )
     try:
         yield
     finally:

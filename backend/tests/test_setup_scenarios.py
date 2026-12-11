@@ -15,7 +15,7 @@ from app.db import SessionLocal
 from app.memory import WorkingMemory, reset_memory, working_memory
 from app.models import Product, ProductUnit, Shop, ShopSetup
 from app.seed import load_empty_shop, reset_demo_data
-from app.services import setup, vision
+from app.services import setup, shops, vision
 
 
 @pytest.fixture()
@@ -303,6 +303,11 @@ def test_a_question_is_answered_and_the_queue_question_rides_along(client, empty
 
 def test_closing_warns_about_the_draft_and_waits_for_yes(client, empty_shop, scratchpad):
     _seed_queue([{"name": "atta", "quantity": 5, "unit": "kg", "price_paise": 3000}])
+    # A new shop is born closed now, so the shop this test closes is opened first: the case it covers
+    # is an open counter with an unfinished draft, not the birth state.
+    with SessionLocal() as db:
+        shops.set_open(db, _shop(db), open=True)
+        db.commit()
     sid = _session(client)
 
     warned = _turn(client, sid, "dukaan band kar do")

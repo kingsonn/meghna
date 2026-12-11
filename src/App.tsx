@@ -7,11 +7,12 @@ import {
   sendTurn,
   startSession,
   type AuthStatus,
+  type CameraPurpose,
   type Turn,
 } from './api';
 import SignIn from './components/SignIn';
 import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
-import { CameraError, attach, openCamera } from './lib/camera';
+import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
 import { LiveVoice } from './lib/live';
 import { Microphone } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
@@ -57,6 +58,12 @@ function Counter() {
   const speechRef = useRef(speech);
   const phaseRef = useRef<Phase>('awake');
   const turnRef = useRef<(producer: (sessionId: string) => Promise<Turn>) => Promise<void>>(async () => undefined);
+  /** Hearing again after an answer; assigned once the socket helpers below exist (they call back here). */
+  const resumeEarRef = useRef<(mode: 'followup' | 'listening') => Promise<void>>(async () => undefined);
+  /** A live-socket reconnect is retried on a backoff, never in a tight loop. */
+  const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
+  const liveRetryAt = useRef(0);
+  const liveBackoffMs = useRef(2000);
   /** The realtime socket, when the server offers one; null means the HTTP + Web Speech path. */
   const liveRef = useRef<LiveVoice | null>(null);
   /** The socket attempt in flight, so a double mount shares it instead of opening a second one. */
@@ -166,11 +173,11 @@ function Counter() {
 
   /** One still from the live preview, for a reply that asked for a photo. */
   const grabFrame = useCallback(async (): Promise<Blob | null> => {
-    let video = videoRef.current;
+    let video = await waitForFrame(videoRef.current, 0);
     if (!video || !video.videoWidth) {
       await startCamera();
-      await new Promise((resolve) => window.setTimeout(resolve, 700));
-      video = videoRef.current;
+      // No fixed sleep: wait for the first frame the camera actually delivers.
+      video = await waitForFrame(videoRef.current);
     }
     if (!video || !video.videoWidth) return null;
     const canvas = document.createElement('canvas');
@@ -189,7 +196,7 @@ function Counter() {
    * normal turn, so it is spoken through the same path as any answer.
    */
   const takePhoto = useCallback(
-    async (purpose: 'catalog' | 'cash', language: Language) => {
+    async (purpose: CameraPurpose, language: Language) => {
       const frame = await grabFrame();
       if (!frame) {
         goQuiet();
@@ -202,6 +209,8 @@ function Counter() {
 
   const handleTurn = useCallback(
     async (producer: (sessionId: string) => Promise<Turn>) => {
+      // One path may listen: the socket must not also send these words up, or the same turn runs twice.
+      liveRef.current?.stopCapture();
       setPhase('thinking');
       earRef.current?.setMode('off');
       const asked = languageRef.current;
@@ -228,7 +237,7 @@ function Counter() {
 
       // A camera reply is a request, not an answer: take the still now and let the read-back be spoken.
       if (body.camera) {
-        await takePhoto(body.camera as 'catalog' | 'cash', body.language);
+        await takePhoto(body.camera, body.language);
         return;
       }
 
@@ -238,18 +247,13 @@ function Counter() {
         await listenForCommand();
         return;
       }
-      if (!earSupported || earBlocked) {
-        // No wake-word ear means no way to hear "no": stop instead of waiting for nothing.
-        goQuiet();
-        return;
-      }
-
       // A few words back ("nahi" / "haan" / the next order) cost one model call and no upload.
       // No timer: the ear stays open until the owner speaks or taps, and never closes on its own.
-      setPhase('followup');
-      earRef.current?.setMode('listen');
+      // The socket hears them when it is up; Web Speech is only the fallback, so a phone keeps the
+      // same continuous conversation a laptop has.
+      await resumeEarRef.current('followup');
     },
-    [earBlocked, earSupported, ensureSession, goQuiet, listenForCommand, takePhoto],
+    [ensureSession, goQuiet, listenForCommand, takePhoto],
   );
   turnRef.current = handleTurn;
 
@@ -258,29 +262,38 @@ function Counter() {
    * owner's "haan" lands whether the words went up as a file or as a stream.
    */
   const settleLiveTurn = useCallback(
-    async (live: LiveVoice) => {
+    async (live: LiveVoice, text: string, language: Language) => {
       const deadline = Date.now() + 25000;
       // The reply text arrives one hop before its first audio chunk, so "not speaking" at this
       // instant usually means "not started yet": wait for the voice before waiting for it to end,
       // otherwise the ear opens over the answer and the next turn cuts it off mid-sentence.
+      //
+      // ...but if no chunk ever arrives (a TTS failure upstream, a half-dead socket), the words are
+      // still the answer. After 1.2 s the line is spoken through /api/tts; the socket's own voice
+      // wins whenever it starts, and the fallback is hushed rather than talking over it.
+      let fallback: Promise<boolean> | null = null;
+      const timer = window.setTimeout(() => {
+        fallback = speechRef.current.speakAsync(text, language);
+      }, 1200);
       const started = Date.now() + 4000;
       while (!live.speaking && Date.now() < started) {
         await new Promise((resolve) => window.setTimeout(resolve, 80));
+      }
+      window.clearTimeout(timer);
+      if (fallback) {
+        if (live.speaking) speechRef.current.stop();
+        else await fallback;
       }
       while (live.speaking && Date.now() < deadline) {
         await new Promise((resolve) => window.setTimeout(resolve, 120));
       }
       if (phaseRef.current !== 'speaking') return;
-      if (!earSupported || earBlocked) {
-        goQuiet();
-        return;
-      }
       // Same as a clip turn: the ear stays open with no timer, so the next "haan" lands whenever
-      // it is said and nothing falls asleep between turns.
-      setPhase('followup');
-      earRef.current?.setMode('listen');
+      // it is said and nothing falls asleep between turns. The socket keeps hearing the phone's
+      // mic, so the next turn is a stream again and not a fresh upload.
+      await resumeEarRef.current('followup');
     },
-    [earBlocked, earSupported, goQuiet],
+    [goQuiet],
   );
 
   /**
@@ -299,7 +312,7 @@ function Counter() {
     const live = new LiveVoice();
     const opened = await live.connect(sessionId, {
       onTranscript: () => undefined,
-      onReply: (_text, info) => {
+      onReply: (text, info) => {
         live.stopCapture();
         earRef.current?.setMode('off');
         setLastStatus('answer');
@@ -311,11 +324,14 @@ function Counter() {
           void takePhoto(info.camera, (info.language as Language) ?? languageRef.current);
           return;
         }
-        void settleLiveTurn(live);
+        void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
       },
       onTrace: () => undefined,
       onDrop: () => {
         if (liveRef.current === live) liveRef.current = null;
+        // A phone that changed network, or a tab that was backgrounded, gets its socket back on a
+        // backoff instead of spending the rest of the visit on the slower HTTP path.
+        window.setTimeout(() => void ensureLiveRef.current(), 1200);
       },
     });
     if (!opened) {
@@ -338,6 +354,49 @@ function Counter() {
       connectingRef.current = null;
     }
   }, [openLive]);
+
+  /** The socket when it can be had: the live one, or one backoff-gated attempt to open it. */
+  const ensureLive = useCallback(async (): Promise<boolean> => {
+    if (liveRef.current?.connected) return true;
+    if (Date.now() < liveRetryAt.current) return false;
+    const opened = await connectLive();
+    if (opened) {
+      liveRetryAt.current = 0;
+      liveBackoffMs.current = 2000;
+    } else {
+      liveRetryAt.current = Date.now() + liveBackoffMs.current;
+      liveBackoffMs.current = Math.min(liveBackoffMs.current * 2, 30000);
+    }
+    return opened;
+  }, [connectLive]);
+  ensureLiveRef.current = ensureLive;
+
+  /**
+   * Hearing again after an answer, socket first. The socket takes the phone's microphone itself and
+   * the server decides where the sentence ended, which is what makes a phone as continuous as a
+   * laptop; Web Speech is the fallback for when the socket is down. A blocked ear ends the turn
+   * instead of waiting for words that cannot arrive.
+   */
+  const resumeEar = useCallback(
+    async (mode: 'followup' | 'listening') => {
+      earRef.current?.setMode('off');
+      if (await ensureLive()) {
+        const live = liveRef.current;
+        if (live?.connected && (await live.startCapture())) {
+          setPhase(mode);
+          return;
+        }
+      }
+      if (!earSupported || earBlocked) {
+        goQuiet();
+        return;
+      }
+      setPhase(mode);
+      earRef.current?.setMode(mode === 'listening' ? 'dictate' : 'listen');
+    },
+    [earBlocked, earSupported, ensureLive, goQuiet],
+  );
+  resumeEarRef.current = resumeEar;
 
   // The name "Meghna" from anywhere except a turn already in flight. It never asks whether the
   // counter is "asleep", because it never is: the ear is open the whole shift.
@@ -390,6 +449,19 @@ function Counter() {
   }, [connectLive]);
 
   useEffect(() => {
+    // A phone that comes back to the app has probably just freed its microphone (a call ended, the
+    // screen woke). That is a second chance, so the ear reopens instead of staying off for the rest
+    // of the shift on the strength of one old error.
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return;
+      earRef.current?.reset();
+      setEarBlocked(false);
+    };
+    document.addEventListener('visibilitychange', wake);
+    return () => document.removeEventListener('visibilitychange', wake);
+  }, []);
+
+  useEffect(() => {
     // The shop's language, not the browser's, is what the owner speaks: open in it on first load.
     if (hadStoredLanguage) return;
     let cancelled = false;
@@ -423,6 +495,9 @@ function Counter() {
   }, [ensureSession, startCamera]);
 
   const onTap = useCallback(() => {
+    // A tap is the one gesture a refused microphone can be reopened from, so it re-arms the ear.
+    earRef.current?.reset();
+    setEarBlocked(false);
     const now = phaseRef.current;
     if (now === 'listening') {
       microphoneRef.current?.finishNow();

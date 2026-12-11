@@ -3,7 +3,7 @@
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import Product, Sale
+from app.models import KhataEntry, Product, Sale
 from app.orchestrator.tools import CartAddArgs
 from tests.conftest import turn
 
@@ -340,3 +340,103 @@ def test_a_turn_opens_one_session_and_everything_under_it_reuses_it(client, sess
     assert body.status_code == 200, body.text
     assert seen["bound"] is not None, "handle_turn must bind its session for the whole turn"
     assert seen["inner"] is seen["bound"], "a helper under the turn must reuse its connection"
+
+
+def test_the_socket_reloads_the_session_row_before_answering(client, session_id):
+    """The websocket held one state object for the life of the socket while an HTTP turn wrote the
+    same row, so it answered from a stale copy — re-asking a question the row had settled and
+    calling a finished proposal old work. The row is now re-read at the start of every turn."""
+    from app.orchestrator.session_manager import SessionStore
+
+    store = SessionStore()
+    with SessionLocal() as db:
+        socket_copy = store.get(db, session_id)
+        row = store.get(db, session_id)
+        row.bill_customer = "Savita Devi"
+        row.mode = "KHATA"
+        store.save(db, row)
+
+        assert socket_copy.bill_customer is None
+        store.refresh(db, socket_copy)
+        assert socket_copy.bill_customer == "Savita Devi"
+        assert socket_copy.mode == "KHATA"
+
+
+def test_a_yes_over_a_proposal_already_written_says_it_is_done(client, session_id, monkeypatch):
+    """A "yes" heard over work that had just succeeded: when the row is already `confirmed` it is a
+    receipt, not a stale question — the old code said "that is old work" about a written sale."""
+    from app import messages
+    from app.api import routes
+    from app.models import Proposal, VoiceSession
+    from app.providers.base import Plan
+
+    class Once:
+        name = "scripted"
+
+        def plan(self, **_kwargs):
+            return Plan(
+                tool="add_credit",
+                arguments={"customer_name": "Ramesh Yadav", "amount_paise": 10000},
+                reading="command",
+            )
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", Once())
+    with SessionLocal() as db:
+        charges_before = db.scalar(select(func.count()).select_from(KhataEntry))
+    parked = turn(client, session_id, "ramesh yadav ke khate mein sau rupaye daal do", language="hi")
+    body = parked.json()
+    assert body["status"] == "needs_confirmation", body
+    with SessionLocal() as db:
+        row = db.get(Proposal, db.get(VoiceSession, session_id).proposal_id)
+        row.status = "confirmed"  # what the HTTP turn from the other tab did
+        db.commit()
+
+    answered = turn(client, session_id, "haan", language="hi").json()
+    assert answered["status"] == "answer", answered
+    assert answered["reply"] == messages.already_applied("hi"), answered
+    with SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(KhataEntry)) == charges_before
+
+
+def test_a_lone_money_word_with_no_bill_is_not_answered_with_the_days_total(client, session_id, monkeypatch):
+    """A stray "नकद।" after the bill closed reached the planner, which picked read_total and read
+    out the day's takings as if the owner had asked for them. It is a stray word: answered locally."""
+    from app import messages
+    from app.api import routes
+
+    class Never:
+        name = "never"
+
+        def plan(self, **_kwargs):
+            raise AssertionError("a lone money word must not reach the planner")
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", Never())
+    body = turn(client, session_id, "नकद।", language="hi").json()
+    assert body["status"] == "answer", body
+    assert body["reply"] == messages.no_bill_open("hi"), body
+
+
+def test_one_lost_pooled_connection_is_retried_once():
+    """The pool is recycled, not pre-pinged, so a connection the pooler closed while idle reached the
+    first read as an OperationalError and failed the whole turn. A read is retried once, never a write."""
+    from sqlalchemy.exc import OperationalError
+
+    from app.db import retry_once
+
+    class Dead:
+        def __init__(self):
+            self.calls = 0
+            self.rollbacks = 0
+
+        def rollback(self):
+            self.rollbacks += 1
+
+        def read(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise OperationalError("select 1", {}, Exception("server closed the connection"))
+            return "shop"
+
+    dead = Dead()
+    assert retry_once(dead, dead.read) == "shop"
+    assert (dead.calls, dead.rollbacks) == (2, 1)

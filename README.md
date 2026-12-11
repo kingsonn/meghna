@@ -240,15 +240,41 @@ The suite covers the voice session, the plan/confirm split, setup onboarding, th
 
 **Local / any compose host:** `docker compose up --build`. `docker compose down -v` deletes the books — never run it on a shop with data.
 
-**Azure Container Apps:** `infra/main.bicep` provisions an ACR, a Container Apps environment, `meghna-api` (internal ingress, one warm replica so the worker ticks) and `meghna-web` (public nginx). Postgres is Supabase; the DSN and provider keys are Container App secrets. Rollback is redeploying the previous image tags.
+**Azure Container Apps:** `infra/main.bicep` provisions an ACR, a Container Apps environment, `meghna-api` (internal ingress, one warm replica so the worker ticks) and `meghna-web` (public nginx). Postgres is Supabase; the DSN, provider keys and SMTP password are Container App secrets. Both apps run `activeRevisionsMode: 'Multiple'`, so a deploy adds a revision and leaves the previous one standing.
 
 ```bash
 az acr login -n meghnacr1
 docker build -f backend/Dockerfile -t meghnacr1.azurecr.io/meghna-api:<tag> .
 docker build -t meghnacr1.azurecr.io/meghna-web:<tag> .
 docker push meghnacr1.azurecr.io/meghna-api:<tag> && docker push meghnacr1.azurecr.io/meghna-web:<tag>
-az deployment group create -g meghna-rg --template-file infra/main.bicep --parameters @params.json
+az deployment group create -g meghna-rg --template-file infra/main.bicep \
+  --parameters @params.json -p apiImage=meghnacr1.azurecr.io/meghna-api:<tag> \
+  -p webImage=meghnacr1.azurecr.io/meghna-web:<tag>
 ```
+
+`params.json` (git-ignored) holds the non-secret values; the SMTP password and every other secret are passed on the command line from the environment, never written to a file in the repo:
+
+```bash
+az deployment group create -g meghna-rg --template-file infra/main.bicep \
+  --parameters @params.json -p smtpPassword="$SMTP_PASSWORD" -p smtpUsername=hansonnnnnnn@gmail.com \
+  -p supplierOrderEmail=kingson.org25@gmail.com -p apiImage=... -p webImage=...
+```
+
+`build-push.yml` builds both images for every push to `main` and tags them `<sha7>` and `latest`. It deploys only when the repository variable `AZURE_DEPLOY` is `true` and the `production` environment exists with the federated-credential secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` plus `PROD_PARAMS_JSON` (the `params.json` content as one secret string); without them the job is skipped, so a missing credential never turns the build red.
+
+### Rollback
+
+A bad revision is one traffic change away from undone, and the old revision is still there:
+
+```bash
+az containerapp revision list -n meghna-api -g meghna-rg -o table
+az containerapp ingress traffic set -n meghna-api -g meghna-rg --revision-weight <previous-revision>=100
+az containerapp revision deactivate -n meghna-api -g meghna-rg --revision <bad-revision>
+```
+
+The image-tag route works too: rerun `az deployment group create` with the previous `<sha7>` tags. Old revisions keep a warm replica while they are active, so deactivate the one you rolled away from.
+
+`PROVIDER_TIMEOUT_SECONDS`, `PLAN_DEADLINE_SECONDS`, `VISION_TIMEOUT_SECONDS` and `VOICE_STOP_SECS` are template parameters with the measured defaults (25/30/25/0.4). They are never left to a local `.env`: a 4 s timeout silently drops Azure even though the model answered.
 
 Three ingress details are already fixed in the template and worth knowing before changing it: the internal ingress listens on port 80 (not the container's 8000), nginx must send `Host $proxy_host`, and the internal API app sets `allowInsecure: true` so it does not 301 to an internal HTTPS host no browser can follow.
 

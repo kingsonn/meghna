@@ -81,7 +81,11 @@ export class Ear {
   }
 
   private onVisibility = () => {
-    if (!document.hidden) this.ensure();
+    if (document.hidden) return;
+    // Coming back to the tab: the mic may be free again and a refusal may have been reset, so the
+    // ear tries again instead of staying off until the page is reloaded.
+    this.blocked = false;
+    this.ensure();
   };
 
   get supported(): boolean {
@@ -200,14 +204,22 @@ export class Ear {
       this.options.onBlocked();
       return;
     }
-    // 'no-speech', 'aborted', 'network' and 'audio-capture' are all worth another try.
-    if (error === 'audio-capture') {
-      this.blocked = true;
-      this.mode = 'off';
-      this.recognition = null;
-      this.options.onBlocked();
-      return;
-    }
+    // 'no-speech', 'aborted', 'network' and 'audio-capture' are all worth another try. A phone that
+    // lost the mic to another app (or to a screen that just woke) gets it back a moment later, so an
+    // 'audio-capture' is a reopening on a backoff, never a deaf ear for the rest of the shift.
+    this.recognition = null;
+    this.restarts += 1;
+    this.scheduleRestart(Math.min(400 * 1.6 ** this.restarts, 6000));
+  }
+
+  /**
+   * A tap or a return to the tab is a fresh chance at the microphone: the browser may hand it back
+   * after a gesture or a resume, even when the last attempt was refused.
+   */
+  reset() {
+    this.blocked = false;
+    this.restarts = 0;
+    this.ensure();
   }
 
   private ended() {

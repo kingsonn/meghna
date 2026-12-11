@@ -159,7 +159,7 @@ export type Turn = {
   /** What the app does once it has spoken: wait for an answer, wait for a command, or sleep. */
   next: NextAction;
   /** Set when the reply asks for a photo: capture a frame and POST it to /camera. */
-  camera: 'catalog' | 'cash' | null;
+  camera: CameraPurpose | null;
   /** Milliseconds per stage of the turn: speech, vision, total. */
   timings: Record<string, number> | null;
   /** What the agent did this turn: model, task, tool, memory and timings, shown in the trace panel. */
@@ -235,7 +235,7 @@ export async function fetchRouting(): Promise<Routing> {
 export async function sendCameraFrame(input: {
   sessionId: string;
   image: Blob;
-  purpose: 'catalog' | 'cash';
+  purpose: CameraPurpose;
   language: Language;
 }): Promise<Turn> {
   const form = new FormData();
@@ -244,6 +244,12 @@ export async function sendCameraFrame(input: {
   form.set('image', input.image, 'frame.jpg');
   return readJson<Turn>(await apiFetch(`/api/sessions/${input.sessionId}/camera`, { method: 'POST', body: form }));
 }
+
+/**
+ * What a photo is for: a shelf (catalogue), the notes (payment), or a supplier's card.
+ * The server names the purpose in the reply; the app only sends the frame back.
+ */
+export type CameraPurpose = 'catalog' | 'cash' | 'supplier_card';
 
 /** One thing the back office is waiting on: a supplier order, a khata reminder, the morning brief. */
 export type InboxItem = {

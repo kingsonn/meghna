@@ -399,6 +399,25 @@ def detect_confirmation(text: str) -> str | None:
     return None
 
 
+def is_bare_yes(text: str) -> bool:
+    """True when the whole turn is agreement and nothing else: "haan", "yes ji", "theek hai".
+
+    `detect_confirmation` answers "did this turn agree", which is what a read-back needs — but
+    "dukaan band kar do" also agrees ("kar do"), and it is a command with a job in it. This one
+    answers "is there any other word in the sentence", so a bare yes can be told from a yes that
+    carries new work.
+    """
+    words = [word for word in text.lower().translate(_PUNCTUATION).split() if word]
+    if not words:
+        return False
+    allowed = set(lexicon.confirm_words()) | {
+        "yes", "ye", "yeah", "yep", "ok", "okay", "please", "ji", "jee", "sahi", "sahi hai",
+        "theek", "thik", "hai", "theek hai", "bilkul", "correct", "ha", "हाँ", "हां", "जी", "ठीक",
+        "सही", "है", "बिल्कुल",
+    }
+    return all(word in allowed for word in words)
+
+
 def read_turn(text: str) -> str | None:
     """What a short turn is on its own: `confirm`, `reject` or `close`; None when it is a command.
 

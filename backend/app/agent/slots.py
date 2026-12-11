@@ -20,6 +20,8 @@ KIND = "catalog_batch"
 FIELDS = ("name", "quantity", "price")
 
 _DROP_WORDS = ("hata", "hatao", "nikal", "nikaal", "remove", "delete", "हटा", "हटाओ", "काढ")
+# "sab", "all" — the words that make a drop mean the whole draft instead of one line.
+_BULK_WORDS = frozenset({"sab", "sabh", "sabhi", "sagle", "all", "सब", "सभी", "सगळ", "सर्व", "everything"})
 _BULK_PHRASES = ("yeh sab", "ye sab", "yeh saara", "ye saara", "sab samaan", "sab saman", "सारा सामान", "सगळं",
                  "यह सब", "ये सब", "सब सामान", "सगळं सामान")
 _SOURCE_WORDS = {
@@ -45,6 +47,45 @@ def folded(name: str) -> str:
     return re.sub(r"[^0-9a-z\u0900-\u097F]+", " ", (name or "").lower()).strip()
 
 
+def same_item(one: str, other: str) -> bool:
+    """True when two names are one thing said twice, in either script or with a word missing.
+
+    "पोहा" is the poha already queued as "HIGH IN FIBRE Poha", and "jam jar" is the "जैम जार" waiting
+    for its price: the same key, or one name's words sitting inside the other's.
+    """
+    first, second = spoken.name_key(one), spoken.name_key(other)
+    if not first or not second:
+        return False
+    if first == second:
+        return True
+    left, right = set(first.split()), set(second.split())
+    return bool(left) and bool(right) and (left <= right or right <= left)
+
+
+def not_a_name() -> frozenset[str]:
+    """Words that talk about the list itself — "nahi", "haan", "photo", "bas" — never a shelf item."""
+    words: set[str] = set(_SOURCE_WORDS["camera"]) | set(_DROP_WORDS) | set(_BULK_PHRASES)
+    for kind in ("reject", "confirm", "counter", "closing"):
+        words |= set(lexicon.phrases(kind))
+    return frozenset(folded(word) for word in words if folded(word))
+
+
+def said_in(name: str, transcript: str) -> bool:
+    """True when the owner's own words in this turn carry the item's name, in either script.
+
+    "अंडे" said as "ande", "पोहा" as "poha": every word of the name has to be in the sentence. A name
+    nobody said this turn is the answer to an open question or the model's addition, never stock.
+    """
+    said_words = set(folded(transcript).split())
+    said_keys = {spoken.name_key(word) for word in said_words}
+    for word in folded(name).split():
+        if word not in said_words and spoken.name_key(word) not in said_keys:
+            return False
+    return True
+
+
+
+
 def _merge_line(db: Session, shop_id: int, target: dict, line: dict, source: str) -> None:
     name = (line.get("name") or "").strip()
     if not name:
@@ -63,6 +104,13 @@ def _merge_line(db: Session, shop_id: int, target: dict, line: dict, source: str
             factor, base = known
             quantity, unit = units.convert(quantity, label, factor, base)
 
+    # A line that repeats an item to change one field must never blank the fields it did not mention:
+    # "sugar ka rate 45" arriving without a quantity used to set the quantity to zero.
+    if quantity <= 0:
+        quantity = int(target.get("quantity") or 0)
+        unit = target.get("unit") or unit
+    elif line.get("add") and int(target.get("quantity") or 0):
+        quantity += int(target.get("quantity") or 0)
     target.update(
         {
             "name": name,
@@ -70,6 +118,7 @@ def _merge_line(db: Session, shop_id: int, target: dict, line: dict, source: str
             "unit": unit,
             "price_paise": price if price > 0 else int(target.get("price_paise") or 0),
             "pack": pack if pack is not None else target.get("pack"),
+            "alias": (line.get("alias") or "").strip() or target.get("alias") or "",
             "source": source,
         }
     )
@@ -94,7 +143,7 @@ def merge(db: Session, shop_id: int, lines: list[dict], source: str) -> dict:
         item = by_name.get(key)
         if item is None:
             item = {"name": (line.get("name") or "").strip(), "quantity": 0, "unit": "pc",
-                    "price_paise": 0, "pack": None, "source": source, "asked": []}
+                    "price_paise": 0, "pack": None, "alias": "", "source": source, "asked": []}
             payload["items"].append(item)
             by_name[key] = item
         _merge_line(db, shop_id, item, line, source)
@@ -112,7 +161,7 @@ def complete(payload: dict) -> bool:
 def priced_items(payload: dict) -> list[dict]:
     return [
         {"name": item["name"], "quantity": int(item["quantity"]), "unit": item["unit"],
-         "price_paise": int(item["price_paise"])}
+         "price_paise": int(item["price_paise"]), "alias": item.get("alias") or ""}
         for item in payload["items"]
         if item.get("price_paise") and item.get("quantity") and not item.get("pack")
     ]
@@ -314,6 +363,14 @@ def edit(
         if not any(word in clause for word in _DROP_WORDS):
             continue
         target = _target_index(payload, clause, parked_index)
+        # "नहीं, वो सब हटा दो" names no item and means the whole batch: the owner changed his mind
+        # about what he just said, and one silent no-op left the wrong two teas on the shelf.
+        if target is None and set(clause.split()) & _BULK_WORDS:
+            count = len(payload["items"])
+            payload["items"] = []
+            payload["ask"] = None
+            replies.append(messages.setup_cleared(count=count, language=language))
+            break
         if target is None:
             continue
         dropped = payload["items"].pop(target)

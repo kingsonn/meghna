@@ -7,12 +7,12 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import CreditPayment, Customer, Product, StockMovement, VoiceSession
+from app.models import CreditPayment, Customer, KhataEntry, LedgerEntry, Product, StockMovement, VoiceSession
 from app.orchestrator.session_manager import SessionStore
 from app.orchestrator.tools import CreditPaymentArgs, UpdateStockArgs
 from app.services import customers, inventory
 from app.services.errors import CreditOverpaid, InvalidQuantity
-from tests.conftest import turn
+from tests.conftest import shut_the_shop, turn
 
 
 def product_row(name: str) -> Product:
@@ -80,6 +80,7 @@ def test_ask_price_reads_the_shop_price(client, session_id):
 
 
 def test_receive_delivery_adds_only_after_a_spoken_yes(client, session_id):
+    shut_the_shop()
     before = product_row("Sugar").stock_qty
     open_mode(client, session_id, "stock", tool="go_stock")
     proposal = turn(client, session_id, "cheeni 10 add karo", language="hi").json()
@@ -96,6 +97,7 @@ def test_receive_delivery_adds_only_after_a_spoken_yes(client, session_id):
 
 
 def test_adjust_stock_counts_the_shelf_and_reads_it_back(client, session_id):
+    shut_the_shop()
     open_mode(client, session_id, "stock", tool="go_stock")
     proposal = turn(client, session_id, "cheeni 40 hai", language="hi").json()
     assert proposal["status"] == "needs_confirmation", proposal
@@ -190,6 +192,7 @@ def test_payment_amount_must_be_positive():
 
 
 def test_pending_intent_is_stored_in_the_sessions_table(client, session_id):
+    shut_the_shop()
     open_mode(client, session_id, "stock", tool="go_stock")
     turn(client, session_id, "cheeni 10 add karo", language="hi")
     with SessionLocal() as db:
@@ -246,3 +249,25 @@ def test_cash_short_of_the_bill_goes_on_the_named_customers_khata():
 
     exact = _split_shortfall(ctx, TakePaymentArgs(cash_received_paise=21500, customer_name="Savita Devi"), 21500)
     assert exact.extra_credit_paise == 0
+
+
+def test_a_khata_charge_and_a_payment_reference_the_row_they_came_from(client, session_id):
+    """The ledger pair said ref_type="khata"/"credit_payment" with ref_id None ("ref=khata/None" in
+    the log), so a posted line could not be followed back to the khata row that caused it."""
+    open_mode(client, session_id, "khata", tool="open_khata")
+    turn(client, session_id, "savita ko 200 udhaar likh do", language="hi")
+    assert turn(client, session_id, "haan", language="hi").json()["status"] == "saved"
+    with SessionLocal() as db:
+        charge = db.scalars(
+            select(KhataEntry).where(KhataEntry.entry_type == "charge").order_by(KhataEntry.id.desc())
+        ).first()
+        pairs = list(db.scalars(select(LedgerEntry).where(LedgerEntry.ref_type == "khata")).all())
+        assert pairs and all(row.ref_id == charge.id for row in pairs)
+
+    proposal = turn(client, session_id, "savita ne 50 rupaye jama kiye", language="hi").json()
+    assert proposal["status"] == "needs_confirmation", proposal
+    assert turn(client, session_id, "haan", language="hi").json()["status"] == "saved"
+    with SessionLocal() as db:
+        payment = db.scalars(select(CreditPayment).order_by(CreditPayment.id.desc())).first()
+        pairs = list(db.scalars(select(LedgerEntry).where(LedgerEntry.ref_type == "credit_payment")).all())
+        assert pairs and all(row.ref_id == payment.id for row in pairs)

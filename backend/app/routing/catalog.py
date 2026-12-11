@@ -4,7 +4,7 @@ One catalogue, one router. The orchestrator never picks a model by name; it asks
 ("plan", "quick", "vision") and the router answers with an ordered candidate list that respects
 each model's daily call/token allowance and credit budget, falling back on failure.
 
-Azure and Cerebras serve the same two open models, so the shop is not tied to either: `llm_priority`
+Azure and Cerebras both serve the planning tasks, so the shop is not tied to either: `llm_priority`
 decides which answers first and the other takes over on a failure, a refused request or a rate
 limit. Swapping them is one value in the environment, not a code change.
 """
@@ -31,35 +31,23 @@ class ModelSpec:
 
 # Azure is paid, so its ceilings are a runaway guard rather than a free-tier limit. Weight = credits
 # charged per 1,000 tokens. The catalogue names the default deployment; the endpoint and deployment
-# actually called come from settings (AZURE_TEXT_DEPLOYMENT / AZURE_VISION_DEPLOYMENT).
+# actually called come from settings (AZURE_TEXT_ENDPOINT / AZURE_TEXT_DEPLOYMENT), and the camera
+# reads with that same deployment.
 MODELS: tuple[ModelSpec, ...] = (
     ModelSpec(
         key="azure-oss",
         provider="azure",
-        model="gpt-oss-120b",
-        label="Azure GPT-OSS 120B",
-        tasks=("plan", "quick"),
+        model="gpt-6-luna",
+        label="Azure GPT-6 Luna",
+        tasks=("plan", "quick", "vision"),
         weight=0.5,
         calls_per_day=4000,
-        # A real plan turn is ~17k tokens, so 50M is a full day of hard use (roughly 2,900 turns,
-        # about $3 at gpt-oss-120b rates) — a runaway guard, not a wall that stops the shop.
+        # A real plan turn is ~17k tokens, so 50M is a full day of hard use — a runaway guard, not
+        # a wall that stops the shop. Camera reads share it: it is the same deployment and quota.
         tokens_per_day=50_000_000,
         credit_budget=25_000,
-        typical_latency_ms=700,
-        note="The shop's own deployment in the nearest Azure region; first choice for planning.",
-    ),
-    ModelSpec(
-        key="azure-qwen",
-        provider="azure",
-        model="gpt-4.1-mini",
-        label="Azure GPT-4.1 mini (vision)",
-        tasks=("vision",),
-        weight=0.4,
-        calls_per_day=1500,
-        tokens_per_day=300_000,
-        credit_budget=600,
-        typical_latency_ms=1400,
-        note="Reads shelves, invoices and cash from the phone camera, in the same region as the planner.",
+        typical_latency_ms=1500,
+        note="The shop's own deployment; plans turns and reads the camera (a shelf photo in 8-13 s).",
     ),
     ModelSpec(
         key="cerebras-oss",
@@ -94,7 +82,7 @@ MODELS_BY_KEY = {spec.key: spec for spec in MODELS}
 TASK_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("plan", "New instruction (needs a tool)", ("azure-oss", "cerebras-oss")),
     ("quick", "Short yes / no / confirm", ("azure-oss", "cerebras-oss")),
-    ("vision", "Camera: shelf and cash scans", ("azure-qwen", "cerebras-qwen")),
+    ("vision", "Camera: shelf and cash scans", ("azure-oss", "cerebras-qwen")),
 )
 
 TASK_LABELS = {task: label for task, label, _ in TASK_RULES}

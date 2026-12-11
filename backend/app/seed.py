@@ -135,6 +135,9 @@ def load_demo_data(db: Session, slug: str) -> Shop:
         owner_name="Meghna Sharma",
         address="Shop 4, Laxmi Market, Kothrud, Pune 411038",
         currency="INR",
+        # The teaching shop arrives with a full shelf and an open counter; only an owner who has not
+        # set his shelf up starts closed.
+        is_open=True,
     )
     db.add(shop)
     db.flush()
@@ -342,6 +345,7 @@ def load_empty_shop(db: Session, slug: str) -> Shop:
         owner_name="Meghna Sharma",
         address="Shop 4, Laxmi Market, Kothrud, Pune 411038",
         currency="INR",
+        is_open=False,
     )
     db.add(shop)
     db.flush()

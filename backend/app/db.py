@@ -6,7 +6,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 import threading
 
+from typing import Callable, TypeVar
+
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import SCHEMA_PATH, get_settings
@@ -146,6 +149,29 @@ def _statements(path) -> list[str]:
     if trailing:
         statements.append(trailing)
     return statements
+
+
+T = TypeVar("T")
+
+
+def retry_once(db: Session, read: Callable[[], T]) -> T:
+    """Run one read again if the pooled connection under it was closed while it sat idle.
+
+    The pool is recycled rather than pre-pinged, so a server-side timeout on an idle connection
+    reaches the first read as an `OperationalError` and a single lost link failed the whole turn
+    (and the health check). SQLAlchemy invalidates the dead connection, so a rollback and one more
+    attempt checks out a fresh one. Reads only: a write is never retried, so a dropped link can
+    never post a sale twice.
+    """
+    try:
+        return read()
+    except OperationalError:
+        logger.warning("a pooled connection died, retrying the read once", exc_info=True)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001 - the dead connection is what the rollback trips over
+            pass
+        return read()
 
 
 def apply_schema() -> None:

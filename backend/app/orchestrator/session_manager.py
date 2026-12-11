@@ -61,6 +61,10 @@ class SessionState:
     language: Language
     history: list[HistoryTurn] = field(default_factory=list)
     pending: PendingIntent | None = None
+    # A read-back the owner talked past ("make it 15 bags instead") instead of answering. It keeps
+    # its own slot so the sentence they did say runs, and the question they still owe is asked
+    # again after it, never repeated at them in place of an answer.
+    pending_held: PendingIntent | None = None
     pending_clarification: PendingClarification | None = None
     mode: str = "IDLE"
     proposal_id: str | None = None
@@ -170,6 +174,37 @@ class SessionStore:
         )
         # The row is not touched here: `save` writes updated_at at the end of the turn, which is
         # also the only write that needs to happen. A touch per read was a second round trip.
+        return state
+
+    def refresh(self, db: Session, state: SessionState) -> SessionState:
+        """Reload the durable half of a session another path wrote, keeping this turn's scratch.
+
+        The websocket holds one state object for the life of the socket while an HTTP turn (or the
+        phone's second tab) loads, writes and saves the same row. Without this the socket answered
+        from its own stale copy: it re-asked a question the row had already answered, and called a
+        proposal the other path had just confirmed "old work". `pending_held` and the payment mode
+        are per-breath and stay as this turn left them.
+        """
+        fresh = self.get(db, state.id)
+        for name in (
+            "language",
+            "history",
+            "pending",
+            "pending_clarification",
+            "mode",
+            "proposal_id",
+            "cart",
+            "cart_at",
+            "plan_state",
+            "queued",
+            "language_candidate",
+            "language_streak",
+            "bill_customer",
+            "bill_payment",
+            "last_product",
+            "updated_at",
+        ):
+            setattr(state, name, getattr(fresh, name))
         return state
 
     def save(self, db: Session, state: SessionState) -> None:

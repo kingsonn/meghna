@@ -130,7 +130,7 @@ class TurnResponse(BaseModel):
         default=None, description="Question to speak after the reply, e.g. 'Anything else?'."
     )
     next: NextAction = Field(default="followup", description="What the app should do after speaking.")
-    camera: Literal["catalog", "cash"] | None = Field(
+    camera: Literal["catalog", "cash", "supplier_card"] | None = Field(
         default=None,
         description="The reply asks for a photo: capture a frame and POST it to /sessions/{id}/camera.",
     )

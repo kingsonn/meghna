@@ -227,6 +227,27 @@ def test_recall_finds_the_note_by_its_words_and_says_what_matched():
         assert "Sharma" in found.reply
 
 
+def test_recall_answers_with_the_one_fact_asked_not_every_note_the_shop_has():
+    """A targeted question gets its fact; the other notes are not a list to read out."""
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        ctx = _ctx(db, shop, _state())
+        TOOLS["remember_note"].run(
+            ctx, RememberArgs(content="spare LED bulbs are in the blue tin above the counter")
+        )
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="the rice supplier is Sharma ji, Monday delivery"))
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="the shutter key stays with the neighbour"))
+        TOOLS["remember_note"].run(ctx, RememberArgs(content="gas cylinder booking number is on the wall"))
+
+        found = TOOLS["recall_notes"].run(ctx, RecallArgs(query="where did I keep the spare LED bulbs"))
+
+        assert found.status == "answer"
+        notes = found.data["notes"]
+        assert len(notes) == 1, notes
+        assert "bulbs" in notes[0]["content"]
+        assert "Sharma" not in found.reply and "shutter" not in found.reply
+
+
 def test_recall_on_a_shop_that_knows_nothing_says_so():
     with SessionLocal() as db:
         shop = current_shop(db, get_settings())

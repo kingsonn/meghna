@@ -361,7 +361,7 @@ def test_a_model_over_budget_is_skipped_with_the_reason_and_a_since(monkeypatch)
     # The row's own budget is huge; pin the gate so the report shows the exhausted state itself.
     monkeypatch.setattr(router_module, "_over_budget", lambda spec, used: "token budget 940/50")
     report = router_module.report(None, settings)
-    row = next(m for m in report.models if m.provider == "azure" and m.model == "gpt-oss-120b")
+    row = next(m for m in report.models if m.provider == "azure" and m.model == "gpt-6-luna")
     assert row.status == "exhausted"
     assert row.exhausted_since is not None
 
@@ -427,3 +427,99 @@ def test_the_ledger_falls_back_to_the_estimate_when_no_usage_is_reported(monkeyp
 
     assert captured["tokens_in"] > 0  # the len//4 estimate still ran
     assert captured["tokens_in"] != 16345
+
+
+def test_a_stale_env_timeout_cannot_starve_the_paid_model():
+    """4 s dropped every slow Azure turn (it answers in 2.5-5 s, tail 23 s) and the owner heard the
+    free fallback. The floor is in the settings themselves, so an old .env cannot do it again."""
+    settings = Settings(
+        _env_file=None, provider_timeout_seconds=4, plan_deadline_seconds=6, vision_timeout_seconds=4
+    )
+
+    assert settings.provider_timeout_seconds >= 10
+    assert settings.plan_deadline_seconds >= 15
+    assert settings.vision_timeout_seconds >= 15
+    # A deliberate, workable value is passed through untouched.
+    generous = Settings(_env_file=None, provider_timeout_seconds=40, plan_deadline_seconds=45)
+    assert (generous.provider_timeout_seconds, generous.plan_deadline_seconds) == (40, 45)
+
+
+def test_the_camera_reads_with_the_planning_deployment(monkeypatch):
+    """One Azure model does both jobs: a leftover AZURE_VISION_DEPLOYMENT=vision in a local .env used
+    to pin the camera to gpt-4.1-mini, so the shop ran two models without anyone asking."""
+    monkeypatch.setenv("AZURE_VISION_DEPLOYMENT", "vision")
+
+    settings = Settings(
+        _env_file=None,
+        azure_api_key="test-key",
+        azure_text_endpoint="https://meghna-ai-in.services.ai.azure.com",
+        azure_text_deployment="gpt-6-luna",
+    )
+    reader = azure.vision(settings)
+
+    assert reader.model == "gpt-6-luna"
+    assert reader.base_url == "https://meghna-ai-in.services.ai.azure.com/openai/v1"
+
+
+def test_a_camera_read_asks_the_azure_planner_first():
+    settings = Settings(_env_file=None, llm_priority="azure,cerebras")
+
+    first = candidates("vision", settings)[0]
+
+    assert (first.key, first.model) == ("azure-oss", "gpt-6-luna")
+    assert all(spec.model != "gpt-4.1-mini" for spec in candidates("vision", settings))
+
+
+def test_a_models_refusals_survive_a_restart(tmp_path, monkeypatch):
+    """A new container paid the two refused round trips again on its first turn (~700 ms), because
+    the learning lived only in the process. It is written next to the model key and read before the
+    first call."""
+    from app.providers import openai_compat
+
+    learned = tmp_path / "learned.json"
+    learned.write_text(
+        json.dumps(
+            [
+                {
+                    "endpoint": "https://azure.test",
+                    "model": "gpt-6-luna",
+                    "completion_tokens": True,
+                    "no_temperature": True,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(openai_compat, "learned_path", lambda: learned)
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned", {})
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned_loaded", False)
+
+    client = openai_compat.OpenAICompatibleClient(
+        provider_name="azure", base_url="https://azure.test", api_key="k", model="gpt-6-luna"
+    )
+    assert client._completion_tokens and client._no_temperature
+
+
+def test_a_learned_refusal_is_written_for_the_next_process(tmp_path, monkeypatch):
+    from app.providers import openai_compat
+
+    learned = tmp_path / "nested" / "learned.json"
+    monkeypatch.setattr(openai_compat, "learned_path", lambda: learned)
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned", {})
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned_loaded", False)
+
+    client = openai_compat.OpenAICompatibleClient(
+        provider_name="azure", base_url="https://azure.test", api_key="k", model="gpt-6-luna"
+    )
+    client._learned[client._learned_key] = (True, False)
+    client._save_learned()
+
+    written = json.loads(learned.read_text(encoding="utf-8"))
+    assert written == [
+        {
+            "endpoint": "https://azure.test",
+            "model": "gpt-6-luna",
+            "completion_tokens": True,
+            "no_temperature": False,
+        }
+    ]

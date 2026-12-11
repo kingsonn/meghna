@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app import cache, lexicon, messages
 from app.memory import working_memory
-from app.models import Product, Shop, ShopSetup
+from app.models import Product, ProductAlias, Shop, ShopSetup
 from app.schemas import Language
 from app.services import catalog, inventory
 from app.services.errors import MeghnaError
@@ -32,8 +32,11 @@ READY = "ready"
 
 # What the owner says to mean "that is the whole shelf, let's open". Kept short on purpose: the
 # model handles everything else; this only makes the last, irreversible-looking step deterministic.
-# The words live in `app/lexicon/<language>.json`.
-DONE_PHRASES = lexicon.done_phrases()
+# The words live in `app/lexicon/<language>.json`. "Save it" is the same instruction as "bas, khol do"
+# and no lexicon carried it, so a four-item shelf was neither finished nor written when the owner said
+# "bas save karo aur dukaan khol do".
+_SAVE_PHRASES = frozenset({"save", "save it", "save all", "save karo", "सेव", "सेव कर", "सेव्ह", "सेव्ह कर"})
+DONE_PHRASES = lexicon.done_phrases() | _SAVE_PHRASES
 
 _UNIT_WORDS = lexicon.setup_unit_words()
 
@@ -50,10 +53,17 @@ def normalise_unit(unit: str) -> str:
 
 
 def detect_finish(text: str) -> bool:
-    """True when a short utterance means "the shelf is done, open the shop"."""
+    """True when a short utterance means "the shelf is done, open the shop".
+
+    Nine words, not six: "bas save karo aur dukaan khol do" and "सब सेव कर दो और दुकान खोल दो" are one
+    instruction, and at six the owner's yes-and-save was read as a fresh stock listing.
+    """
     cleaned = " ".join(text.lower().split()).strip(" .!?।,")
-    if not cleaned or len(cleaned.split()) > 6:
+    if not cleaned:
         return False
+    # The instruction comes last: "abhi 20 aur chahiye, baad mein daalunga, save kar do" is a save even
+    # though the sentence in front of it is long.
+    cleaned = " ".join(cleaned.split()[-9:])
     words = {word.strip(",.!?।;:") for word in cleaned.split()}
     cleaned = " ".join(word for word in cleaned.split() if word.strip(",.!?।;:"))
     for phrase in DONE_PHRASES:
@@ -186,6 +196,14 @@ def add_stock(db: Session, shop: Shop, lines: list[dict[str, Any]], language: La
             db.commit()
             db.refresh(existing)
             product = existing
+        alias = " ".join(str(line.get("alias") or "").split())[:80]
+        if alias:
+            known = db.scalars(
+                select(ProductAlias).where(ProductAlias.product_id == product.id, ProductAlias.alias == alias)
+            ).first()
+            if known is None:
+                db.add(ProductAlias(shop_id=shop.id, product_id=product.id, alias=alias))
+                db.commit()
         added.append(product)
     return added
 

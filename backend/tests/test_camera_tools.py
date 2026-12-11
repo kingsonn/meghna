@@ -6,12 +6,12 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import SessionLocal
-from app.models import ModelUsage, Product, Sale
+from app.models import ModelUsage, Product, Sale, Supplier
 from app.routing.catalog import ModelSpec
 from app.services import usage, vision
 from app.services.errors import ProviderError
 from app.services.vision import CashNote, CashScan, CatalogLine, CatalogScan
-from tests.conftest import turn
+from tests.conftest import shut_the_shop, turn
 
 
 def frame(client, session_id: str, purpose: str, image: bytes = b"\xff\xd8\xff\xe0 shop"):
@@ -44,6 +44,7 @@ def fake_scan(monkeypatch, result):
 
 
 def test_catalog_photo_becomes_one_batch_the_owner_approves(client, session_id, monkeypatch):
+    shut_the_shop()
     fake_scan(
         monkeypatch,
         CatalogScan(supplier_name="Sharma Distributors", items=[CatalogLine(product_name="Rice", quantity=20)]),
@@ -63,6 +64,7 @@ def test_catalog_photo_becomes_one_batch_the_owner_approves(client, session_id, 
 
 
 def test_catalog_photo_skips_names_that_are_not_in_the_catalogue(client, session_id, monkeypatch):
+    shut_the_shop()
     fake_scan(
         monkeypatch,
         CatalogScan(
@@ -234,3 +236,33 @@ def test_a_usage_row_for_a_shop_that_is_gone_does_not_fail_the_call():
         )
     assert row is not None
     assert row.shop_id is None
+
+
+def test_a_supplier_card_is_read_by_the_camera_and_asked_for_by_voice(client, session_id, monkeypatch):
+    """The card read had no way in: no tool asked for the photo, so a supplier's name and number
+    could only be typed. The ask names the camera purpose the frame endpoint already accepts."""
+    asked = turn(client, session_id, "supplier ka visiting card dekho").json()
+    assert asked["status"] == "answer", asked
+    assert asked["camera"] == "supplier_card", asked
+
+
+def test_a_supplier_card_parks_the_name_and_number_then_one_yes_saves_them(client, session_id, monkeypatch):
+    """Read, read back, one "haan": the card becomes a supplier with the number the card printed,
+    and nothing is written by the photo alone."""
+    fake_scan(
+        monkeypatch,
+        vision.SupplierCard(supplier_name="Verma Traders", phone="+91 98201 12345"),
+    )
+    body = frame(client, session_id, "supplier_card").json()
+    assert body["status"] == "needs_confirmation", body
+    assert body["tool"] == "add_supplier", body
+    assert "Verma Traders" in body["reply"], body
+    with SessionLocal() as db:
+        assert db.scalars(select(Supplier).where(Supplier.name == "Verma Traders")).first() is None
+
+    saved = turn(client, session_id, "haan").json()
+    assert saved["status"] == "saved", saved
+    with SessionLocal() as db:
+        row = db.scalars(select(Supplier).where(Supplier.name == "Verma Traders")).one()
+        assert row.phone == "+91 98201 12345"
+        assert row.whatsapp_phone == "9820112345"

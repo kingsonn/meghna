@@ -84,6 +84,48 @@ def recent_sales(db: Session, shop_id: int, limit: int = 8) -> list[SaleOut]:
     ]
 
 
+def period_start(period: str) -> datetime | None:
+    """The start of a reporting window; None means today, the service's own default."""
+    if period == "week":
+        return _start_of_today() - timedelta(days=6)
+    return None
+
+
+def item_sales(
+    db: Session,
+    shop_id: int,
+    *,
+    since: datetime | None = None,
+    product_id: int | None = None,
+    limit: int = 5,
+) -> list[dict[str, object]]:
+    """What went out of the shop, per product: the answer to "how many did we sell today?"."""
+    starts = since or _start_of_today()
+    quantity = func.coalesce(func.sum(Sale.quantity), 0)
+    amount = func.coalesce(func.sum(Sale.total_paise), 0)
+    query = select(Product.id, Product.name, Product.unit, quantity, amount).join(
+        Sale, Sale.product_id == Product.id
+    ).where(Sale.shop_id == shop_id, Sale.created_at >= starts)
+    if product_id is not None:
+        query = query.where(Sale.product_id == product_id)
+    query = query.group_by(Product.id, Product.name, Product.unit).order_by(quantity.desc(), Product.name)
+    return [
+        {"product_id": int(pid), "product_name": name, "unit": unit, "quantity": int(qty), "total_paise": int(paid)}
+        for pid, name, unit, qty, paid in db.execute(query.limit(limit)).all()
+    ]
+
+
+def low_stock_items(db: Session, shop_id: int, threshold: int = 5, limit: int = 5) -> list[dict[str, object]]:
+    """Which items are low, not only how many: the owner has to know what to order."""
+    rows = db.execute(
+        select(Product.name, Product.unit, Product.stock_qty)
+        .where(Product.shop_id == shop_id, Product.stock_qty <= threshold)
+        .order_by(Product.stock_qty, Product.name)
+        .limit(limit)
+    ).all()
+    return [{"product_name": name, "unit": unit, "quantity": int(qty)} for name, unit, qty in rows]
+
+
 def low_stock_count(db: Session, shop_id: int, threshold: int = 5) -> int:
     return int(
         db.scalar(

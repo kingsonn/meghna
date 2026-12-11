@@ -55,10 +55,12 @@ def basket_saved(*, count: int, total_paise: int, language: Language) -> str:
     amount = format_rupees(total_paise, language)
     count_word = spoken_count(count, language)
     if language == "hi":
-        return f"लिख दिया गया। {count_word} चीज़ें, कुल {amount}।"
+        # "एक चीज़ें" is not Hindi: one thing is चीज़, more than one is चीज़ें.
+        thing = "चीज़" if count == 1 else "चीज़ें"
+        return f"लिख दिया गया। {count_word} {thing}, कुल {amount}।"
     if language == "mr":
         return f"नोंद झाली. {count_word} वस्तू, एकूण {amount}."
-    return f"Saved. {count} items, {amount} in all."
+    return f"Saved. {count} {'item' if count == 1 else 'items'}, {amount} in all."
 
 
 def sale_saved(*, product: str, total_paise: int, language: Language) -> str:
@@ -149,6 +151,10 @@ def product_not_found(product_name: str | None, language: Language) -> str:
 
 def insufficient_stock(item: str, have: int, want: int, unit: str, language: Language) -> str:
     """Short by a known amount, said in the owner's language — no English sentence read aloud."""
+    if not str(item or "").strip() or want <= 0 or have < 0:
+        # A line with no item and no amount is not a stock shortage: saying "only 0 of is left" turns
+        # a broken plan into a sentence the owner cannot act on. Ask for the line again instead.
+        return unclear_arguments(language)
     if language == "hi":
         return f"स्टॉक कम है। {item} सिर्फ़ {have} {unit} बचा है, {want} {unit} नहीं निकाल सकती।"
     if language == "mr":
@@ -227,7 +233,9 @@ def unclear_intent(language: Language) -> str:
 
 
 def stock_reply(*, product: str, quantity: int, unit: str, language: Language) -> str:
-    qty = spoken_count(quantity, language)
+    # Digits, not number words: "six" and "6" are the same to the ear, but the screen shows the
+    # count too, and a shopkeeper reading slowly finds the number faster than the word.
+    qty = str(quantity)
     if language == "hi":
         return f"{product} का स्टॉक {qty} {unit} है।"
     if language == "mr":
@@ -818,6 +826,15 @@ def setup_item_dropped(*, name: str, language: Language) -> str:
     return f"Removed {name}."
 
 
+def setup_cleared(*, count: int, language: Language) -> str:
+    """The whole draft thrown away: the owner changed his mind about the batch, not one item."""
+    if language == "hi":
+        return f"वो सारा {count} सामान की सूची हटा दी। अब नए सिरे से बताइए।"
+    if language == "mr":
+        return f"ती सगळी {count} वस्तूंची यादी काढून टाकली. आता नव्याने सांगा."
+    return f"Cleared all {count} items from the list. Tell me again from the start."
+
+
 def setup_price_changed(*, name: str, price_paise: int, language: Language) -> str:
     price = format_rupees(price_paise, language)
     if language == "hi":
@@ -962,8 +979,16 @@ def mode_blocked(mode_label: str, language: Language) -> str:
     return f"We are in the middle of {mode_label}. Let's finish that first."
 
 
+def catalogue_needs_closed_shop(language: Language) -> str:
+    """The shelf changes before opening or after closing; a running counter is left alone."""
+    if language == "hi":
+        return "दुकान खुली है, तब सामान की सूची या भाव नहीं बदलते। पहले दुकान बंद कीजिए, फिर बदल दूँगी।"
+    if language == "mr":
+        return "दुकान उघडी असताना मालाची यादी किंवा भाव बदलत नाही. आधी दुकान बंद करा, मग बदलते."
+    return "The shelf does not change while the shop is open. Close the shop first and I will change it."
+
+
 def proposal_expired(language: Language) -> str:
-    """A read-back nobody answered went stale; it must never fire late."""
     if language == "hi":
         return "वह बात पुरानी हो गई। दोबारा बोलिए, मैं फिर से लिख लेती हूँ।"
     if language == "mr":
@@ -1029,9 +1054,20 @@ def supplier_updated(*, supplier: str, language: Language) -> str:
 def supplier_phone_needed(*, supplier: str, language: Language) -> str:
     return _t(
         language,
-        f"{supplier} को WhatsApp पर जोड़ने के लिए उनका 10 अंकों का मोबाइल नंबर बताइए।",
-        f"Tell me {supplier}'s 10-digit mobile number; that is how orders reach them on WhatsApp.",
-        f"{supplier} ला WhatsApp वर जोडायला त्यांचा 10 अंकी मोबाइल नंबर सांगा.",
+        f"{supplier} का 10 अंकों का मोबाइल नंबर बताइए; ऑर्डर इसी नंबर पर ईमेल होते हैं।",
+        f"Tell me {supplier}'s 10-digit mobile number; that is the number kept for orders.",
+        f"{supplier} चा 10 अंकी मोबाइल नंबर सांगा; ऑर्डर याच नंबरवर जातात.",
+    )
+
+
+def supplier_number_partial(*, heard: str, remaining: int, language: Language) -> str:
+    """Half a number was said: read the digits back, then ask for exactly the rest."""
+    spoken = "-".join(heard)
+    return _t(
+        language,
+        f"{spoken}। बाकी {remaining} अंक बताइए।",
+        f"{spoken}. Tell me the remaining {remaining} digits.",
+        f"{spoken}. उरलेले {remaining} अंक सांगा.",
     )
 
 
@@ -1094,15 +1130,15 @@ def supplier_order_sent(*, supplier: str, total_paise: int, dispatched: bool, la
     if dispatched:
         return _t(
             language,
-            f"{supplier} को WhatsApp पर ऑर्डर भेज दिया।",
-            f"Sent the order to {supplier} on WhatsApp.",
-            f"{supplier} ला WhatsApp वर ऑर्डर पाठवला.",
+            f"{supplier} को ईमेल पर ऑर्डर भेज दिया।",
+            f"Sent the order to {supplier} by email.",
+            f"{supplier} ला ईमेलवर ऑर्डर पाठवला.",
         )
     return _t(
         language,
-        f"{supplier} का ऑर्डर तैयार है, पर WhatsApp पर नहीं गया। नंबर या कनेक्शन देख लीजिए।",
-        f"{supplier}'s order is ready but did not leave on WhatsApp. Check the number or the connection.",
-        f"{supplier} चा ऑर्डर तयार आहे, पण WhatsApp वर गेला नाही. नंबर किंवा कनेक्शन पहा.",
+        f"{supplier} का ऑर्डर भेज दिया, पर ईमेल सेट नहीं है तो कहीं नहीं गया। ईमेल सेटिंग देख लीजिए।",
+        f"{supplier}'s order is written, but with no email configured it did not leave the shop. Check the email settings.",
+        f"{supplier} चा ऑर्डर लिहिला, पण ईमेल सेट नसल्यास कुठेही गेला नाही. ईमेल सेटिंग पहा.",
     )
 
 
@@ -1163,6 +1199,27 @@ def supplier_linked(*, product: str, supplier: str, price_paise: int, language: 
     )
 
 
+def bill_lines_added(*, count: int, total_paise: int, language: Language) -> str:
+    """One sentence for a whole basket: what is on the bill and what it comes to."""
+    total = spoken_rupees(total_paise, language)
+    return _t(
+        language,
+        f"{count} सामान जोड़ दिए। अब बिल {total} का है। और कुछ?",
+        f"{count} items added. Bill so far {total}. Anything else?",
+        f"{count} वस्तू जोडल्या. आताचे बिल {total}. अजून काही?",
+    )
+
+
+def not_in_catalogue(*, names: str, language: Language) -> str:
+    """The item said was not on the shelf; it is named back, never sold as something else."""
+    return _t(
+        language,
+        f"{names} सूची में नहीं है, वह बिल में नहीं जोड़ा।",
+        f"{names} is not in the catalogue, so it is not on the bill.",
+        f"{names} यादीत नाही, म्हणून बिलात टाकले नाही.",
+    )
+
+
 def cart_line_added(*, product: str, quantity: int, total_paise: int, language: Language) -> str:
     qty = spoken_count(quantity, language)
     total = spoken_rupees(total_paise, language)
@@ -1171,6 +1228,18 @@ def cart_line_added(*, product: str, quantity: int, total_paise: int, language: 
         f"{product} {qty} जोड़ दिया। अब बिल {total} का है। और कुछ?",
         f"Added {qty} {product}. Bill so far {total}. Anything else?",
         f"{product} {qty} जोडले. आताचे बिल {total}. अजून काही?",
+    )
+
+
+def cart_quantity_set(*, product: str, quantity: int, total_paise: int, language: Language) -> str:
+    """A restated count is billable as said: the line now holds exactly that many."""
+    qty = spoken_count(quantity, language)
+    total = spoken_rupees(total_paise, language)
+    return _t(
+        language,
+        f"ठीक, {product} {qty} कर दिया। अब बिल {total} का है।",
+        f"Done, {qty} {product}. The bill is {total} now.",
+        f"ठीक, {product} {qty} केले. आता बिल {total} चे आहे.",
     )
 
 
@@ -1268,6 +1337,26 @@ def catalog_scan_requested(language: Language) -> str:
     )
 
 
+def supplier_card_requested(language: Language) -> str:
+    """The card read asks for the photo; nothing is written until the owner confirms the name and number."""
+    return _t(
+        language,
+        "सप्लायर का कार्ड या बिल कैमरे के सामने कीजिए, नाम और नंबर पढ़ लेता हूँ।",
+        "Show me the supplier's card or bill on the camera — I will read the name and number.",
+        "सप्लायरचे कार्ड किंवा बिल कॅमेऱ्यासमोर धरा — नाव आणि नंबर वाचतो.",
+    )
+
+
+def no_bill_open(language: Language) -> str:
+    """A money word with nothing open: said plainly instead of answering with the day's totals."""
+    return _t(
+        language,
+        "कोई बिल खुला नहीं है। पहले सामान बोलिए, फिर पैसे का हिसाब लगाऊँगा।",
+        "No bill is open right now. Tell me the goods first, then I will take the payment.",
+        "कोणतेही बिल उघडे नाही. आधी माल सांगा, मग पैशाचा हिशोब करतो.",
+    )
+
+
 def camera_unclear(purpose: str, language: Language) -> str:
     """The photo could not be read. Nothing is written; a steadier picture is asked for."""
     if purpose == "cash":
@@ -1276,6 +1365,13 @@ def camera_unclear(purpose: str, language: Language) -> str:
             "नोटें ठीक से नहीं दिखीं। थोड़ा पास और सीधा रखकर दोबारा दिखाइए।",
             "I could not read the notes. Hold them closer and straighter, then show me again.",
             "नोटा नीट दिसल्या नाहीत. जवळ आणि सरळ धरून पुन्हा दाखवा.",
+        )
+    if purpose == "supplier_card":
+        return _t(
+            language,
+            "कार्ड ठीक से नहीं पढ़ा गया। नाम और नंबर साफ़ दिखते हुए दोबारा दिखाइए।",
+            "I could not read the card. Show it again with the name and number in clear view.",
+            "कार्ड नीट वाचले नाही. नाव आणि नंबर स्पष्ट दिसत असताना पुन्हा दाखवा.",
         )
     return _t(
         language,
@@ -1537,15 +1633,111 @@ def inbox_rejected(*, language: Language) -> str:
     return _t(language, "ठीक है, हटा दिया।", "All right, dropped it.", "ठीक, काढून टाकले.")
 
 
-def brief_reply(*, sales_paise: int, sales_count: int, low_stock: int, inbox: int, language: Language) -> str:
+def brief_reply(*, sales_paise: int, sales_count: int, low_stock_names: list[str], inbox: int, language: Language) -> str:
     total = spoken_rupees(sales_paise, language)
     count = spoken_count(sales_count, language)
+    # The names, not only a count: "5 items are low" leaves the owner to walk the shelf and find
+    # them, and the brief is the one place a shopkeeper hears it in a breath.
+    low = ", ".join(low_stock_names) if low_stock_names else ("कुछ नहीं" if language == "hi" else "none" if language == "en" else "काही नाही")
     return _t(
         language,
-        f"आज {count} बिक्री, {total}। {low_stock} सामान कम है, {inbox} संदेश बाकी हैं।",
-        f"Today: {count} sales, {total}. {low_stock} items are low, {inbox} messages are waiting.",
-        f"आज {count} विक्री, {total}. {low_stock} वस्तू कमी आहेत, {inbox} संदेश बाकी आहेत.",
+        f"आज {count} बिक्री, {total}। कम स्टॉक: {low}। {inbox} संदेश बाकी हैं।",
+        f"Today: {count} sales, {total}. Running low: {low}. {inbox} messages are waiting.",
+        f"आज {count} विक्री, {total}. कमी साठा: {low}. {inbox} संदेश बाकी आहेत.",
     )
+
+
+def sold_reply(*, product: str, quantity: str, total_paise: int, period: str, language: Language) -> str:
+    money = spoken_rupees(total_paise, language)
+    hi, en, mr = (
+        ("आज", "today", "आज") if period == "today" else ("इस हफ़्ते", "this week", "या आठवड्यात")
+    )
+    return _t(
+        language,
+        f"{hi} {product} {quantity} बिका, {money} का।",
+        f"{en.capitalize()}: {quantity} of {product}, {money}.",
+        f"{mr} {product} {quantity} विकले, {money} चे.",
+    )
+
+
+def sold_none_reply(*, product: str, period: str, language: Language) -> str:
+    return _t(
+        language,
+        f"आज {product} एक भी नहीं बिका।" if period == "today" else f"इस हफ़्ते {product} एक भी नहीं बिका।",
+        f"No {product} sold {'today' if period == 'today' else 'this week'}.",
+        f"आज {product} एकही विकले नाही." if period == "today" else f"या आठवड्यात {product} एकही विकले नाही.",
+    )
+
+
+def best_sellers_reply(*, items: list[str], period: str, language: Language) -> str:
+    heard = ", ".join(items)
+    return _t(
+        language,
+        f"आज सबसे ज़्यादा बिका: {heard}।" if period == "today" else f"इस हफ़्ते सबसे ज़्यादा बिका: {heard}।",
+        f"Best sellers {'today' if period == 'today' else 'this week'}: {heard}.",
+        f"आज सर्वाधिक विकले: {heard}." if period == "today" else f"या आठवड्यात सर्वाधिक विकले: {heard}.",
+    )
+
+
+def no_sales_reply(*, period: str, language: Language) -> str:
+    return _t(
+        language,
+        "आज कोई बिक्री नहीं हुई।" if period == "today" else "इस हफ़्ते कोई बिक्री नहीं हुई।",
+        "No sales today." if period == "today" else "No sales this week.",
+        "आज एकही विक्री झाली नाही." if period == "today" else "या आठवड्यात एकही विक्री झाली नाही.",
+    )
+
+
+def low_stock_items_reply(*, items: list[str], language: Language) -> str:
+    heard = ", ".join(items)
+    return _t(
+        language,
+        f"कम स्टॉक: {heard}।",
+        f"Running low: {heard}.",
+        f"कमी साठा: {heard}.",
+    )
+
+
+def credit_nothing_owed(*, customer: str, language: Language) -> str:
+    return _t(
+        language,
+        f"{customer} का कोई उधार बाकी नहीं है।",
+        f"{customer} owes nothing right now.",
+        f"{customer} चे काही उधार बाकी नाही.",
+    )
+
+
+def supplier_name_needed(*, phone: str, language: Language) -> str:
+    """A slip with only a number on it: the name is what is missing, so that is what is asked."""
+    return _t(
+        language,
+        f"{phone} का नंबर मिल गया। सप्लायर का नाम क्या है?",
+        f"I have the number {phone}. What is the supplier's name?",
+        f"{phone} चा नंबर मिळाला. पुरवठादाराचे नाव काय आहे?",
+    )
+
+
+def supplier_list(*, items: list[str], language: Language) -> str:
+    heard = ", ".join(items)
+    return _t(
+        language,
+        f"आपके सप्लायर: {heard}।",
+        f"Your suppliers: {heard}.",
+        f"तुमचे पुरवठादार: {heard}.",
+    )
+
+
+def no_suppliers(language: Language) -> str:
+    return _t(
+        language,
+        "अभी कोई सप्लायर सेव नहीं है। नाम और नंबर बोलिए, मैं जोड़ दूँगा।",
+        "No supplier is saved yet. Say a name and number and I will add one.",
+        "अजून एकही पुरवठादार साठवलेला नाही. नाव आणि नंबर सांगा, मी जोडतो.",
+    )
+
+
+def low_stock_empty(language: Language) -> str:
+    return _t(language, "हर सामान का स्टॉक ठीक है।", "Nothing is running low.", "सर्व वस्तूंचा साठा ठीक आहे.")
 
 
 def mode_entered(*, label: str, language: Language) -> str:

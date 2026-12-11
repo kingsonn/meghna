@@ -36,7 +36,7 @@ class Shop(Base):
     address: Mapped[str] = mapped_column(String, nullable=False, default="")
     currency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
     preferred_language: Mapped[str] = mapped_column(String, nullable=False, default="hi", server_default="hi")
-    is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -537,7 +537,13 @@ class PurchaseOrderItem(Base):
     purchase_order_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id", ondelete="RESTRICT"), nullable=False)
+    product_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("products.id", ondelete="RESTRICT"), nullable=True
+    )
+    # What was ordered, in the owner's words. A line can name something the shelf has never held;
+    # the delivery is where a product is finally chosen.
+    name: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
+    unit: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     ordered_qty: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_cost_paise: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

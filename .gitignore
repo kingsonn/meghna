@@ -13,3 +13,7 @@ testings/
 .mlai/browser/
 /PLAN.md
 .venv-check
+
+# Deployment parameters carry the DSN, the provider keys and the SMTP password: never committed.
+params.json
+infra/*.params.json

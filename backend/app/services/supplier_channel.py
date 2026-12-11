@@ -198,17 +198,21 @@ def mark_status(db: Session, wa_message_id: str, status: str, error: str = "") -
 
 
 def order_lines(db: Session, order: PurchaseOrder) -> list[dict]:
-    """The order's lines as the supplier will read them: product name, quantity, unit."""
+    """The order's lines as the supplier will read them: product name (or the typed name), quantity, unit."""
     from app.models import Product, PurchaseOrderItem
 
     rows = db.execute(
         select(PurchaseOrderItem, Product)
-        .join(Product, Product.id == PurchaseOrderItem.product_id)
+        .outerjoin(Product, Product.id == PurchaseOrderItem.product_id)
         .where(PurchaseOrderItem.purchase_order_id == order.id)
         .order_by(PurchaseOrderItem.id)
     ).all()
     return [
-        {"name": product.name, "qty": item.ordered_qty, "unit": product.unit or ""}
+        {
+            "name": item.name or (product.name if product is not None else ""),
+            "qty": item.ordered_qty,
+            "unit": item.unit or (product.unit if product is not None else "") or "",
+        }
         for item, product in rows
     ]
 
@@ -237,11 +241,33 @@ def dispatch_order(
 ) -> PurchaseOrder:
     """Send one confirmed order. Never raises: the order's `dispatch_status` carries the outcome.
 
-    An order whose supplier has no WhatsApp number is `skipped`; one the provider refused is
-    `failed`, and the dispatcher retries it as a fresh, visible attempt.
+    The channel is email unless the deployment asks for WhatsApp (`SUPPLIER_CHANNEL=whatsapp`), so
+    the WhatsApp path below stays wired for a later move but never runs by default. Email outcomes
+    are `sent`, `logged` (no SMTP host yet — the message is in the log) and `failed`.
     """
     supplier = db.get(Supplier, order.supplier_id) if order.supplier_id else None
-    if supplier is None or not supplier.whatsapp_phone:
+    if supplier is None:
+        order.dispatch_status = "failed"
+        db.commit()
+        return order
+
+    from app.config import get_settings
+
+    settings = get_settings()
+    if settings.supplier_channel != "whatsapp":
+        from app.services import mailer
+
+        outcome = mailer.send_order_email(
+            shop=shop, supplier=supplier, order=order, lines=order_lines(db, order), settings=settings
+        )
+        order.dispatch_status = outcome
+        if outcome == mailer.SENT:
+            order.sent_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(order)
+        return order
+
+    if not supplier.whatsapp_phone:
         order.dispatch_status = "skipped"
         db.commit()
         return order

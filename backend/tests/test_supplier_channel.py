@@ -178,7 +178,9 @@ def test_worker_turns_the_message_into_one_inbox_row(client):
         assert worker.tick(db)["seen"] == 0
 
 
-def test_an_order_is_sent_over_whatsapp_and_recorded(client):
+def test_an_order_is_sent_over_whatsapp_and_recorded(client, monkeypatch):
+    """WhatsApp is kept for a later move back: opted in, one confirmed order still leaves as a message."""
+    monkeypatch.setattr(get_settings(), "supplier_channel", "whatsapp")
     captured = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -205,7 +207,8 @@ def test_an_order_is_sent_over_whatsapp_and_recorded(client):
     assert "10" in captured["body"]["text"]["body"]
 
 
-def test_an_unconfigured_number_records_instead_of_failing(client):
+def test_an_unconfigured_number_records_instead_of_failing(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "supplier_channel", "whatsapp")
     with SessionLocal() as db:
         shop = demo_shop(db)
         supplier = a_supplier(db, shop)
@@ -217,6 +220,75 @@ def test_an_unconfigured_number_records_instead_of_failing(client):
         supplier_channel.dispatch_order(db, shop=shop, order=order, client=client_off)
         db.refresh(order)
         assert order.dispatch_status == "skipped"
+
+
+def test_a_supplier_order_leaves_as_one_email_to_the_configured_inbox(client, monkeypatch):
+    """The default channel is email: one message, the shop's whole order, to the one order inbox."""
+    from app.services import mailer
+
+    sent: list = []
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout):
+            sent.append({"host": host, "port": port})
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self):
+            sent[-1]["tls"] = True
+
+        def login(self, user, password):
+            sent[-1]["login"] = user
+
+        def send_message(self, message):
+            sent[-1]["message"] = message
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", FakeSMTP)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "smtp_host", "smtp.example.com")
+    monkeypatch.setattr(settings, "smtp_username", "shop@example.com")
+    monkeypatch.setattr(settings, "smtp_password", "app-password")
+    monkeypatch.setattr(settings, "supplier_order_email", "orders@example.com")
+
+    with SessionLocal() as db:
+        shop = demo_shop(db)
+        supplier = a_supplier(db, shop)
+        product = db.execute(select(Product).where(Product.shop_id == shop.id)).scalars().first()
+        order = supplier_channel_purchase_order(db, shop, supplier, product)
+        supplier_channel.dispatch_order(db, shop=shop, order=order)
+        db.refresh(order)
+        assert order.dispatch_status == "sent" and order.sent_at is not None
+
+    assert sent[0]["host"] == "smtp.example.com" and sent[0]["port"] == settings.smtp_port
+    assert sent[0]["tls"] is True and sent[0]["login"] == "shop@example.com"
+    message = sent[0]["message"]
+    assert message["To"] == "orders@example.com"
+    assert str(order.id) in message["Subject"]
+    body = message.get_content()
+    assert supplier.name in body and product.name in body and "10" in body
+
+
+def test_with_no_smtp_host_the_order_is_written_to_the_log_not_lost(client, monkeypatch, caplog):
+    """A host with no mail credentials yet loses no order: the whole message is in the log, marked logged."""
+    settings = get_settings()
+    monkeypatch.setattr(settings, "smtp_host", "")
+    monkeypatch.setattr(settings, "supplier_order_email", "orders@example.com")
+
+    with SessionLocal() as db:
+        shop = demo_shop(db)
+        supplier = a_supplier(db, shop)
+        product = db.execute(select(Product).where(Product.shop_id == shop.id)).scalars().first()
+        order = supplier_channel_purchase_order(db, shop, supplier, product)
+        with caplog.at_level("INFO"):
+            supplier_channel.dispatch_order(db, shop=shop, order=order)
+        db.refresh(order)
+        assert order.dispatch_status == "logged"
+    line = "\n".join(record.getMessage() for record in caplog.records)
+    assert f"order={order.id}" in line and supplier.name in line and product.name in line
 
 
 def supplier_channel_purchase_order(db, shop, supplier, product) -> PurchaseOrder:
