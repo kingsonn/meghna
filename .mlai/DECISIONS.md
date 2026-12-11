@@ -98,3 +98,6 @@ kept) and answers a proposal another path already confirmed with `already_applie
 गई"; `idle_timeout_secs=None`. `db.retry_once()` retries one dead pooled read, never a write.
 `scan_supplier` asks for `camera="supplier_card"` and parks `add_supplier`; the card is read back and
 written on "haan". A lone cash/UPI word with no bill answers `no_bill_open`, not `read_total`.
+
+## Reasoning effort (2026-12-11)
+quick/vision `none`, plan `low` (`Settings.reasoning_effort_*`); a refused field warns.

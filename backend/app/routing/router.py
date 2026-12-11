@@ -15,6 +15,7 @@ from app.config import Settings, get_settings
 from app.db import SessionLocal, current_session, session_scope
 from app.providers import azure
 from app.providers.base import HistoryTurn, Plan, ToolDoc
+from app.providers.openai_compat import OpenAICompatibleReasoningProvider
 from app.providers.prompt import build_system_prompt
 from app.providers.registry import cerebras_reasoning
 from app.routing.catalog import (
@@ -133,6 +134,7 @@ class RoutedReasoningProvider:
         active_skills: list[str] | None = None,
     ) -> Plan:
         task = task_for_transcript(transcript)
+        effort = self.settings.effort_for(task)
         db = current_session()
         owned = db is None
         if owned:
@@ -159,7 +161,15 @@ class RoutedReasoningProvider:
                 started = time.monotonic()
                 try:
                     plan = _run_with_deadline(
-                        provider, budget, transcript, language, tools, shop_context, history, active_skills
+                        provider,
+                        budget,
+                        transcript,
+                        language,
+                        tools,
+                        shop_context,
+                        history,
+                        active_skills,
+                        effort,
                     )
                     if not plan.tool and not plan.steps and not (plan.reply or "").strip():
                         # An answer with nothing in it is a failed answer, not a plan: the owner
@@ -231,21 +241,25 @@ def _run_with_deadline(
     shop_context: dict,
     history: list[HistoryTurn],
     active_skills: list[str] | None = None,
+    reasoning_effort: str | None = None,
 ) -> Plan:
     """Call the provider, but stop waiting on it once `budget` seconds are gone.
 
     The abandoned thread finishes on its own; the httpx timeout is set to the same budget so it
     cannot outlive the turn by much.
     """
-    future = _PLAN_POOL.submit(
-        provider.plan,
-        transcript=transcript,
-        language=language,
-        tools=tools,
-        shop_context=shop_context,
-        history=history,
-        active_skills=active_skills,
-    )
+    call = {
+        "transcript": transcript,
+        "language": language,
+        "tools": tools,
+        "shop_context": shop_context,
+        "history": history,
+        "active_skills": active_skills,
+    }
+    if isinstance(provider, OpenAICompatibleReasoningProvider):
+        # A "haan" or a greeting does not need the planner's thinking; only the plan task pays for it.
+        call["reasoning_effort"] = reasoning_effort
+    future = _PLAN_POOL.submit(provider.plan, **call)
     try:
         return future.result(timeout=budget)
     except FuturesTimeout as exc:

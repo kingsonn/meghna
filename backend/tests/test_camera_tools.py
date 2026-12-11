@@ -174,6 +174,31 @@ def test_vision_falls_back_to_the_next_model_and_logs_every_attempt(monkeypatch)
     assert rows[-1].tokens_in == 11 and rows[-1].tokens_out == 7
 
 
+def test_a_camera_read_asks_for_no_reasoning(monkeypatch):
+    """An omitted effort means the model's own default, medium: that thinking is the silence the
+    owner hears before an item name comes back. The camera now asks for `none` by default."""
+    from app.config import Settings
+    from app.providers.openai_compat import OpenAICompatibleVisionProvider
+
+    sent: list[dict] = []
+    monkeypatch.setattr("app.config.get_settings", lambda: Settings(_env_file=None))
+    reader = OpenAICompatibleVisionProvider(
+        provider_name="azure",
+        base_url="https://example.test/openai/v1",
+        api_key="test-key",
+        model="gpt-6-luna",
+    )
+
+    def fake_chat(payload):
+        sent.append(payload)
+        return {"choices": [{"message": {"content": '{"items": []}'}}], "usage": {}}
+
+    monkeypatch.setattr(reader, "_chat", fake_chat)
+    reader.read_structured(image=b"frame", mime_type="image/jpeg", instruction="read", schema={"type": "object"})
+
+    assert sent[0]["reasoning_effort"] == "none"
+
+
 def test_an_unreadable_photo_is_not_looked_at_twice_by_the_same_model(monkeypatch):
     """An empty shelf read came back empty again on the retry, five more seconds of the owner's
     time for the same answer. The empty read now moves straight to the next model."""

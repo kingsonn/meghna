@@ -100,6 +100,13 @@ class Settings(BaseSettings):
     # The planner reasons before it answers (gpt-6-luna on Azure), so a plan's cap covers reasoning
     # tokens plus the JSON.
     plan_max_tokens: int = 700
+    # Reasoning tokens are decoded before the first word, so in a voice turn they are silence the
+    # owner hears. `none` is what Microsoft documents for latency-critical work such as voice; the
+    # planner keeps `low`, because that is where the tool and the slots are chosen. One value per
+    # task, so the camera and a "haan" stop thinking without touching the planner.
+    reasoning_effort_quick: str = "none"
+    reasoning_effort_plan: str = "low"
+    reasoning_effort_vision: str = "none"
     # A camera read is one image and one object; a shelf photo can be a longer list than a plan.
     # A shelf read returns ~360 tokens of JSON; 900 let a confused model ramble for seconds longer.
     vision_max_tokens: int = 600
@@ -180,6 +187,14 @@ class Settings(BaseSettings):
         # The whole read has to leave room for at least one attempt, or the camera never answers.
         self.vision_total_seconds = max(self.vision_total_seconds, self.vision_timeout_seconds)
         return self
+
+    def effort_for(self, task: str) -> str:
+        """The reasoning effort a task's call asks for; an unknown task plans like the planner."""
+        return {
+            "quick": self.reasoning_effort_quick,
+            "plan": self.reasoning_effort_plan,
+            "vision": self.reasoning_effort_vision,
+        }.get(task, self.reasoning_effort_plan)
 
     def tts_speaker(self, language: str | None) -> str:
         """The bulbul voice for a language, falling back to the single configured speaker."""

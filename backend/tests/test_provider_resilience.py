@@ -124,6 +124,105 @@ def test_routed_provider_accepts_every_plan_argument_the_orchestrator_sends(monk
     assert seen["transcript"] == "do kilo cheeni bech do"
 
 
+def test_reasoning_effort_defaults_follow_the_task():
+    """Thinking is decoded before the first word, so a quick turn and a camera read ask for none
+    while the planner keeps `low`; each can be overridden from the environment."""
+    settings = Settings(_env_file=None)
+
+    assert settings.effort_for("quick") == "none"
+    assert settings.effort_for("plan") == "low"
+    assert settings.effort_for("vision") == "none"
+
+    tuned = Settings(_env_file=None, reasoning_effort_plan="medium")
+    assert tuned.effort_for("plan") == "medium"
+
+
+def test_the_router_sends_the_effort_of_the_turns_task(monkeypatch):
+    """A "haan theek hai" is a quick turn: it must not pay for the planner's reasoning."""
+    from app.routing import router as router_module
+    from app.routing.catalog import MODELS
+
+    sent: list[dict] = []
+    provider = OpenAICompatibleReasoningProvider(
+        provider_name="azure",
+        base_url="https://example.test/openai/v1",
+        api_key="test-key",
+        model="gpt-6-luna",
+        reasoning_effort="low",
+    )
+
+    def fake_chat(payload):
+        sent.append(payload)
+        return {
+            "choices": [{"message": {"content": '{"tool": "get_shop_info", "arguments": {}, "reply": "ok"}'}}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+        }
+
+    monkeypatch.setattr(provider, "_chat", fake_chat)
+    monkeypatch.setattr(router_module, "available", lambda db, task, settings: [MODELS[0]])
+    monkeypatch.setattr(router_module, "_provider_for", lambda spec, settings: provider)
+    monkeypatch.setattr(router_module.usage_service, "record", lambda *args, **kwargs: None)
+
+    router_module.RoutedReasoningProvider().plan(
+        transcript="haan theek hai", language="hi", tools=[], shop_context={}, history=[]
+    )
+
+    assert sent[0]["reasoning_effort"] == "none"
+
+
+def test_reasoning_tokens_are_logged_so_the_win_is_measured(caplog):
+    provider = OpenAICompatibleReasoningProvider(
+        provider_name="azure",
+        base_url="https://example.test/openai/v1",
+        api_key="test-key",
+        model="gpt-6-luna",
+        reasoning_effort="low",
+    )
+    body = {
+        "usage": {
+            "prompt_tokens": 100,
+            "completion_tokens": 120,
+            "completion_tokens_details": {"reasoning_tokens": 96},
+        }
+    }
+
+    with caplog.at_level("INFO"):
+        tokens = provider._tokens(body)
+
+    assert tokens == (100, 120)
+    assert "96" in caplog.text and "reasoning" in caplog.text
+
+
+def test_a_refused_effort_is_a_warning_not_a_silent_slowdown(monkeypatch, caplog):
+    """gpt-6-luna falling back to its own default is a slower turn; it must show in the log."""
+    calls: list[dict] = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if "reasoning_effort" in body:
+            return httpx.Response(400, json={"error": {"message": "Unsupported parameter: reasoning_effort"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}], "usage": {}})
+
+    monkeypatch.setattr(
+        "app.providers.openai_compat.new_client",
+        lambda timeout: httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    provider = OpenAICompatibleReasoningProvider(
+        provider_name="azure",
+        base_url="https://example.test/openai/v1",
+        api_key="test-key",
+        model="gpt-6-luna",
+        reasoning_effort="none",
+    )
+
+    with caplog.at_level("WARNING"):
+        provider._chat({"model": "gpt-6-luna", "messages": [], "reasoning_effort": "none"})
+
+    assert "reasoning_effort" not in calls[-1]
+    assert "refused reasoning_effort" in caplog.text
+
+
 def test_provider_failure_is_spoken_in_the_worker_language(client, monkeypatch):
     from app.api import routes
 

@@ -57,6 +57,9 @@ class OpenAICompatibleClient:
     """Shared request path: auth header, optional fields, retries and one error type."""
 
     name = "openai_compatible"
+    # Which settings field gives this client's default reasoning effort. Empty means "send none",
+    # which lets a provider that does not know the field answer unchanged.
+    effort_setting = ""
 
     # Learned across all clients of the same endpoint+model: a fresh provider is built per turn
     # (`routing/router.py`), so instance state would re-pay the refusals every turn.
@@ -107,6 +110,7 @@ class OpenAICompatibleClient:
         attempts: int = 3,
         api_key_header: str = "Authorization",
         max_tokens: int = 800,
+        reasoning_effort: str | None = None,
     ) -> None:
         self.name = provider_name
         self.base_url = base_url.rstrip("/")
@@ -115,6 +119,8 @@ class OpenAICompatibleClient:
         self.timeout = timeout
         self.attempts = attempts
         self.max_tokens = max_tokens
+        # `None` takes this client's default from settings; `""` sends no effort at all.
+        self.reasoning_effort = self._default_effort() if reasoning_effort is None else (reasoning_effort or None)
         self._learned_key = (self.base_url, self.model)
         self._load_learned()
         self._completion_tokens, self._no_temperature = self._learned.get(self._learned_key, (False, False))
@@ -125,6 +131,14 @@ class OpenAICompatibleClient:
         # (prompt_tokens, completion_tokens) of the last answered call, for the usage ledger —
         # the router prefers this over its len//4 estimate.
         self.last_usage: tuple[int, int] | None = None
+
+    def _default_effort(self) -> str | None:
+        """This client's configured effort, so a factory that does not know the field still gets one."""
+        if not self.effort_setting:
+            return None
+        from app.config import get_settings  # noqa: PLC0415 - settings are built after this module loads
+
+        return str(getattr(get_settings(), self.effort_setting, "") or "") or None
 
     def _chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.api_key:
@@ -173,7 +187,16 @@ class OpenAICompatibleClient:
                 )
                 if rejected is None:
                     raise
-                logger.info("%s refused %s, retrying without it", self.name, rejected)
+                if rejected == "reasoning_effort":
+                    # The model spends its own default thinking again: slower, not wrong, and it must
+                    # not go unnoticed in the container log.
+                    logger.warning(
+                        "%s refused reasoning_effort=%s; its own default will be used (a slower turn)",
+                        self.name,
+                        body[rejected],
+                    )
+                else:
+                    logger.info("%s refused %s, retrying without it", self.name, rejected)
                 body.pop(rejected)
         raise ProviderError(f"{self.name} refused the request")
 
@@ -184,14 +207,27 @@ class OpenAICompatibleClient:
         except (KeyError, IndexError) as exc:
             raise ProviderError(f"{provider} returned no choices") from exc
 
-    @staticmethod
-    def _tokens(body: dict[str, Any]) -> tuple[int, int]:
+    def _tokens(self, body: dict[str, Any]) -> tuple[int, int]:
         usage = body.get("usage") or {}
-        return int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)
+        completion = int(usage.get("completion_tokens") or 0)
+        details = usage.get("completion_tokens_details") or {}
+        reasoning = int(details.get("reasoning_tokens") or 0)
+        if reasoning:
+            # Reasoning is decoded before the first word, so this number is silence in a voice turn.
+            logger.info(
+                "%s spent %s of %s output tokens reasoning (effort=%s)",
+                self.name,
+                reasoning,
+                completion,
+                self.reasoning_effort or "default",
+            )
+        return int(usage.get("prompt_tokens") or 0), completion
 
 
 class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
     """Turns one spoken turn into a validated `Plan`."""
+
+    effort_setting = "reasoning_effort_plan"
 
     def plan(
         self,
@@ -202,6 +238,7 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
         shop_context: dict,
         history: list[HistoryTurn],
         active_skills: list[str] | None = None,
+        reasoning_effort: str | None = None,
     ) -> Plan:
         messages = [
             {
@@ -218,11 +255,11 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
             "messages": messages,
             "temperature": 0,
             "max_tokens": self.max_tokens,
-            # gpt-oss is a reasoning model; at "low" it spends a fraction of the tokens on thinking,
-            # which is most of the wait on a model this size.
-            "reasoning_effort": "low",
             "response_format": {"type": "json_object"},
         }
+        effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
+        if effort:
+            payload["reasoning_effort"] = effort
         try:
             body = self._chat(payload)
             self.last_usage = self._tokens(body)
@@ -239,6 +276,8 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
 
 class OpenAICompatibleVisionProvider(OpenAICompatibleClient):
     """Reads a photo into the caller's schema, and describes a scene in one sentence."""
+
+    effort_setting = "reasoning_effort_vision"
 
     def _image_message(self, instruction: str, image: bytes, mime_type: str, schema: dict | None) -> list[dict]:
         text = instruction
@@ -268,6 +307,8 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleClient):
             "max_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
         body = self._chat(payload)
         tokens_in, tokens_out = self._tokens(body)
         self.last_usage = (tokens_in, tokens_out)
@@ -304,6 +345,8 @@ class OpenAICompatibleVisionProvider(OpenAICompatibleClient):
             "max_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
         body = self._chat(payload)
         try:
             return SceneRead.model_validate_json(_extract_json(self._content(body, self.name)))
