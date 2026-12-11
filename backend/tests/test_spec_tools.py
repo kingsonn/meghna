@@ -304,11 +304,16 @@ def test_recall_survives_a_question_with_no_words_in_it():
 
 
 def test_the_keyword_half_matches_any_word_not_every_word():
-    """plainto_tsquery ANDs every word, so "aata kaun deta hai" found nothing; the halves are OR-ed."""
+    """plainto_tsquery ANDs every word, so "aata kaun deta hai" found nothing; the halves are OR-ed.
+
+    A word every question carries ("kaun", "hai", "में") is not a topic and is dropped, so a query
+    of nothing but stopwords has no tsquery at all rather than matching every note.
+    """
     from app.services.notes import _tsquery
 
-    assert _tsquery("aata kaun deta hai") == "'aata' | 'kaun' | 'deta' | 'hai'"
-    assert _tsquery("आटा कौन देता है") == "'आटा' | 'कौन' | 'देता' | 'है'"
+    assert _tsquery("aata kaun deta hai") == "'aata' | 'deta'"
+    assert _tsquery("आटा कौन देता है") == "'आटा' | 'देता'"
+    assert _tsquery("kaun hai") == ""
     assert _tsquery("?!") == ""
 
 
