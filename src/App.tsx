@@ -14,7 +14,7 @@ import SignIn from './components/SignIn';
 import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
 import { LiveVoice } from './lib/live';
-import { Microphone } from './lib/capture';
+import { Microphone, type Clip } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
 import { playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
@@ -163,16 +163,27 @@ function Counter() {
       } catch {
         // fall through to the clip path
       }
+      // The socket could not take the mic, so the page is back to needing one touch. Give the ear
+      // back before the clip attempt: Web Speech hears a sentence with no activation at all.
+      if (earSupported) earRef.current?.setMode('dictate');
     }
     const microphone = microphoneRef.current;
     if (!microphone) {
       refuseMic();
       return;
     }
-    const clip = await microphone.capture();
+    let clip: Clip | null = null;
+    try {
+      clip = await microphone.capture();
+    } catch {
+      clip = null;
+    }
     if (!clip) {
       if (phaseRef.current === 'listening') {
         if (microphone.refused) refuseMic();
+        // The recorder cannot run until the page is touched, but the ear can: leave it listening for
+        // the sentence so a reload costs a touch on the answer, not the whole turn. No tone.
+        else if (microphone.needsGesture && earSupported) earRef.current?.setMode('listen');
         // Nothing was heard: keep the ear open instead of closing it. No tone, no second prompt.
         else goQuiet();
       }
@@ -290,6 +301,17 @@ function Counter() {
    */
   const settleLiveTurn = useCallback(
     async (live: LiveVoice, text: string, language: Language) => {
+      // A page reloaded without a touch has a suspended output graph: the chunks are scheduled but
+      // the clock never starts, so waiting for them would hold the turn for 25 s while the owner
+      // hears nothing and the ball stays on "speaking". Speak through the audio element and hand
+      // the ear straight back; the first touch restores the socket's own voice.
+      if (!live.audible) {
+        live.hush();
+        await speechRef.current.speakAsync(text, language);
+        if (phaseRef.current !== 'speaking') return;
+        await resumeEarRef.current('followup');
+        return;
+      }
       const deadline = Date.now() + 25000;
       // The reply text arrives one hop before its first audio chunk, so "not speaking" at this
       // instant usually means "not started yet": wait for the voice before waiting for it to end,
@@ -430,8 +452,13 @@ function Counter() {
   const awake = useCallback(async () => {
     const now = phaseRef.current;
     if (now === 'listening' || now === 'thinking') return;
-    primeAudio();
-    playWake();
+    // A sound that fails must never cost the turn: the ear opens either way.
+    try {
+      primeAudio();
+      playWake();
+    } catch {
+      // the chime is a courtesy, not a step
+    }
     setLastStatus('listening');
     await listenForCommand();
   }, [listenForCommand]);
@@ -525,9 +552,22 @@ function Counter() {
     // A tap is the one gesture a refused microphone can be reopened from, so it re-arms the ear.
     earRef.current?.reset();
     setEarBlocked(false);
+    // The same gesture is what a reloaded page lacks: resume every audio graph now, while it is
+    // still inside the event, so the turn below runs instead of parking on a suspended context.
+    primeAudio();
+    liveRef.current?.unlock();
+    microphoneRef.current?.unlock();
     const now = phaseRef.current;
     if (now === 'listening') {
-      microphoneRef.current?.finishNow();
+      // finishNow ends a clip that is recording. A socket capture (or an ear-only listen) has no
+      // clip to end, and a tap there used to do nothing at all: restart the turn on the unlocked
+      // audio instead of leaving the counter listening to a microphone that cannot hear.
+      if (microphoneRef.current?.finishNow()) return;
+      liveRef.current?.stopCapture();
+      goQuiet();
+      // Not awake(): it reads the phase this tap is leaving and would refuse the turn. Start the
+      // listen directly — the gesture above is what the browser was waiting for.
+      void listenForCommand();
       return;
     }
     // A tap starts a turn; it never puts the assistant to sleep. From follow-up it means "here is
@@ -542,7 +582,7 @@ function Counter() {
       primeAudio();
       void awake();
     }
-  }, [awake, listenForCommand]);
+  }, [awake, goQuiet, listenForCommand]);
 
   const effective: TurnStatus =
     phase === 'listening'

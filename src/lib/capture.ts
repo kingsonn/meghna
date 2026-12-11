@@ -24,9 +24,21 @@ export class Microphone {
   private context: AudioContext | null = null;
   private active: { recorder: MediaRecorder; stop: () => void } | null = null;
   private denied = false;
+  /** The browser kept the audio graph suspended: this page needs one touch before it can listen. */
+  private needsActivation = false;
 
   get refused(): boolean {
     return this.denied;
+  }
+
+  /** The last capture could not run because the page has not been touched since it loaded. */
+  get needsGesture(): boolean {
+    return this.needsActivation;
+  }
+
+  /** Called from a real touch: the gesture the browser wants before an audio graph may run. */
+  unlock(): void {
+    if (this.context?.state === 'suspended') void this.context.resume().catch(() => undefined);
   }
 
   /** A stream whose track has ended is not a stream: a phone keeps it "active" after a call. */
@@ -73,7 +85,14 @@ export class Microphone {
     if (!this.context || this.context.state === 'closed') this.context = Ctor ? new Ctor() : null;
     const context = this.context;
     if (!context) return null;
-    if (context.state === 'suspended') await context.resume();
+    if (context.state === 'suspended') await context.resume().catch(() => undefined);
+    // Same rule as the socket: a reloaded page has no activation, the graph stays suspended and the
+    // analyser never sees a sample. Hand back "nothing recorded" and the reason, never a hang.
+    if (context.state !== 'running') {
+      this.needsActivation = true;
+      return null;
+    }
+    this.needsActivation = false;
 
     const analyser = context.createAnalyser();
     analyser.fftSize = 1024;

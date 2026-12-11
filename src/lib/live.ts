@@ -145,6 +145,18 @@ export class LiveVoice {
     return this.playing > 0;
   }
 
+  /** True when the reply's audio graph may run; a reloaded page without a tap has it suspended. */
+  get audible(): boolean {
+    return !this.playContext || this.playContext.state === 'running';
+  }
+
+  /** Called from a real touch: the gesture that lets both audio graphs (mic and voice) run. */
+  unlock(): void {
+    for (const context of [this.context, this.playContext]) {
+      if (context && context.state === 'suspended') void context.resume().catch(() => undefined);
+    }
+  }
+
   /** Opens the socket. False means keep the fallback path — never an error for the caller. */
   async connect(sessionId: string, handlers: LiveHandlers): Promise<boolean> {
     this.sessionId = sessionId;
@@ -313,10 +325,12 @@ export class LiveVoice {
     if (!this.context || this.context.state === 'closed') this.context = audioContext();
     const context = this.context;
     if (!context) return false;
-    // A page reloaded without a tap has no activation yet: the context comes up suspended and the
-    // resume rejects. Catch it — the tap's own beep context unlocks the page, and the next turn
-    // resumes this one — instead of throwing out of the turn and leaving the ear dead on 'listening'.
+    // A page reloaded without a tap has no activation yet: the context comes up suspended, the
+    // resume rejects, and a suspended graph pulls no samples — so saying "capturing" here would park
+    // the counter on 'listening' with a microphone that can never hear a word. Report the failure
+    // instead; the caller keeps the Web Speech ear, which runs with no gesture at all.
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
+    if (context.state !== 'running') return false;
 
     this.source = context.createMediaStreamSource(this.mic);
     this.pending = [];
