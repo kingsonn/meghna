@@ -16,7 +16,7 @@ import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
 import { LiveVoice } from './lib/live';
 import { Microphone, type Clip } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
-import { playWake, primeAudio } from './lib/beep';
+import { playSleep, playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
 
 const LANG_KEY = 'meghna.lang';
@@ -33,10 +33,13 @@ const SESSION_KEY = 'meghna.session';
 const FIRST_FRAME_MS = 8000;
 
 /**
- * The counter has no sleeping state. It stays on the ear the whole shift: after a turn the next
- * sentence needs no name, "Meghna" still starts a turn from anywhere, and a tap never sleeps it.
+ * The counter sleeps only when the owner taps an awake counter: 'asleep' stops streaming the
+ * microphone and leaves just the name on the ear, with no socket capture and no clip. It is a
+ * listening state, nothing about the agent's memory or the session changes, and either the name or
+ * one tap brings the ear back. 'awake' is the resting state that is still on the ear (the name, or a
+ * tap, starts a turn from there).
  */
-type Phase = 'awake' | 'listening' | 'thinking' | 'speaking' | 'followup';
+type Phase = 'awake' | 'asleep' | 'listening' | 'thinking' | 'speaking' | 'followup';
 
 const SPEECH_LANG = speechLang;
 
@@ -63,6 +66,8 @@ function Counter() {
   const earRef = useRef<Ear | null>(null);
   const speechRef = useRef(speech);
   const phaseRef = useRef<Phase>('awake');
+  /** True between the tap that puts the counter to sleep and the tap or the name that wakes it. */
+  const asleepRef = useRef(false);
   const turnRef = useRef<(producer: (sessionId: string) => Promise<Turn>) => Promise<void>>(async () => undefined);
   /** Hearing again after an answer; assigned once the socket helpers below exist (they call back here). */
   const resumeEarRef = useRef<(mode: 'followup' | 'listening') => Promise<void>>(async () => undefined);
@@ -126,15 +131,15 @@ function Counter() {
   }, []);
 
   /**
-   * Stop talking and leave the ear open on the name. Nothing here is a sleep: the counter has no
-   * sleeping state, so the next sentence is heard without a tap.
+   * Stop talking and leave the ear open on the name. This is not the sleep: a sleeping counter
+   * stays asleep here, so a failed turn never wakes the owner's own choice up from behind.
    */
   const goQuiet = useCallback(() => {
     speechRef.current.stop();
     liveRef.current?.stopCapture();
     liveRef.current?.hush();
     earRef.current?.setMode('wake');
-    setPhase('awake');
+    setPhase(asleepRef.current ? 'asleep' : 'awake');
   }, []);
 
   /** Nothing to listen with: say why out loud, so the owner is never left guessing. */
@@ -146,6 +151,9 @@ function Counter() {
   }, [goQuiet]);
 
   const listenForCommand = useCallback(async () => {
+    // A sleeping counter hears only the name: a late follow-up from a finished turn must not open
+    // the microphone behind the owner's back.
+    if (asleepRef.current) return;
     setPhase('listening');
     // The server's STT owns the transcript of the clip; a connected socket hears the mic directly.
     if (earSupported) earRef.current?.setMode('dictate');
@@ -301,6 +309,12 @@ function Counter() {
    */
   const settleLiveTurn = useCallback(
     async (live: LiveVoice, text: string, language: Language) => {
+      // Tapped to sleep while the answer was in flight: the counter is asleep, so it says nothing
+      // and does not reopen the ear. The turn is already written on the server either way.
+      if (asleepRef.current) {
+        live.hush();
+        return;
+      }
       // A page reloaded without a touch has a suspended output graph: the chunks are scheduled but
       // the clock never starts, so waiting for them would hold the turn for 25 s while the owner
       // hears nothing and the ball stays on "speaking". Speak through the audio element and hand
@@ -362,6 +376,11 @@ function Counter() {
     const opened = await live.connect(sessionId, {
       onTranscript: () => undefined,
       onReply: (text, info) => {
+        // The counter was put to sleep while this answer was on its way: stay quiet and asleep.
+        if (asleepRef.current) {
+          live.hush();
+          return;
+        }
         live.stopCapture();
         earRef.current?.setMode('off');
         setLastStatus('answer');
@@ -428,6 +447,9 @@ function Counter() {
    */
   const resumeEar = useCallback(
     async (mode: 'followup' | 'listening') => {
+      // After a turn the counter goes back to hearing the next sentence — unless the owner tapped
+      // it to sleep in the meantime.
+      if (asleepRef.current) return;
       earRef.current?.setMode('off');
       if (await ensureLive()) {
         const live = liveRef.current;
@@ -447,9 +469,52 @@ function Counter() {
   );
   resumeEarRef.current = resumeEar;
 
-  // The name "Meghna" from anywhere except a turn already in flight. It never asks whether the
-  // counter is "asleep", because it never is: the ear is open the whole shift.
+  /**
+   * The owner's one way to stop the counter listening: a tap on an awake counter. The socket stays
+   * open and the session is untouched — the microphone stops streaming, a reply in flight is cut,
+   * and only the name on the ear is left.
+   */
+  const goToSleep = useCallback(() => {
+    asleepRef.current = true;
+    speechRef.current.stop();
+    liveRef.current?.interrupt();
+    liveRef.current?.stopCapture();
+    earRef.current?.setMode('wake');
+    setLastStatus('idle');
+    setPhase('asleep');
+    try {
+      playSleep();
+    } catch {
+      // the chime is a courtesy, not a step
+    }
+  }, []);
+
+  /**
+   * The name or a tap brings a sleeping counter back. The audio graphs are unlocked here as well,
+   * so the first tap after a reload starts a real listen instead of a silent one.
+   */
+  const wakeFromSleep = useCallback(() => {
+    asleepRef.current = false;
+    earRef.current?.reset();
+    setEarBlocked(false);
+    try {
+      primeAudio();
+      playWake();
+    } catch {
+      // the chime is a courtesy, not a step
+    }
+    liveRef.current?.unlock();
+    microphoneRef.current?.unlock();
+    setLastStatus('listening');
+    void listenForCommand();
+  }, [listenForCommand]);
+
+  // The name "Meghna" from anywhere, a sleeping counter included: it wakes and opens the ear.
   const awake = useCallback(async () => {
+    if (asleepRef.current) {
+      wakeFromSleep();
+      return;
+    }
     const now = phaseRef.current;
     if (now === 'listening' || now === 'thinking') return;
     // A sound that fails must never cost the turn: the ear opens either way.
@@ -461,7 +526,7 @@ function Counter() {
     }
     setLastStatus('listening');
     await listenForCommand();
-  }, [listenForCommand]);
+  }, [listenForCommand, wakeFromSleep]);
 
   // One ear for the whole session: it hears the name, and it hears the answer to "anything else?".
   useEffect(() => {
@@ -553,36 +618,31 @@ function Counter() {
     earRef.current?.reset();
     setEarBlocked(false);
     // The same gesture is what a reloaded page lacks: resume every audio graph now, while it is
-    // still inside the event, so the turn below runs instead of parking on a suspended context.
+    // still inside the event, so the listen below runs instead of parking on a suspended context.
     primeAudio();
     liveRef.current?.unlock();
     microphoneRef.current?.unlock();
     const now = phaseRef.current;
-    if (now === 'listening') {
-      // finishNow ends a clip that is recording. A socket capture (or an ear-only listen) has no
-      // clip to end, and a tap there used to do nothing at all: restart the turn on the unlocked
-      // audio instead of leaving the counter listening to a microphone that cannot hear.
-      if (microphoneRef.current?.finishNow()) return;
-      liveRef.current?.stopCapture();
-      goQuiet();
-      // Not awake(): it reads the phase this tap is leaving and would refuse the turn. Start the
-      // listen directly — the gesture above is what the browser was waiting for.
-      void listenForCommand();
+    if (now === 'asleep') {
+      // Asleep: the tap wakes the counter and it starts hearing the next sentence.
+      wakeFromSleep();
       return;
     }
-    // A tap starts a turn; it never puts the assistant to sleep. From follow-up it means "here is
-    // my next instruction as a full sentence", so it records one properly.
-    if (now === 'followup') {
-      earRef.current?.setMode('off');
-      void listenForCommand();
+    if (now === 'listening' && microphoneRef.current?.finishNow()) {
+      // A clip is recording: the tap means "that was my sentence", not "go to sleep".
       return;
     }
     if (now === 'awake') {
-      // Browsers only start audio and speech from a gesture, so a tap also unlocks them.
+      // Nothing is being heard yet (a fresh page, or a microphone that refused): the tap starts a
+      // listen. Once it is listening, the next tap is the one that puts it to sleep.
       primeAudio();
       void awake();
+      return;
     }
-  }, [awake, goQuiet, listenForCommand]);
+    // An awake counter — listening, or just after an answer: one tap puts it to sleep. While it is
+    // speaking the same tap stops the sentence and the reply with it.
+    goToSleep();
+  }, [awake, goToSleep, wakeFromSleep]);
 
   const effective: TurnStatus =
     phase === 'listening'
@@ -593,7 +653,7 @@ function Counter() {
           ? 'speaking'
           : lastStatus;
   const live = phase === 'listening' || phase === 'followup';
-  // Always name the mode in words on the ball: ready, listening, thinking or speaking.
+  // Always name the mode in words on the ball: ready, listening, thinking, speaking or asleep.
   const phaseLabel =
     phase === 'awake' ? copy.status.idle : phase === 'followup' ? copy.status.followup : copy.status[phase];
 
@@ -605,9 +665,9 @@ function Counter() {
         type="button"
         className={`orb${live ? ' is-live' : ''}`}
         data-status={effective}
-        aria-label={live ? copy.micRecording : copy.orbHint}
+        aria-label={phase === 'asleep' ? copy.orbAsleep : live ? copy.micRecording : copy.orbHint}
         aria-pressed={live}
-        disabled={phase === 'thinking' || phase === 'speaking'}
+        disabled={phase === 'thinking'}
         onClick={onTap}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">

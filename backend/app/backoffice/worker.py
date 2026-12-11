@@ -37,7 +37,7 @@ ROUTING: dict[str, str] = {
     "supplier_order_retry": "supplier_dispatch",
 }
 
-TERMINAL = ("done", "failed", "ignored")
+TERMINAL = ("done", "failed")
 
 
 def _run_for_event(db: Session, event: Event, workflow: str) -> WorkflowRun:
@@ -78,7 +78,9 @@ def handle_event(db: Session, event: Event) -> str:
         return "failed"
     run = db.get(WorkflowRun, run.id)
     run.step = str(step)[:40]
-    run.status = "ignored" if step == "ignored" else "done"
+    # An ignored step is a finished run, not a new state: the check constraint on workflow_runs
+    # allows only running/waiting/done/failed, and an unwritable status here looped forever.
+    run.status = "done"
     run.updated_at = datetime.now(timezone.utc)
     db.commit()
     return str(step)

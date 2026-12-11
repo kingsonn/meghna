@@ -35,6 +35,7 @@ export type Copy = {
   orbName: string;
   toastWaiting: string;
   orbHint: string;
+  orbAsleep: string;
   wakeHint: string;
   wakeListening: string;
   wakeAwaiting: string;
@@ -55,7 +56,7 @@ export type Copy = {
   seesWhat: string;
   seesNothing: string;
   seesUnavailable: string;
-  status: { idle: string; listening: string; thinking: string; speaking: string; followup: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; closed: string; error: string };
+  status: { idle: string; asleep: string; listening: string; thinking: string; speaking: string; followup: string; answer: string; needs_confirmation: string; saved: string; cancelled: string; closed: string; error: string };
   typedToggle: string;
   typedLabel: string;
   typedPlaceholder: string;
@@ -136,6 +137,7 @@ export type Copy = {
 
 const STATUS_EN = {
   idle: 'Ready',
+  asleep: 'Asleep',
   listening: 'Listening',
   thinking: 'Thinking',
   speaking: 'Speaking',
@@ -165,6 +167,7 @@ export const copy: Record<Language, Copy> = {
     orbName: 'मेघना',
     toastWaiting: '{n} बातें आपके जवाब का इंतज़ार कर रही हैं',
     orbHint: 'बटन दबाइए — कैमरा खुलेगा और मेघना सुनने लगेगा.',
+    orbAsleep: 'मेघना सो रहा है — जगाने के लिए बटन दबाइए या "मेघना" कहिए.',
     micHint: 'माइक नहीं है? नीचे "लिखकर भेजिए" दबाइए.',
     micUnsupported: 'इस ब्राउज़र में आवाज़ रिकॉर्ड नहीं होती — कैमरा खुला रहेगा, फिर दबाकर फ़ोटो भेजिए.',
     photoHint: 'कैमरा खुला है — जो दिखाना है सामने रखिए और फिर बटन दबाइए.',
@@ -180,7 +183,7 @@ export const copy: Record<Language, Copy> = {
     seesWhat: 'फ़ोन को दिख रहा है',
     seesNothing: 'कैमरा देख रहा है — सामने रखिए',
     seesUnavailable: 'कैमरा चालू है, पर पहचान यंत्र नहीं चला — फ़ोटो फिर भी भेजेगा.',
-    status: { idle: 'तैयार', listening: 'सुन रहे हैं', thinking: 'समझ रहे हैं', speaking: 'बोल रहा है', followup: 'और कुछ?', answer: 'जवाब', needs_confirmation: 'हाँ का इंतज़ार', saved: 'सहेज दिया', cancelled: 'रद्द', closed: 'चुप', error: 'गड़बड़' },
+    status: { idle: 'तैयार', asleep: 'सो रहा है', listening: 'सुन रहे हैं', thinking: 'समझ रहे हैं', speaking: 'बोल रहा है', followup: 'और कुछ?', answer: 'जवाब', needs_confirmation: 'हाँ का इंतज़ार', saved: 'सहेज दिया', cancelled: 'रद्द', closed: 'चुप', error: 'गड़बड़' },
     wakeHint: '“मेघना” कहिए — या बटन दबाइए.',
     wakeListening: 'सुन रहे हैं — अब बोलिए.',
     wakeAwaiting: 'कुछ और चाहिए? बोलिए, या “नहीं” कहिए.',
@@ -277,6 +280,7 @@ export const copy: Record<Language, Copy> = {
     orbName: 'मेघना',
     toastWaiting: '{n} गोष्टी तुमच्या उत्तराची वाट पाहत आहेत',
     orbHint: 'बटण दाबा — कॅमेरा उघडेल आणि मेघना ऐकू लागेल.',
+    orbAsleep: 'मेघना झोपले आहे — जागे करण्यासाठी बटण दाबा किंवा "मेघना" म्हणा.',
     micHint: 'माइक नाही? खाली "लिहून पाठवा" दाबा.',
     micUnsupported: 'या ब्राउझरमध्ये आवाज रेकॉर्ड होत नाही — कॅमेरा उघडा राहील, मग दाबून फोटो पाठवा.',
     photoHint: 'कॅमेरा उघडा आहे — जे दाखवायचे आहे समोर धरा आणि मग बटण दाबा.',
@@ -292,7 +296,7 @@ export const copy: Record<Language, Copy> = {
     seesWhat: 'फोनला दिसत आहे',
     seesNothing: 'कॅमेरा पाहत आहे — समोर धरा',
     seesUnavailable: 'कॅमेरा सुरू आहे, पण ओळखणारे यंत्र चालले नाही — फोटो तरीही पाठवेल.',
-    status: { idle: 'तयार', listening: 'ऐकत आहोत', thinking: 'समजून घेत आहोत', speaking: 'बोलत आहे', followup: 'आणखी काही?', answer: 'उत्तर', needs_confirmation: 'हो ची वाट', saved: 'नोंद झाली', cancelled: 'रद्द', closed: 'शांत', error: 'अडचण' },
+    status: { idle: 'तयार', asleep: 'झोपले आहे', listening: 'ऐकत आहोत', thinking: 'समजून घेत आहोत', speaking: 'बोलत आहे', followup: 'आणखी काही?', answer: 'उत्तर', needs_confirmation: 'हो ची वाट', saved: 'नोंद झाली', cancelled: 'रद्द', closed: 'शांत', error: 'अडचण' },
     wakeHint: '“मेघना” म्हणा — किंवा बटण दाबा.',
     wakeListening: 'ऐकत आहोत — आता बोला.',
     wakeAwaiting: 'अजून काही हवं? बोला, किंवा “नाही” म्हणा.',
@@ -389,6 +393,7 @@ export const copy: Record<Language, Copy> = {
     orbName: 'Meghna',
     toastWaiting: '{n} waiting for your yes',
     orbHint: 'One button: the camera opens and Meghna starts listening.',
+    orbAsleep: 'Meghna is asleep — tap the button or say her name to wake her.',
     micHint: 'No microphone? Tap “Type it instead” below.',
     micUnsupported: 'This browser cannot record audio — the camera stays on, tap again to send the photo.',
     photoHint: 'Camera is open — hold what you want shown in front of it, then tap again.',

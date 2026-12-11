@@ -178,6 +178,29 @@ def test_worker_turns_the_message_into_one_inbox_row(client):
         assert worker.tick(db)["seen"] == 0
 
 
+def test_an_ignored_step_finishes_the_run_and_publishes_the_event(client):
+    """A workflow that says 'ignored' has still finished: the run must land in a status the table
+    allows (`done`), or the checkpoint commit fails, the event stays unpublished and the same row
+    is claimed again forever (the workflow_runs check constraint has no `ignored`)."""
+    from app.models import Event, WorkflowRun
+
+    with SessionLocal() as db:
+        shop = demo_shop(db)
+        db.add(Event(shop_id=shop.id, event_type="supplier_message", payload={"message_id": 999999}))
+        db.commit()
+
+    with SessionLocal() as db:
+        result = worker.tick(db)
+        assert result["seen"] == 1 and result["failed"] == 0, result
+        run = db.scalars(select(WorkflowRun)).one()
+        assert run.status == "done"  # an `ignored` status used to raise CheckViolation here
+        assert run.step == "ignored"
+        assert db.get(Event, run.event_id).published_at is not None
+
+    with SessionLocal() as db:
+        assert worker.tick(db)["seen"] == 0, "the event must not be claimed again"
+
+
 def test_an_order_is_sent_over_whatsapp_and_recorded(client, monkeypatch):
     """WhatsApp is kept for a later move back: opted in, one confirmed order still leaves as a message."""
     monkeypatch.setattr(get_settings(), "supplier_channel", "whatsapp")
