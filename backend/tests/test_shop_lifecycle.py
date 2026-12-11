@@ -11,7 +11,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Shop
-from app.services import inventory, lifecycle, sales, shops
+from app.services import analytics, inventory, lifecycle, sales, shops
 from app.seed import load_empty_shop, reset_demo_data
 
 
@@ -173,6 +173,55 @@ def test_the_day_rollup_counts_khata_charges_apart_from_cash():
         assert totals.cash_paise == rice.price_paise
         assert totals.credit_paise == rice.price_paise
         assert totals.total_paise == 2 * rice.price_paise
+
+
+def test_the_day_rollup_counts_bills_not_cart_lines():
+    with SessionLocal() as db:
+        shop = _shop(db)
+        shops.set_open(db, shop, open=True)
+        rice = inventory.find_product(db, shop.id, "Rice")
+        atta = inventory.find_product(db, shop.id, "Atta")
+        sales.record_basket(
+            db, shop=shop, lines=[(rice, 1), (atta, 2)], payment_mode="cash", transcript="do cheez"
+        )
+        db.commit()
+
+        totals = analytics.today_summary(db, shop.id)
+
+        assert totals.count == 1
+        assert totals.total_paise == rice.price_paise + 2 * atta.price_paise
+
+
+def test_the_day_rollup_puts_a_part_cash_bill_remainder_in_credit():
+    """₹100 cash on a ₹200 bill with Ramesh owing the rest: till ₹100, credit ₹100, once each."""
+    from app.services import customers
+
+    with SessionLocal() as db:
+        shop = _shop(db)
+        shops.set_open(db, shop, open=True)
+        rice = inventory.find_product(db, shop.id, "Rice")
+        customer = customers.get_or_create_customer(db, shop.id, "Ramesh")
+        before = analytics.today_summary(db, shop.id)
+        sales.record_basket(
+            db,
+            shop=shop,
+            lines=[(rice, 2)],
+            payment_mode="cash",
+            customer=customer,
+            extra_credit_paise=rice.price_paise,
+            transcript="thoda cash thoda udhaar",
+        )
+        db.commit()
+
+        totals = analytics.today_summary(db, shop.id)
+        taken = totals.total_paise - before.total_paise
+        cash = totals.cash_paise - before.cash_paise
+        credit = totals.credit_paise - before.credit_paise
+
+        assert taken == 2 * rice.price_paise
+        assert cash == rice.price_paise
+        assert credit == rice.price_paise
+        assert cash + credit == taken
 
 
 def test_closing_with_a_bill_on_the_counter_saves_it_first(client, monkeypatch):

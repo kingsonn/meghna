@@ -416,6 +416,85 @@ def test_a_lone_money_word_with_no_bill_is_not_answered_with_the_days_total(clie
     assert body["reply"] == messages.no_bill_open("hi"), body
 
 
+def test_the_shop_info_sentence_skips_a_part_that_is_zero():
+    """The owner heard "₹0 उधार" in the middle of the takings — a zero is not worth a word."""
+    from app import messages
+
+    info = {
+        "name": "Meghna Kirana Store",
+        "today_sales_count": 2,
+        "today_total_paise": 40000,
+        "today_cash_paise": 40000,
+        "today_upi_paise": 0,
+        "today_credit_paise": 0,
+        "customer_credit_paise": 0,
+        "product_count": 20,
+        "low_stock_count": 0,
+    }
+
+    hi = messages.shop_info_reply(info=info, language="hi")
+    assert "₹0" not in hi, hi
+    assert "नकद" in hi and "यूपीआई" not in hi and "उधार में दिया" not in hi, hi
+    assert "उधार बाकी कुछ नहीं" in hi, hi
+
+    mr = messages.shop_info_reply(info=info, language="mr")
+    assert "₹0" not in mr, mr
+    assert "उधारी बाकी काही नाही" in mr, mr
+
+    en = messages.shop_info_reply(info=info, language="en")
+    assert "₹0" not in en, en
+    assert "No customer credit outstanding" in en, en
+
+
+def test_the_shop_info_sentence_says_credit_given_and_credit_outstanding_as_two_things():
+    """A part-cash bill puts money on the khata; the sentence names that and the balance apart."""
+    from app import messages
+
+    info = {
+        "name": "Meghna Kirana Store",
+        "today_sales_count": 3,
+        "today_total_paise": 90000,
+        "today_cash_paise": 70000,
+        "today_upi_paise": 0,
+        "today_credit_paise": 20000,
+        "customer_credit_paise": 55000,
+        "product_count": 20,
+        "low_stock_count": 2,
+    }
+
+    hi = messages.shop_info_reply(info=info, language="hi")
+    assert "₹200 उधार में दिया" in hi, hi
+    assert "उधार बाकी ₹550" in hi, hi
+    assert "₹0" not in hi, hi
+    assert "₹700 नकद और ₹200 उधार में दिया" in hi, hi
+
+    en = messages.shop_info_reply(info=info, language="en")
+    assert "₹200 given on credit" in en, en
+    assert "Customer credit outstanding ₹550" in en, en
+    assert "₹0" not in en, en
+
+
+def test_a_day_with_no_sales_is_not_read_back_as_zero_sales():
+    from app import messages
+
+    info = {
+        "name": "Meghna Kirana Store",
+        "today_sales_count": 0,
+        "today_total_paise": 0,
+        "today_cash_paise": 0,
+        "today_upi_paise": 0,
+        "today_credit_paise": 0,
+        "customer_credit_paise": 0,
+        "product_count": 20,
+        "low_stock_count": 0,
+    }
+
+    hi = messages.shop_info_reply(info=info, language="hi")
+    assert "आज अभी कोई बिक्री नहीं हुई" in hi, hi
+    assert "0 बिक्री" not in hi, hi
+    assert "कुल ₹0" not in hi, hi
+
+
 def test_one_lost_pooled_connection_is_retried_once():
     """The pool is recycled, not pre-pinged, so a connection the pooler closed while idle reached the
     first read as an OperationalError and failed the whole turn. A read is retried once, never a write."""

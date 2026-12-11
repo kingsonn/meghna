@@ -111,32 +111,71 @@ def going_quiet(language: Language) -> str:
             "en": "Alright. Say Meghna when you need me."}[language]
 
 
+def _and_list(parts: list[str], language: Language) -> str:
+    """Spoken list: "₹100 नकद, ₹50 यूपीआई और ₹20 उधार", never a trailing comma."""
+    parts = [part for part in parts if part]
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    joiner = {"hi": " और ", "mr": " आणि ", "en": " and "}[language]
+    return ", ".join(parts[:-1]) + joiner + parts[-1]
+
+
 def shop_info_reply(*, info: dict, language: Language) -> str:
-    total = format_rupees(info["today_total_paise"], language)
-    credit = format_rupees(info["customer_credit_paise"], language)
-    cash = format_rupees(info.get("today_cash_paise", 0), language)
-    upi = format_rupees(info.get("today_upi_paise", 0), language)
-    on_book = format_rupees(info.get("today_credit_paise", 0), language)
+    """The shop's picture. Zero parts are skipped: "₹0 उधार" is not a fact the owner needs."""
+    count = int(info.get("today_sales_count", 0) or 0)
+    total_paise = int(info.get("today_total_paise", 0) or 0)
+    cash_paise = int(info.get("today_cash_paise", 0) or 0)
+    upi_paise = int(info.get("today_upi_paise", 0) or 0)
+    on_book_paise = int(info.get("today_credit_paise", 0) or 0)
+    credit_paise = int(info.get("customer_credit_paise", 0) or 0)
+    total = format_rupees(total_paise, language)
+    credit = format_rupees(credit_paise, language)
+    cash = format_rupees(cash_paise, language)
+    upi = format_rupees(upi_paise, language)
+    on_book = format_rupees(on_book_paise, language)
+    products = info["product_count"]
+    low = int(info.get("low_stock_count", 0) or 0)
     if language == "hi":
-        return (
-            f"{info['name']}। आज {info['today_sales_count']} बिक्री, कुल {total}। "
-            f"इसमें {cash} नकद, {upi} यूपीआई, {on_book} उधार। "
-            f"{info['product_count']} सामान सूची में, {info['low_stock_count']} का स्टॉक कम है। "
-            f"उधार बाकी {credit}।"
+        head = (f"{info['name']}। आज {count} बिक्री, कुल {total}।" if count
+                else f"{info['name']}। आज अभी कोई बिक्री नहीं हुई।")
+        split = _and_list(
+            [f"{cash} नकद" if cash_paise else "", f"{upi} यूपीआई" if upi_paise else "",
+             f"{on_book} उधार में दिया" if on_book_paise else ""],
+            language,
         )
+        split = f"इसमें {split}।" if split else ""
+        stock = (f"{products} सामान सूची में, {low} का स्टॉक कम है।" if low
+                 else f"{products} सामान सूची में, किसी का स्टॉक कम नहीं है।")
+        owed = f"उधार बाकी {credit}।" if credit_paise else "उधार बाकी कुछ नहीं।"
+        return " ".join(part for part in (head, split, stock, owed) if part)
     if language == "mr":
-        return (
-            f"{info['name']}. आज {info['today_sales_count']} विक्री, एकूण {total}. "
-            f"त्यात {cash} रोख, {upi} यूपीआय, {on_book} उधारी. "
-            f"यादीत {info['product_count']} वस्तू, {info['low_stock_count']} चा साठा कमी आहे. "
-            f"उधारी बाकी {credit}."
+        head = (f"{info['name']}. आज {count} विक्री, एकूण {total}." if count
+                else f"{info['name']}. आज अजून एकही विक्री झाली नाही.")
+        split = _and_list(
+            [f"{cash} रोख" if cash_paise else "", f"{upi} यूपीआय" if upi_paise else "",
+             f"{on_book} उधारीवर दिले" if on_book_paise else ""],
+            language,
         )
-    return (
-        f"{info['name']}. Today: {info['today_sales_count']} sales totalling {total} — "
-        f"{cash} cash, {upi} UPI, {on_book} on credit. "
-        f"{info['product_count']} products on the list, {info['low_stock_count']} low on stock. "
-        f"Customer credit outstanding {credit}."
+        split = f"त्यात {split}." if split else ""
+        stock = (f"यादीत {products} वस्तू, {low} चा साठा कमी आहे." if low
+                 else f"यादीत {products} वस्तू, कोणाचाही साठा कमी नाही.")
+        owed = f"उधारी बाकी {credit}." if credit_paise else "उधारी बाकी काही नाही."
+        return " ".join(part for part in (head, split, stock, owed) if part)
+    head = (f"{info['name']}. Today: {count} sales totalling {total}." if count
+            else f"{info['name']}. No sales yet today.")
+    split = _and_list(
+        [f"{cash} cash" if cash_paise else "", f"{upi} UPI" if upi_paise else "",
+         f"{on_book} given on credit" if on_book_paise else ""],
+        language,
     )
+    split = f"That is {split}." if split else ""
+    stock = (f"{products} products on the list, {low} low on stock." if low
+             else f"{products} products on the list, none low on stock.")
+    owed = (f"Customer credit outstanding {credit}." if credit_paise
+            else "No customer credit outstanding.")
+    return " ".join(part for part in (head, split, stock, owed) if part)
 
 
 def product_not_found(product_name: str | None, language: Language) -> str:

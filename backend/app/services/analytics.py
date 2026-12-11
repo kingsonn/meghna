@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import Customer, KhataEntry, Product, Purchase, Sale
+from app.models import Customer, KhataEntry, Product, Purchase, Sale, SaleHeader
 from app.schemas import (
     DashboardLowStock,
     DashboardResponse,
@@ -25,39 +25,73 @@ def _start_of_today() -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def today_summary(db: Session, shop_id: int) -> TodaySummary:
-    row = db.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.total_paise), 0)).where(
-            Sale.shop_id == shop_id, Sale.created_at >= _start_of_today()
-        )
-    ).one()
-    by_mode = {
-        mode: int(db.scalar(
-            select(func.coalesce(func.sum(Sale.total_paise), 0)).where(
-                Sale.shop_id == shop_id, Sale.created_at >= _start_of_today(), Sale.payment_mode == mode
+def _credit_given_since(db: Session, shop_id: int, since: datetime) -> int:
+    """What went on the khata since `since`: the charges are the only place credit is written.
+
+    A bill closed fully on khata, the unpaid rest of a part-cash bill and a plain "put it on the
+    khata" each write exactly one charge row (`services/sales.py`, `services/ledger.py`), so
+    counting charges counts every rupee once — a `payment_mode = 'credit'` bill is already one.
+    """
+    return int(
+        db.scalar(
+            select(func.coalesce(func.sum(KhataEntry.amount_paise), 0))
+            .select_from(KhataEntry)
+            .join(Customer, Customer.id == KhataEntry.customer_id)
+            .where(
+                KhataEntry.shop_id == shop_id,
+                KhataEntry.entry_type == "charge",
+                KhataEntry.created_at >= since,
             )
-        ) or 0)
-        for mode in ("cash", "upi", "credit")
-    }
-    return TodaySummary(count=int(row[0]), total_paise=int(row[1]), **{f"{k}_paise": v for k, v in by_mode.items()})
+        )
+        or 0
+    )
 
 
-def week_summary(db: Session, shop_id: int) -> TodaySummary:
-    since = _start_of_today() - timedelta(days=6)
-    row = db.execute(
-        select(func.count(Sale.id), func.coalesce(func.sum(Sale.total_paise), 0)).where(
+def _summary_since(db: Session, shop_id: int, since: datetime) -> TodaySummary:
+    """Bills, money and the cash/UPI/credit split over one window, all from the same start."""
+    bills, total = db.execute(
+        select(func.count(func.distinct(Sale.sale_id)), func.coalesce(func.sum(Sale.total_paise), 0)).where(
             Sale.shop_id == shop_id, Sale.created_at >= since
         )
     ).one()
     by_mode = {
         mode: int(db.scalar(
             select(func.coalesce(func.sum(Sale.total_paise), 0)).where(
-                Sale.shop_id == shop_id, Sale.created_at >= _start_of_today(), Sale.payment_mode == mode
+                Sale.shop_id == shop_id, Sale.created_at >= since, Sale.payment_mode == mode
             )
         ) or 0)
-        for mode in ("cash", "upi", "credit")
+        for mode in ("cash", "upi")
     }
-    return TodaySummary(count=int(row[0]), total_paise=int(row[1]), **{f"{k}_paise": v for k, v in by_mode.items()})
+    # Part of a bill can go on the khata while the bill itself is marked cash: that part never
+    # reached the till, so what was actually taken is the bill minus the charge it carries.
+    on_book = {
+        mode: int(db.scalar(
+            select(func.coalesce(func.sum(KhataEntry.amount_paise), 0))
+            .select_from(KhataEntry)
+            .join(SaleHeader, SaleHeader.id == KhataEntry.sale_id)
+            .where(
+                SaleHeader.shop_id == shop_id,
+                SaleHeader.created_at >= since,
+                SaleHeader.payment_mode == mode,
+            )
+        ) or 0)
+        for mode in ("cash", "upi")
+    }
+    return TodaySummary(
+        count=int(bills),
+        total_paise=int(total),
+        cash_paise=max(0, by_mode["cash"] - on_book["cash"]),
+        upi_paise=max(0, by_mode["upi"] - on_book["upi"]),
+        credit_paise=_credit_given_since(db, shop_id, since),
+    )
+
+
+def today_summary(db: Session, shop_id: int) -> TodaySummary:
+    return _summary_since(db, shop_id, _start_of_today())
+
+
+def week_summary(db: Session, shop_id: int) -> TodaySummary:
+    return _summary_since(db, shop_id, _start_of_today() - timedelta(days=6))
 
 
 def recent_sales(db: Session, shop_id: int, limit: int = 8) -> list[SaleOut]:
