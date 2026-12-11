@@ -153,10 +153,16 @@ function Counter() {
     const live = liveRef.current;
     if (live?.connected) {
       // The socket hears the microphone itself: the server's STT decides when the sentence ended,
-      // so there is no clip and no Web Speech ear competing for the mic.
+      // so there is no clip and no Web Speech ear competing for the mic. A failed capture (a
+      // reloaded page whose audio context cannot unlock yet) falls through to the clip path
+      // instead of throwing the turn away — the owner must never be left on a dead 'listening'.
       setPhase('listening');
       earRef.current?.setMode('off');
-      if (await live.startCapture()) return;
+      try {
+        if (await live.startCapture()) return;
+      } catch {
+        // fall through to the clip path
+      }
     }
     const microphone = microphoneRef.current;
     if (!microphone) {

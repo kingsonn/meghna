@@ -313,7 +313,10 @@ export class LiveVoice {
     if (!this.context || this.context.state === 'closed') this.context = audioContext();
     const context = this.context;
     if (!context) return false;
-    if (context.state === 'suspended') await context.resume();
+    // A page reloaded without a tap has no activation yet: the context comes up suspended and the
+    // resume rejects. Catch it — the tap's own beep context unlocks the page, and the next turn
+    // resumes this one — instead of throwing out of the turn and leaving the ear dead on 'listening'.
+    if (context.state === 'suspended') await context.resume().catch(() => undefined);
 
     this.source = context.createMediaStreamSource(this.mic);
     this.pending = [];
@@ -426,6 +429,10 @@ export class LiveVoice {
     }
     const context = this.playContext;
     if (!context) return;
+    // Same rule as beep.ts: after a reload a wake word can start a turn with no gesture in this
+    // page, so the first reply lands in a suspended context — scheduled but silent, and its
+    // sources never end. Resume on every chunk; a running context resumes instantly.
+    if (context.state === 'suspended') void context.resume().catch(() => undefined);
     const samples = buffer.byteLength / 2;
     if (samples === 0) return;
     const view = new DataView(buffer);
