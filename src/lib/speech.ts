@@ -30,6 +30,16 @@ let settle: (() => void) | null = null;
 /** The sentence being spoken right now: asked for again it is the same sentence, not a new one. */
 let nowPlaying: { slot: string; promise: Promise<boolean> } | null = null;
 
+/** One `[voice]` line per stage of the spoken path, so a silent reply shows where it stopped. */
+function trace(stage: string, detail?: Record<string, unknown>) {
+  if (detail) console.info(`[voice] ${stage}`, detail);
+  else console.info(`[voice] ${stage}`);
+}
+
+function seconds(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
 function hush() {
   nowPlaying = null;
   generation += 1;
@@ -37,8 +47,10 @@ function hush() {
     const source = speakSource;
     speakSource = null;
     source.onended = null;
+    trace('line stopped before it ended');
     try {
       source.stop();
+      source.disconnect();
     } catch {
       // already stopped
     }
@@ -71,15 +83,22 @@ async function audioFor(text: string, language: Language): Promise<Blob | null> 
   if (known) return known;
 
   const pending = (async (): Promise<Blob | null> => {
+    const sentAt = Date.now();
     try {
       const response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, language }),
       });
-      if (!response.ok) return null;
-      return await response.blob();
-    } catch {
+      if (!response.ok) {
+        trace('tts refused', { status: response.status, ms: Date.now() - sentAt });
+        return null;
+      }
+      const blob = await response.blob();
+      trace('tts audio', { bytes: blob.size, type: blob.type, ms: Date.now() - sentAt });
+      return blob;
+    } catch (error) {
+      trace('tts failed', { error: String(error), ms: Date.now() - sentAt });
       return null;
     }
   })();
@@ -113,26 +132,45 @@ export async function prefetch(text: string, language: Language): Promise<void> 
  */
 async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Promise<boolean | null> {
   const context = voiceAudioContext();
-  if (!context) return null;
+  if (!context) {
+    trace('no voice graph in this browser, using the media element');
+    return null;
+  }
 
   let buffer: AudioBuffer;
   try {
     buffer = await context.decodeAudioData(await blob.arrayBuffer());
-  } catch {
+  } catch (error) {
+    trace('decode failed, using the media element', { bytes: blob.size, error: String(error) });
     return null;
   }
   if (mine !== generation) return false;
 
   // A reloaded page with no touch leaves the graph suspended; resume on every line, as the socket
   // does with every chunk. Starting a source on a graph that is still suspended is silent forever.
+  const before = context.state;
   await context.resume().catch(() => undefined);
-  if (context.state !== 'running') return null;
+  if (context.state !== 'running') {
+    trace('voice graph will not run, using the media element', { before, after: context.state });
+    return null;
+  }
 
   return await new Promise<boolean>((resolve) => {
     const source = context.createBufferSource();
     source.buffer = buffer;
+    // A source that is never connected to the destination plays into nothing, and still fires
+    // `onended`: the counter revealed "बोल रही हूँ" over silence and the line finished unheard.
+    // Wired first, started second.
+    source.connect(context.destination);
+    const startedAt = context.currentTime;
     source.onended = () => {
       if (speakSource === source) speakSource = null;
+      trace('line ended', {
+        seconds: seconds(buffer.duration),
+        played: seconds(context.currentTime - startedAt),
+        graph: context.state,
+      });
+      source.disconnect();
       resolve(true);
     };
     speakSource = source;
@@ -141,11 +179,13 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
       source.onended = null;
       try {
         source.stop();
+        source.disconnect();
       } catch {
         // already stopped
       }
       resolve(false);
     };
+    trace('line playing', { seconds: seconds(buffer.duration), graph: context.state });
     // The words leave the speaker from this instant: that is when the counter may say it is
     // speaking, never the instant the request went up.
     onStart?.();
@@ -167,12 +207,22 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
 async function speakNow(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   hush();
   const mine = generation;
+  const askedAt = Date.now();
+  trace('line asked', { chars: text.length, language });
   const blob = await audioFor(text, language);
-  if (!blob || mine !== generation) return false;
+  if (!blob || mine !== generation) {
+    trace('line dropped before it played', { gotAudio: Boolean(blob), superseded: mine !== generation });
+    return false;
+  }
+  trace('audio ready', { bytes: blob.size, ms: Date.now() - askedAt });
 
   const played = await playOnVoice(blob, mine, onStart);
-  if (played !== null) return played;
+  if (played !== null) {
+    trace('line finished', { heard: played });
+    return played;
+  }
 
+  trace('falling back to a media element', { bytes: blob.size });
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   player = audio;
@@ -195,12 +245,22 @@ async function speakNow(text: string, language: Language, onStart?: () => void):
       resolve();
     };
     settle = done;
-    audio.onended = done;
-    audio.onerror = done;
+    audio.onended = () => {
+      trace('media line ended');
+      done();
+    };
+    audio.onerror = () => {
+      trace('media line failed to load', { bytes: blob.size });
+      done();
+    };
     void audio
       .play()
-      .then(() => onStart?.())
-      .catch(() => {
+      .then(() => {
+        trace('media line playing');
+        onStart?.();
+      })
+      .catch((error) => {
+        trace('media element refused to play', { error: String(error) });
         started = false;
         done();
       });
@@ -241,7 +301,11 @@ export function useSpeech() {
   }, [enabled]);
 
   const speak = useCallback((text: string, language: Language, onStart?: () => void) => {
-    if (!enabledRef.current || !text.trim()) return;
+    if (!enabledRef.current) {
+      trace('line skipped: the on/off switch is off');
+      return;
+    }
+    if (!text.trim()) return;
     current = play(text, language, onStart).catch(() => false);
   }, []);
 
@@ -251,7 +315,11 @@ export function useSpeech() {
    */
   const speakAsync = useCallback(
     async (text: string, language: Language, onStart?: () => void): Promise<boolean> => {
-      if (!enabledRef.current || !text.trim()) return false;
+      if (!enabledRef.current) {
+        trace('line skipped: the on/off switch is off');
+        return false;
+      }
+      if (!text.trim()) return false;
       current = play(text, language, onStart).catch(() => false);
       return current;
     },

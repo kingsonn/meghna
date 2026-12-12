@@ -566,9 +566,15 @@ export class LiveVoice {
     // Same rule as beep.ts: after a reload a wake word can start a turn with no gesture in this
     // page, so the first reply lands in a suspended context — scheduled but silent, and its
     // sources never end. Resume on every chunk; a running context resumes instantly.
-    if (context.state === 'suspended') void context.resume().catch(() => undefined);
+    if (context.state === 'suspended') {
+      console.info('[voice] socket chunk arrived on a suspended graph, resuming it');
+      void context.resume().catch(() => undefined);
+    }
     const samples = buffer.byteLength / 2;
     if (samples === 0) return;
+    if (this.playing === 0) {
+      console.info('[voice] socket reply audio', { bytes: buffer.byteLength, graph: context.state });
+    }
     const view = new DataView(buffer);
     const audio = context.createBuffer(1, samples, SAMPLE_RATE);
     const channel = audio.getChannelData(0);
