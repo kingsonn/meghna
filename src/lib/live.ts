@@ -117,6 +117,10 @@ export class LiveVoice {
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   private streaming = false;
+  /** Resolves the moment the graph delivers its first microphone buffer after a start. */
+  private frameWaiter: (() => void) | null = null;
+  /** The capture that is being built right now, so two callers share one graph. */
+  private starting: Promise<boolean> | null = null;
 
   private playContext: AudioContext | null = null;
   private playHead = 0;
@@ -312,9 +316,38 @@ export class LiveVoice {
     return true;
   }
 
+  /**
+   * True once a microphone buffer has actually reached the graph since this call. The counter says
+   * "listening" on this, not on a graph that was merely built: a suspended context builds one that
+   * can never hear a word.
+   */
+  waitForFrame(deadlineMs: number): Promise<boolean> {
+    if (!this.streaming) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const timer = window.setTimeout(() => {
+        this.frameWaiter = null;
+        resolve(false);
+      }, deadlineMs);
+      this.frameWaiter = () => {
+        window.clearTimeout(timer);
+        resolve(true);
+      };
+    });
+  }
+
   /** Starts streaming the microphone. False when the browser refuses the mic. */
   async startCapture(): Promise<boolean> {
     if (this.streaming) return true;
+    // A turn settling and a tap can both ask in the same breath; one graph, one getUserMedia.
+    if (!this.starting) {
+      this.starting = this.beginCapture().finally(() => {
+        this.starting = null;
+      });
+    }
+    return this.starting;
+  }
+
+  private async beginCapture(): Promise<boolean> {
     if (!this.connected) return false;
     if (!navigator.mediaDevices?.getUserMedia) return false;
     if (this.mic && this.mic.getAudioTracks().every((track) => track.readyState === 'ended')) {
@@ -332,7 +365,14 @@ export class LiveVoice {
     } catch {
       return false;
     }
-    if (!this.context || this.context.state === 'closed') this.context = audioContext();
+    if (!this.context || this.context.state === 'closed') {
+      this.context = audioContext();
+      // The old graph went with the old context.
+      this.source = null;
+      this.worklet = null;
+      this.processor = null;
+      this.mute = null;
+    }
     const context = this.context;
     if (!context) return false;
     // A page reloaded without a tap has no activation yet: the context comes up suspended, the
@@ -342,48 +382,69 @@ export class LiveVoice {
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
     if (context.state !== 'running') return false;
 
-    try {
-      this.source = context.createMediaStreamSource(this.mic);
-    } catch {
-      this.releaseMic();
-      return false;
+    // Built once and kept across sleeps: a wake opens the tap on a graph that is already wired
+    // instead of a getUserMedia, a source, a worklet node and a module fetch per tap. Reconnecting
+    // the same pair is a no-op, so this is safe on every start.
+    if (!this.source) {
+      try {
+        this.source = context.createMediaStreamSource(this.mic);
+      } catch {
+        this.releaseMic();
+        return false;
+      }
     }
     this.pending = [];
     this.pendingLength = 0;
-    // The worklet runs on the audio thread: a React render or a camera frame can no longer delay
-    // the microphone. ScriptProcessor stays only as the fallback for a browser without worklets.
-    this.worklet = await this.openWorklet(context);
+    if (!this.worklet) this.worklet = await this.openWorklet(context);
     if (this.worklet) {
-      this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
-        if (!this.streaming) return;
-        this.push(event.data, context.sampleRate);
-      };
+      // The worklet runs on the audio thread: a React render or a camera frame can no longer delay
+      // the microphone. ScriptProcessor stays only as the fallback for a browser without worklets.
+      if (!this.worklet.port.onmessage) {
+        this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+          if (!this.streaming) return;
+          this.push(event.data, context.sampleRate);
+        };
+      }
       this.source.connect(this.worklet);
-      // A worklet node is only pulled while it is connected to a destination; a muted gain keeps it
-      // silent and keeps the graph alive.
-      const mute = context.createGain();
-      mute.gain.value = 0;
-      this.worklet.connect(mute);
-      mute.connect(context.destination);
-      this.mute = mute;
+      if (!this.mute) {
+        // A worklet node is only pulled while it is connected to a destination; a muted gain keeps
+        // it silent and keeps the graph alive between listens.
+        this.mute = context.createGain();
+        this.mute.gain.value = 0;
+        this.worklet.connect(this.mute);
+        this.mute.connect(context.destination);
+      }
+      this.gate(true);
     } else {
-      this.processor = context.createScriptProcessor(PROCESSOR_BLOCK, 1, 1);
-      this.processor.onaudioprocess = (event) => {
-        if (!this.streaming) return;
-        const chunk = new Float32Array(PROCESSOR_BLOCK);
-        chunk.set(event.inputBuffer.getChannelData(0).subarray(0, PROCESSOR_BLOCK));
-        this.push(chunk, context.sampleRate);
-      };
+      if (!this.processor) {
+        this.processor = context.createScriptProcessor(PROCESSOR_BLOCK, 1, 1);
+        this.processor.onaudioprocess = (event) => {
+          if (!this.streaming) return;
+          const chunk = new Float32Array(PROCESSOR_BLOCK);
+          chunk.set(event.inputBuffer.getChannelData(0).subarray(0, PROCESSOR_BLOCK));
+          this.push(chunk, context.sampleRate);
+        };
+      }
       this.source.connect(this.processor);
       // A ScriptProcessor only runs while connected to a destination; a muted gain keeps it silent.
-      const mute = context.createGain();
-      mute.gain.value = 0;
-      this.processor.connect(mute);
-      mute.connect(context.destination);
-      this.mute = mute;
+      if (!this.mute) {
+        this.mute = context.createGain();
+        this.mute.gain.value = 0;
+        this.processor.connect(this.mute);
+        this.mute.connect(context.destination);
+      }
     }
     this.streaming = true;
     return true;
+  }
+
+  /** Opens or closes the worklet's tap without tearing the graph down. */
+  private gate(open: boolean): void {
+    try {
+      this.worklet?.port.postMessage({ type: 'gate', open });
+    } catch {
+      // the node went with its context
+    }
   }
 
   private async openWorklet(context: AudioContext): Promise<AudioWorkletNode | null> {
@@ -399,6 +460,11 @@ export class LiveVoice {
 
   /** Buffers mic audio and hands the socket one 60 ms frame at a time. */
   private push(chunk: Float32Array, rate: number): void {
+    if (this.frameWaiter) {
+      const waiter = this.frameWaiter;
+      this.frameWaiter = null;
+      waiter();
+    }
     this.pending.push(chunk);
     this.pendingLength += chunk.length;
     const frame = Math.round((rate * FRAME_MS) / 1000);
@@ -434,33 +500,21 @@ export class LiveVoice {
     if (this.pendingLength > 0 && this.context) this.flush(this.context.sampleRate);
     this.pending = [];
     this.pendingLength = 0;
-    if (this.processor) {
-      this.processor.onaudioprocess = null;
-      this.processor.disconnect();
-      this.processor = null;
-    }
-    if (this.worklet) {
-      this.worklet.port.onmessage = null;
-      this.worklet.disconnect();
-      this.worklet = null;
-    }
-    this.mute?.disconnect();
-    this.mute = null;
-    this.source?.disconnect();
-    this.source = null;
+    this.frameWaiter = null;
+    // Close the tap and keep the wiring: the source, the worklet (or the fallback processor) and
+    // the muted gain stay connected, so the next listen is one gate message instead of a
+    // getUserMedia, a module fetch and a fresh node graph.
+    this.gate(false);
   }
 
   /**
-   * Sleeps the graph without closing the device: the stream and the socket stay, the audio engine is
-   * suspended, so a wake is a resume instead of a cold getUserMedia (200-800 ms on a phone, longer
-   * right after a call). `releaseMic` is the fallback for when the device has to go back.
+   * Sleeps the counter without closing a thing: the socket stays, the stream stays, the graph stays
+   * wired and merely stops posting, and the audio engine keeps running. A wake is then a gate
+   * opening, so the very next microphone buffer reaches the server. `releaseMic` is what gives the
+   * device back when the Web Speech ear needs it.
    */
   sleep(): void {
     this.stopCapture();
-    const context = this.context;
-    if (!context || context.state !== 'running') return;
-    // Nothing pulls the graph while nobody is listening; a suspended context costs no battery.
-    void context.suspend().catch(() => undefined);
   }
 
   /**
@@ -470,6 +524,8 @@ export class LiveVoice {
    */
   releaseMic(): void {
     this.stopCapture();
+    this.source?.disconnect();
+    this.source = null;
     this.mic?.getTracks().forEach((track) => track.stop());
     this.mic = null;
   }
@@ -549,6 +605,20 @@ export class LiveVoice {
     }
     this.reconnectAttempt = 0;
     this.stopCapture();
+    if (this.worklet) {
+      this.worklet.port.onmessage = null;
+      this.worklet.disconnect();
+      this.worklet = null;
+    }
+    if (this.processor) {
+      this.processor.onaudioprocess = null;
+      this.processor.disconnect();
+      this.processor = null;
+    }
+    this.mute?.disconnect();
+    this.mute = null;
+    this.source?.disconnect();
+    this.source = null;
     this.hush();
     void this.playContext?.close().catch(() => undefined);
     this.playContext = null;

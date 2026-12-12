@@ -226,9 +226,18 @@ export class Ear {
    * A tap or a return to the tab is a fresh chance at the microphone: the browser may hand it back
    * after a gesture or a resume, even when the last attempt was refused.
    */
-  reset() {
+  /**
+   * Clears a refusal without starting anything. A tap or a wake calls this when the socket is about
+   * to own the microphone: the ear must be ready, but a recognizer started now would be aborted two
+   * lines later, which is exactly the churn that made a back-to-back wake slow and flaky.
+   */
+  unblock() {
     this.blocked = false;
     this.restarts = 0;
+  }
+
+  reset() {
+    this.unblock();
     this.ensure();
   }
 

@@ -497,7 +497,7 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
         # Accept first: closing an unaccepted socket fails the HTTP handshake (403) instead of
         # delivering the 1013 close the browser uses as its "no live voice" signal.
         await websocket.accept()
-        await websocket.close(code=1013)
+        await websocket.close(code=1013, reason="voice off")
         return
 
     token = DEVICE_ID.set(device or None)
@@ -521,7 +521,10 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
     if not VOICE_CONNECTIONS.acquire(shop_id):
         await websocket.accept()
         logger.info("voice socket refused: shop %s already has %s open", shop_id, VOICE_CONNECTIONS.count(shop_id))
-        await websocket.close(code=1013)
+        # "busy", not "refused": the session and the device are fine, the slot is taken — usually by
+        # the socket of the page that was just reloaded. The browser retries the same session instead
+        # of spending a new one, and the stale slot frees itself within the keep-alive timeout.
+        await websocket.close(code=1013, reason="busy")
         return
 
     await websocket.accept()

@@ -33,6 +33,8 @@ const SESSION_KEY = 'meghna.session';
 const FIRST_FRAME_MS = 8000;
 /** How long a listen waits for a socket that is already handshaking before it falls back to a clip. */
 const WAKE_HANDSHAKE_MS = 600;
+/** How long a started capture may go without delivering a microphone buffer before it is refused. */
+const LISTEN_FRAME_MS = 700;
 /**
  * How long a sleeping counter keeps the microphone open for a quick wake. A wake inside this window
  * reuses the warm stream; past it the device goes back to the Web Speech ear, which is what hears the
@@ -191,8 +193,14 @@ function Counter() {
       // instead of throwing the turn away — the owner must never be left on a dead 'listening'.
       try {
         if (await live.startCapture()) {
-          setPhase('listening');
-          return;
+          // The graph is built, but a built graph is not a hearing one: on a reloaded phone the
+          // context can be suspended and pull nothing. 'listening' is said on the first real
+          // microphone buffer, and a graph that never delivers is handed back instead of parked on.
+          if (await live.waitForFrame(LISTEN_FRAME_MS)) {
+            setPhase('listening');
+            return;
+          }
+          live.stopCapture();
         }
       } catch {
         // fall through to the clip path
@@ -200,8 +208,13 @@ function Counter() {
     }
     setPhase('listening');
     // The socket could not take the mic, so the page is back to needing one touch. Give the ear back
-    // before the clip attempt: Web Speech hears a sentence with no activation at all.
-    if (earSupported) earRef.current?.setMode('dictate');
+    // before the clip attempt: Web Speech hears a sentence with no activation at all. `reset` is what
+    // clears a refusal the ear took on the reload, and it is only reached on this fallback — the
+    // socket path must never start a recognizer it would kill again.
+    if (earSupported) {
+      earRef.current?.reset();
+      earRef.current?.setMode('dictate');
+    }
     const microphone = microphoneRef.current;
     if (!microphone) {
       refuseMic();
@@ -422,12 +435,27 @@ function Counter() {
         void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
       },
       onTrace: () => undefined,
-      onDrop: (_reason, refused) => {
+      onDrop: (reason, refused) => {
         if (liveRef.current === live) liveRef.current = null;
         if (!refused) {
           // A phone that changed network, or a tab that was backgrounded, gets its socket back on
           // a backoff instead of spending the rest of the visit on the slower HTTP path.
           window.setTimeout(() => void ensureLiveRef.current(), 1200);
+          return;
+        }
+        // 1013 "voice off" is a deploy-time state, not this phone's: the HTTP turn path carries the
+        // shift and a reload once the key is back picks the socket up. Retrying would only loop.
+        if (/voice off/i.test(reason)) return;
+        // 1013 "busy" is the shop's connection slots, almost always the socket of the page this one
+        // replaced. The session is still good, so wait for that stale slot to time out and retry it;
+        // minting a fresh session would spend the conversation and free nothing.
+        if (/busy/i.test(reason)) {
+          const wait = Math.max(1500, liveBackoffMs.current);
+          liveBackoffMs.current = Math.min(wait * 2, 10000);
+          window.setTimeout(() => {
+            liveRetryAt.current = 0;
+            void ensureLiveRef.current();
+          }, wait);
           return;
         }
         // The server accepted the socket and then shut it: this phone's session or device is not
@@ -506,8 +534,13 @@ function Counter() {
       if (await ensureLive()) {
         const live = liveRef.current;
         if (live?.connected && (await live.startCapture())) {
-          setPhase(mode);
-          return;
+          // 'followup'/'listening' only once a microphone buffer is really moving: the same rule as
+          // a fresh listen, so a graph that cannot pull does not leave the ball claiming to hear.
+          if (await live.waitForFrame(LISTEN_FRAME_MS)) {
+            setPhase(mode);
+            return;
+          }
+          live.stopCapture();
         }
       }
       if (!earSupported || earBlocked) {
@@ -559,7 +592,11 @@ function Counter() {
     asleepRef.current = false;
     window.clearTimeout(sleepWarmRef.current);
     sleepWarmRef.current = 0;
-    earRef.current?.reset();
+    // The ear is not reset here: a reset builds and starts a recognizer, and the next line takes the
+    // microphone for the socket listen and kills it again — the churn that made every wake pay a
+    // recognizer start and made the following wake word flaky. `unblock` clears a refusal the ear
+    // took on a reload, so it can be re-armed the moment a listen actually needs it.
+    earRef.current?.unblock();
     setEarBlocked(false);
     try {
       primeAudio();
@@ -650,11 +687,22 @@ function Counter() {
     // of the shift on the strength of one old error.
     const wake = () => {
       if (document.visibilityState !== 'visible') return;
+      // A live listen owns the microphone: resetting the ear here would build a recognizer that
+      // fights the capture graph for the device. Only an idle counter is re-armed.
+      const phase = phaseRef.current;
+      if (phase !== 'awake' && phase !== 'asleep') return;
       earRef.current?.reset();
       setEarBlocked(false);
     };
+    // A reload must not leave its socket behind: a shop admits three, and a leftover connection is
+    // what met a reloaded page with 1013. A close frame frees the slot before the next page asks.
+    const leave = () => liveRef.current?.close();
     document.addEventListener('visibilitychange', wake);
-    return () => document.removeEventListener('visibilitychange', wake);
+    window.addEventListener('pagehide', leave);
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('pagehide', leave);
+    };
   }, []);
 
   useEffect(() => {
@@ -691,8 +739,10 @@ function Counter() {
   }, [ensureSession, startCamera]);
 
   const onTap = useCallback(() => {
-    // A tap is the one gesture a refused microphone can be reopened from, so it re-arms the ear.
-    earRef.current?.reset();
+    // A tap is the one gesture a refused microphone can be reopened from, so it clears the ear's
+    // refusal. It does not start a recognizer: the listen below takes the microphone for the socket,
+    // and a recognizer built here would be killed by that handover on every single tap.
+    earRef.current?.unblock();
     setEarBlocked(false);
     // The same gesture is what a reloaded page lacks: resume every audio graph now, while it is
     // still inside the event, so the listen below runs instead of parking on a suspended context.
