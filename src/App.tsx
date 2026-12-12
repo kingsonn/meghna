@@ -643,9 +643,18 @@ function Counter() {
       wakeFromSleep();
       return;
     }
-    if (now === 'listening' && microphoneRef.current?.finishNow()) {
-      // A clip is recording: the tap means "that was my sentence", not "go to sleep".
-      return;
+    if (now === 'listening') {
+      if (microphoneRef.current?.finishNow()) {
+        // A clip is recording: the tap means "that was my sentence", not "go to sleep".
+        return;
+      }
+      if (!liveRef.current?.capturing && !earSupported) {
+        // The phase outlived the microphone (a reload, or a call that ended the stream) and this
+        // phone has no Web Speech ear: the tap is the retry, not the sleep, or the counter would
+        // sit on a dead listen and every later tap would only put it further to sleep.
+        void listenForCommand();
+        return;
+      }
     }
     if (now === 'awake') {
       // Nothing is being heard yet (a fresh page, or a microphone that refused): the tap starts a
@@ -657,7 +666,7 @@ function Counter() {
     // An awake counter — listening, or just after an answer: one tap puts it to sleep. While it is
     // speaking the same tap stops the sentence and the reply with it.
     goToSleep();
-  }, [awake, goToSleep, wakeFromSleep]);
+  }, [awake, goToSleep, listenForCommand, wakeFromSleep]);
 
   const effective: TurnStatus =
     phase === 'listening'
