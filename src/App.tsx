@@ -803,28 +803,34 @@ function Counter() {
     <main className={`one-button${cameraOn ? ' is-camera' : ''}`} data-phase={phase}>
       <video ref={videoRef} className="camera" playsInline muted autoPlay aria-hidden="true" hidden={!cameraOn} />
 
+      {/* One control and it is the whole screen: a thumb finds it without looking. The ball is
+          still the light the eye follows, with its words on it, and is decoration to a reader. */}
       <button
         type="button"
-        className={`orb${live ? ' is-live' : ''}`}
+        className="screen-tap"
         data-status={effective}
         aria-label={phase === 'asleep' ? copy.orbAsleep : live ? copy.micRecording : copy.orbHint}
         aria-pressed={live}
         disabled={phase === 'thinking'}
         onClick={onTap}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-          <path
-            d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.9l1.3-2h4.6l1.3 2h1.9A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-9Z"
-            strokeLinejoin="round"
-          />
-          <circle cx="12" cy="12.5" r="3.4" />
-          <path d="M7 12.5a5 5 0 0 0 10 0" strokeLinecap="round" />
-        </svg>
-        <span className="orb-name">{copy.orbName}</span>
-        <span className="orb-label" aria-live="polite">
-          {phaseLabel}
+        <span className={`orb${live ? ' is-live' : ''}`} aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path
+              d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.9l1.3-2h4.6l1.3 2h1.9A2.5 2.5 0 0 1 20 8.5v9A2.5 2.5 0 0 1 17.5 20h-11A2.5 2.5 0 0 1 4 17.5v-9Z"
+              strokeLinejoin="round"
+            />
+            <circle cx="12" cy="12.5" r="3.4" />
+            <path d="M7 12.5a5 5 0 0 0 10 0" strokeLinecap="round" />
+          </svg>
+          <span className="orb-name">{copy.orbName}</span>
+          <span className="orb-label">{phaseLabel}</span>
         </span>
       </button>
+      {/* The word on the ball, said by the screen reader whenever the counter changes. */}
+      <span className="sr-only" aria-live="polite">
+        {phaseLabel}
+      </span>
     </main>
   );
 }
@@ -855,13 +861,12 @@ export default function App() {
   if (failed) {
     return (
       <main className="gate">
+        <button type="button" className="screen-tap" aria-label="फिर कोशिश करें" onClick={load} />
         <p className="gate-mark">मेघना</p>
         <p className="gate-prompt" role="alert">
           सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।
         </p>
-        <button type="button" className="gate-choice" onClick={load}>
-          फिर कोशिश करें
-        </button>
+        <p className="gate-hint">फिर कोशिश करें</p>
       </main>
     );
   }
@@ -869,6 +874,7 @@ export default function App() {
   if (!status) {
     return (
       <main className="gate" aria-busy="true">
+        <button type="button" className="screen-tap" aria-label="लोड हो रहा है" onClick={load} />
         <p className="gate-mark">मेघना</p>
         <p className="gate-prompt" aria-live="polite">
           …

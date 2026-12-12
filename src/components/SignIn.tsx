@@ -1,11 +1,12 @@
 /**
- * The door: one orange button that fills the screen, and after it nothing but the voice.
+ * The door: one orange ball, and a tap anywhere on the screen is the only control it has.
  *
- * A phone this shop already signed in goes straight to its PIN pad. A new device or a new shop
- * hears the welcome once, gives permission for microphone and camera, then says — or taps — the
- * language it speaks, a second language, the mobile number, a name and a PIN. Every question is
- * spoken in Sarvam's voice while the microphone is already open, a beep marks the moment to speak,
- * and every answer is read back before the door moves on.
+ * A phone this shop already signed in goes straight to its PIN question. A new device or a new shop
+ * hears the welcome once, gives permission for microphone and camera, then says the language it
+ * speaks, a second language, the mobile number, a name and a PIN. Every question is spoken in
+ * Sarvam's voice while the microphone is already open, a beep marks the moment to speak, and every
+ * answer is read back before the door moves on. A tap never answers a question, it says the question
+ * again: with one control, a person who did not catch it has nowhere else to press.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -23,7 +24,6 @@ import {
 import { Microphone } from '../lib/capture';
 import { playListen, playTap, primeAudio } from '../lib/beep';
 import {
-  LANGUAGES,
   languageEntry,
   matchSpokenLanguage,
   spokenDigits,
@@ -191,13 +191,13 @@ const WORDS: Record<Language, Words> = {
   },
 };
 
-/** How many digits a mobile number and a PIN have. One place, so the keypad and the guards agree. */
+/** How many digits a mobile number and a PIN have. One place, so the door and the voice agree. */
 const PHONE_DIGITS = 10;
 const PIN_DIGITS = 4;
 /** How long one question waits for an answer, and how long a pause ends it. */
 const LISTEN_MS = 8000;
 const PAUSE_MS = 750;
-/** The steps that ask a question and open the ear (the PIN steps listen alongside the keypad). */
+/** The steps that ask a question and open the ear. */
 const ASKING: Step[] = ['lang1', 'lang2', 'phone', 'name', 'pin', 'pin2', 'enter'];
 
 function MicGlyph() {
@@ -211,51 +211,6 @@ function MicGlyph() {
         strokeLinecap="round"
       />
     </svg>
-  );
-}
-
-/** The pad: ten digits spread over the screen, erase and next, one equal cell each. */
-function DigitPad(props: {
-  dotCount: number;
-  value: string;
-  onDigit: (digit: string) => void;
-  onBack: () => void;
-  onDone: () => void;
-  doneLabel: string;
-  backLabel: string;
-  groupLabel: string;
-}) {
-  const { dotCount, value, onDigit, onBack, onDone, doneLabel, backLabel, groupLabel } = props;
-  return (
-    <div className="gate-pad is-full">
-      <div className="gate-dots" aria-hidden="true">
-        {Array.from({ length: dotCount }, (_, index) => (
-          <span key={index} className={index < value.length ? 'is-set' : ''} />
-        ))}
-      </div>
-      <div className="gate-keys" role="group" aria-label={groupLabel}>
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
-          <button key={digit} type="button" className="gate-key" onClick={() => onDigit(digit)}>
-            {digit}
-          </button>
-        ))}
-        <button type="button" className="gate-key is-quiet" onClick={onBack} aria-label={backLabel}>
-          ⌫
-        </button>
-        <button type="button" className="gate-key" onClick={() => onDigit('0')}>
-          0
-        </button>
-        <button
-          type="button"
-          className="gate-key is-go"
-          onClick={onDone}
-          disabled={value.length !== dotCount}
-          aria-label={doneLabel}
-        >
-          ✓
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -314,7 +269,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const [asking, setAsking] = useState(false);
   const [access, setAccess] = useState<MediaAccess | null>(null);
   const [token, setToken] = useState<string | null>(null);
-  const [entry, setEntry] = useState('');
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [firstPin, setFirstPin] = useState('');
@@ -403,7 +357,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     primeAudio();
     setNote('');
     setHeard('');
-    setEntry('');
     setNudge('');
     setAttempt(0);
     setStep('open');
@@ -524,9 +477,8 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     }
   };
 
-  /** One answer, from a tap or from the voice, and the read-back that follows it. */
+  /** One answer, from the voice, and the read-back that follows it. */
   const acceptDigits = async (at: Step, digits: string) => {
-    setEntry('');
     setHeard('');
     setNote('');
     setNudge('');
@@ -551,25 +503,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     await doLogin(digits);
   };
 
-  const typeDigit = (digit: string) => {
-    if (busy) return;
-    playTap();
-    // A person tapping is not a person speaking: the ear closes so the two answers cannot collide.
-    quieten();
-    const want = step === 'phone' ? PHONE_DIGITS : PIN_DIGITS;
-    const next = (entry + digit).slice(0, want);
-    setEntry(next);
-    if (next.length === want) void acceptDigits(step, next);
-  };
-
-  const typeBack = () => {
-    if (busy) return;
-    playTap();
-    quieten();
-    setEntry(entry.slice(0, -1));
-  };
-
-  /** A tap on one third of the screen answers the language question, exactly as the voice does. */
+  /** The language the voice named is the answer, and it closes the question like a spoken word. */
   const chooseLanguage = async (picked: Language) => {
     if (busy || step === 'door') return;
     quieten();
@@ -594,9 +528,23 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
   /** A miss speaks one short line and the ear opens again; the whole question is not put behind it. */
   const again = (line: string) => {
-    setEntry('');
     setNote(line);
     retry.current = line;
+    setAttempt((count) => count + 1);
+  };
+
+  /**
+   * A tap anywhere says the question again, whole: the screen is the only control the door has, so a
+   * thumb that is not sure what it just heard can ask once more without hunting for a button.
+   */
+  const retap = () => {
+    if (busy || step === 'door' || step === 'open' || step === 'allow') return;
+    playTap();
+    quieten();
+    retry.current = '';
+    setHeard('');
+    setNote('');
+    setNudge('');
     setAttempt((count) => count + 1);
   };
 
@@ -737,7 +685,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
   const finishPin = async (chosen: string) => {
     if (chosen !== firstPin) {
-      setEntry('');
       setFirstPin('');
       setStep('pin');
       // The mismatch is the whole answer: the PIN question is not repeated behind it.
@@ -751,7 +698,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       const next = await finishSignUp({ token, pin: chosen, shop_name: name || undefined });
       props.onSignedIn(next);
     } catch (error) {
-      setEntry('');
       setFirstPin('');
       fail(error);
       setStep('pin');
@@ -766,7 +712,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       const next = await signIn(phone, code);
       props.onSignedIn(next);
     } catch (error) {
-      setEntry('');
       fail(error);
     }
   };
@@ -803,31 +748,41 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   }
 
   if (step === 'allow') {
+    const hint = access?.audio === false ? words.retry : words.allow;
     return (
       <main className="gate" data-step={step}>
+        {/* The permission prompt needs a gesture: the whole screen is that gesture. */}
+        <button
+          type="button"
+          className="screen-tap"
+          onClick={() => void askAgain()}
+          disabled={asking}
+          aria-label={hint}
+        />
         <h1 className="gate-mark">मेघना</h1>
         <p className="gate-prompt" aria-live="polite">
           {words.allowPrompt}
         </p>
-        <div className="gate-allow">
-          <p className="gate-note" role="status" aria-live="assertive">
-            {note}
-          </p>
-          <button type="button" className="gate-hear" onClick={() => void askAgain()} disabled={asking}>
-            <MicGlyph />
-            {access?.audio === false ? words.retry : words.allow}
-          </button>
-        </div>
+        <p className="gate-note" role="status" aria-live="assertive">
+          {note || hint}
+        </p>
+        <p className="gate-hint">{hint}</p>
       </main>
     );
   }
 
-  const picking = step === 'lang1' || step === 'lang2';
-  const pinning = step === 'pin' || step === 'pin2' || step === 'enter';
   const line = nudge || question(step);
 
   return (
-    <main className={`gate${picking ? ' is-split' : ''}${pinning || step === 'phone' ? ' is-pad' : ''}`} data-step={step}>
+    <main className="gate" data-step={step}>
+      {/* One control, and it is the whole screen: a tap anywhere says the question again. */}
+      <button
+        type="button"
+        className="screen-tap"
+        onClick={retap}
+        disabled={busy}
+        aria-label={`${line} ${words.orTap}`}
+      />
       <div className="gate-head">
         <h1 className="gate-mark">मेघना</h1>
         <p className="gate-prompt" aria-live="polite">
@@ -835,7 +790,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         </p>
         {shop && step === 'enter' ? <p className="gate-who">{shop}</p> : null}
         {listening ? <p className="gate-listen">{words.listening}</p> : null}
-        {heard && !pinning ? (
+        {heard ? (
           <p className="gate-heard">
             {words.heard}: {heard}
           </p>
@@ -847,23 +802,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         ) : null}
       </div>
 
-      {picking ? (
-        <div className="gate-thirds" role="group" aria-label={words.orTap}>
-          {LANGUAGES.map(({ code, label, hint }) => (
-            <button
-              key={code}
-              type="button"
-              className="gate-third"
-              onClick={() => void chooseLanguage(code)}
-              disabled={busy}
-            >
-              <span className="gate-third-label">{label}</span>
-              <span className="gate-third-hint">{hint}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
       {step === 'name' ? (
         <div className="gate-ear" data-listening={listening} aria-hidden="true">
           <span className="gate-ear-ring" />
@@ -871,37 +809,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         </div>
       ) : null}
 
-      {pinning || step === 'phone' ? (
-        <DigitPad
-          dotCount={step === 'phone' ? PHONE_DIGITS : PIN_DIGITS}
-          value={entry}
-          onDigit={typeDigit}
-          onBack={typeBack}
-          onDone={() => void acceptDigits(step, entry)}
-          doneLabel={words.next}
-          backLabel={words.back}
-          groupLabel={words.orTap}
-        />
-      ) : null}
-
-      {step === 'enter' && phone ? (
-        <button
-          type="button"
-          className="gate-link"
-          onClick={() => {
-            quieten();
-            setPhone('');
-            setEntry('');
-            setOwner('');
-            setShop('');
-            setAttempt(0);
-            setNudge('');
-            setStep('lang1');
-          }}
-        >
-          {words.change}
-        </button>
-      ) : null}
+      <p className="gate-hint">{words.orTap}</p>
     </main>
   );
 }

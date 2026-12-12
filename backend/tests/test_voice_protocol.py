@@ -120,6 +120,20 @@ def test_the_wire_speaks_json_and_pcm_and_nothing_else():
     assert heard, "every inbound frame tells the watchdog the phone is alive"
 
 
+def test_an_interrupt_is_a_frame_the_pipeline_knows():
+    """Talking over a reply must not end the session: pipecat 1.18 renamed this frame, and a lazy
+    import of the old name raised inside the transport's receive loop, which dropped the socket."""
+    from pipecat.frames.frames import InterruptionFrame
+
+    serializer = RawPcmSerializer()
+
+    async def run() -> None:
+        frame = await serializer.deserialize(json.dumps({"type": "interrupt"}))
+        assert isinstance(frame, InterruptionFrame), "a tap-to-stop is an interruption, not a drop"
+
+    asyncio.run(run())
+
+
 def _audio_frame():
     from pipecat.frames.frames import OutputAudioRawFrame
 

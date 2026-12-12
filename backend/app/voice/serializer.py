@@ -28,6 +28,11 @@ from pipecat.frames.frames import (
     TextFrame,
     TranscriptionFrame,
 )
+
+try:  # pipecat renamed this frame and 1.18 dropped the old name entirely
+    from pipecat.frames.frames import InterruptionFrame
+except ImportError:  # pragma: no cover - only on a pipecat older than the rename
+    from pipecat.frames.frames import StartInterruptionFrame as InterruptionFrame
 from pipecat.serializers.base_serializer import FrameSerializer
 
 SAMPLE_RATE = 16000
@@ -178,9 +183,7 @@ class RawPcmSerializer(FrameSerializer):
         if kind == "interrupt":
             # The owner talked over the reply: drop whatever is queued downstream right now, so the
             # browser's own flush is not racing frames still in flight.
-            from pipecat.frames.frames import StartInterruptionFrame
-
-            return StartInterruptionFrame()
+            return InterruptionFrame()
         if kind in {"text", "transcript"}:
             text = (message.get("text") or "").strip()
             if not text:
