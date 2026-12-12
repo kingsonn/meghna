@@ -87,6 +87,8 @@ function Counter() {
   const turnRef = useRef<(producer: (sessionId: string) => Promise<Turn>) => Promise<void>>(async () => undefined);
   /** Hearing again after an answer; assigned once the socket helpers below exist (they call back here). */
   const resumeEarRef = useRef<(mode: 'followup' | 'listening') => Promise<void>>(async () => undefined);
+  /** The turn whose words are the current ones: a reply that a newer turn replaced is not spoken. */
+  const turnSeqRef = useRef(0);
   /** A live-socket reconnect is retried on a backoff, never in a tight loop. */
   const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
   const liveRetryAt = useRef(0);
@@ -307,10 +309,12 @@ function Counter() {
       setPhase('thinking');
       earRef.current?.setMode('off');
       const asked = languageRef.current;
+      const mine = ++turnSeqRef.current;
       let body: Turn;
       try {
         body = await producer(await ensureSession());
       } catch {
+        if (mine !== turnSeqRef.current) return;
         const text = COPY[languageRef.current].startFailed;
         setLastStatus('error');
         setPhase('speaking');
@@ -321,11 +325,10 @@ function Counter() {
 
       setLastStatus(body.status);
       if (body.language !== asked) setLanguage(body.language);
+      // A reply that a newer turn already replaced is not spoken: the read-back of a still the owner
+      // had given up on used to land mid-sentence and be heard over the answer she was waiting for.
+      if (mine !== turnSeqRef.current) return;
       setPhase('speaking');
-
-      // A camera reply is a request: open the lens now, under the words being spoken, so the still
-      // does not wait on a camera that would otherwise start only after the last sentence.
-      if (body.camera) void startCamera();
 
       // One utterance per line: a hot line is served from its stored audio at once, instead of
       // waiting for both sentences to be synthesized in a single round trip.
@@ -333,6 +336,8 @@ function Counter() {
       if (body.followup) await speechRef.current.speakAsync(body.followup, body.language);
 
       // A camera reply is a request, not an answer: take the still now and let the read-back be spoken.
+      // The lens opens inside takePhoto, only once the ask has been heard: a phone runs one audio
+      // session, and a rear camera opening under the words cut the ask to its first syllable.
       if (body.camera) {
         await takePhoto(body.camera, body.language);
         return;
@@ -350,7 +355,7 @@ function Counter() {
       // same continuous conversation a laptop has.
       await resumeEarRef.current('followup');
     },
-    [ensureSession, goQuiet, listenForCommand, startCamera, takePhoto],
+    [ensureSession, goQuiet, listenForCommand, takePhoto],
   );
   turnRef.current = handleTurn;
 
@@ -411,6 +416,38 @@ function Counter() {
   );
 
   /**
+   * Hears the camera ask out before the lens opens. The ask is spoken by the socket itself, so the
+   * still waits for that voice, and where the output graph is silent it is spoken through /api/tts
+   * instead of being lost. Opening the rear camera under the words cost the ask all but its first
+   * syllable on a phone, which reads as "say that again" and then two answers to one request.
+   */
+  const awaitAskHeard = useCallback(async (live: LiveVoice, text: string, language: Language) => {
+    if (!live.audible) {
+      live.hush();
+      await speechRef.current.speakAsync(text, language);
+      return;
+    }
+    // As in settleLiveTurn: the text lands one hop before its audio, so wait for the voice to start.
+    let fallback: Promise<boolean> | null = null;
+    const timer = window.setTimeout(() => {
+      fallback = speechRef.current.speakAsync(text, language);
+    }, 1200);
+    const started = Date.now() + 4000;
+    while (!live.speaking && Date.now() < started) {
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+    }
+    window.clearTimeout(timer);
+    if (fallback) {
+      if (live.speaking) speechRef.current.stop();
+      else await fallback;
+    }
+    const deadline = Date.now() + 12000;
+    while (live.speaking && Date.now() < deadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+    }
+  }, []);
+
+  /**
    * Opens the one socket for this session. The in-flight attempt is shared by `connectLive` below,
    * because React's StrictMode mounts the effect twice: two starts used to create two sockets, and
    * two pipelines answered the same words out loud at once.
@@ -442,8 +479,15 @@ function Counter() {
         if (info.language && info.language !== languageRef.current) setLanguage(info.language as Language);
         setPhase('speaking');
         if (info.camera) {
-          // A request for a still, not an answer: no audio is coming back down the socket.
-          void takePhoto(info.camera, (info.language as Language) ?? languageRef.current);
+          // A request for a still, not an answer: the socket is still speaking this ask, so the lens
+          // opens (and the still is taken) only after it has been heard.
+          const purpose = info.camera;
+          const spoken = (info.language as Language) ?? languageRef.current;
+          void (async () => {
+            await awaitAskHeard(live, text, spoken);
+            if (asleepRef.current) return;
+            await takePhoto(purpose, spoken);
+          })();
           return;
         }
         void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
@@ -506,7 +550,7 @@ function Counter() {
     }
     liveRef.current = live;
     return true;
-  }, [ensureSession, settleLiveTurn, takePhoto]);
+  }, [awaitAskHeard, ensureSession, settleLiveTurn, takePhoto]);
 
   /** One socket, shared: a second caller during the first connect waits for the same attempt. */
   const connectLive = useCallback(async (): Promise<boolean> => {
