@@ -217,15 +217,22 @@ export class LiveVoice {
           return;
         }
         if (!wasOpen) return;
-        // 1000 is the owner putting Meghna to sleep (or the server closing politely); 1008 and
-        // 1013 are refusals — no session, an unbound phone, no key, or too many tabs. A refusal
-        // must fall back and never be retried on the same session: the server accepted the socket
-        // before refusing it, so `onopen` has already fired and the counter would sit on a dead
-        // listen forever while every retry was refused again.
-        if (event.code === 1000 || event.code === 1008 || event.code === 1013 || this.closedByUser) {
+        // 1000 is the owner putting Meghna to sleep (or the server closing politely); 1008, 1013 and
+        // 4000 are refusals — no session, an unbound phone, no key, the runaway guard, or a newer
+        // page of this session taking the socket over. A refusal must fall back and never be retried
+        // on the same session: the server accepted the socket before refusing it, so `onopen` has
+        // already fired and the counter would sit on a dead listen forever while every retry was
+        // refused again.
+        if (
+          event.code === 1000 ||
+          event.code === 1008 ||
+          event.code === 1013 ||
+          event.code === 4000 ||
+          this.closedByUser
+        ) {
           this.stopCapture();
           if (event.code !== 1000 && !this.closedByUser) {
-            const refused = event.code === 1008 || event.code === 1013;
+            const refused = event.code === 1008 || event.code === 1013 || event.code === 4000;
             this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`, refused);
           }
           return;

@@ -87,30 +87,45 @@ class ControlChannel:
 
 
 class Connections:
-    """How many voice sockets one shop has open. A phone that reconnects twice must not run two
-    pipelines against the same session, and a stuck tab must not hold a slot forever."""
+    """Which socket holds each session, and how many one shop has open.
 
-    MAX_PER_SHOP = 3
+    A phone that reloads connects again before the page it replaced has let go, so a new socket for
+    a session that is already open takes the slot over — the caller closes the socket it replaced —
+    instead of being refused. Reloading five times in a row then costs the shop nothing. A second
+    pipeline still never runs against the same session: the socket is replaced, not added.
+    MAX_PER_SHOP is the runaway guard that remains for genuinely different devices.
+    """
+
+    MAX_PER_SHOP = 6
 
     def __init__(self) -> None:
-        self._open: dict[int, int] = {}
+        self._live: dict[int, dict[str, object]] = {}
 
-    def acquire(self, shop_id: int) -> bool:
-        count = self._open.get(shop_id, 0)
-        if count >= self.MAX_PER_SHOP:
-            return False
-        self._open[shop_id] = count + 1
-        return True
+    def acquire(self, shop_id: int, session_id: str, socket: object) -> tuple[bool, object | None]:
+        """Take this socket's slot; hand back the socket it replaced, if there was one."""
+        held = self._live.get(shop_id) or {}
+        replaced = held.get(session_id)
+        if replaced is None and len(held) >= self.MAX_PER_SHOP:
+            return False, None
+        held[session_id] = socket
+        self._live[shop_id] = held
+        return True, replaced
 
-    def release(self, shop_id: int) -> None:
-        count = self._open.get(shop_id, 0) - 1
-        if count > 0:
-            self._open[shop_id] = count
-        else:
-            self._open.pop(shop_id, None)
+    def release(self, shop_id: int, session_id: str, socket: object) -> None:
+        """Give the slot back — only if this socket still holds it.
+
+        The pipeline of a replaced socket ends moments later and releases nothing: its session
+        belongs to the newer socket now, and dropping that would let a third one in on top of it.
+        """
+        held = self._live.get(shop_id)
+        if not held or held.get(session_id) is not socket:
+            return
+        held.pop(session_id, None)
+        if not held:
+            self._live.pop(shop_id, None)
 
     def count(self, shop_id: int) -> int:
-        return self._open.get(shop_id, 0)
+        return len(self._live.get(shop_id, {}))
 
 
 async def keep_alive(

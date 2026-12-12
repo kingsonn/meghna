@@ -33,6 +33,12 @@ const SESSION_KEY = 'meghna.session';
 const FIRST_FRAME_MS = 8000;
 /** How long a listen waits for a socket that is already handshaking before it falls back to a clip. */
 const WAKE_HANDSHAKE_MS = 600;
+/**
+ * The same wait for the first socket of a visit. A reloaded page opens one on its first tap, and
+ * that attempt pays TLS plus the server starting a pipeline — 600 ms is a reconnect's budget, not a
+ * cold connect's, and falling to the clip recorder there is the lag the owner feels after a reload.
+ */
+const FIRST_CONNECT_MS = 2600;
 /** How long a started capture may go without delivering a microphone buffer before it is refused. */
 const LISTEN_FRAME_MS = 700;
 /**
@@ -84,6 +90,8 @@ function Counter() {
   /** A live-socket reconnect is retried on a backoff, never in a tight loop. */
   const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
   const liveRetryAt = useRef(0);
+  /** True until this visit's first connect is started, so that one gets a colder socket's grace. */
+  const firstConnectRef = useRef(true);
   /** The timer that hands the microphone back once a sleep has lasted past the warm window. */
   const sleepWarmRef = useRef(0);
   const liveBackoffMs = useRef(2000);
@@ -179,10 +187,13 @@ function Counter() {
     if (!opened) {
       // The socket may be mid-handshake (a wake starts it): give it a short grace, because deciding
       // "no socket" at t=0 falls into the clip recorder and makes the owner speak a whole sentence
-      // before anything reaches the server — the multi-second silence after a wake.
+      // before anything reaches the server — the multi-second silence after a wake. The first socket
+      // of a visit gets a longer grace: since a page with no gesture opens none, that attempt is a
+      // cold connect.
+      const grace = firstConnectRef.current ? FIRST_CONNECT_MS : WAKE_HANDSHAKE_MS;
       opened = await Promise.race([
         ensureLiveRef.current().catch(() => false),
-        new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), WAKE_HANDSHAKE_MS)),
+        new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), grace)),
       ]);
     }
     const live = liveRef.current;
@@ -406,6 +417,9 @@ function Counter() {
    */
   const openLive = useCallback(async (): Promise<boolean> => {
     if (liveRef.current?.connected) return true;
+    // From here on this visit has a connect in flight or done, so a later listen waits a reconnect's
+    // grace rather than a cold connect's.
+    firstConnectRef.current = false;
     let sessionId: string;
     try {
       sessionId = await ensureSession();
@@ -437,6 +451,10 @@ function Counter() {
       onTrace: () => undefined,
       onDrop: (reason, refused) => {
         if (liveRef.current === live) liveRef.current = null;
+        // 4000 "replaced": another page of this session has the socket now — a reload's new page, or
+        // a duplicate tab. Retrying would take it straight back and the two would trade it forever;
+        // the next tap here opens one again, and takes the socket over from that page.
+        if (/replaced/i.test(reason)) return;
         if (!refused) {
           // A phone that changed network, or a tab that was backgrounded, gets its socket back on
           // a backoff instead of spending the rest of the visit on the slower HTTP path.
@@ -446,12 +464,12 @@ function Counter() {
         // 1013 "voice off" is a deploy-time state, not this phone's: the HTTP turn path carries the
         // shift and a reload once the key is back picks the socket up. Retrying would only loop.
         if (/voice off/i.test(reason)) return;
-        // 1013 "busy" is the shop's connection slots, almost always the socket of the page this one
-        // replaced. The session is still good, so wait for that stale slot to time out and retry it;
-        // minting a fresh session would spend the conversation and free nothing.
+        // 1013 "busy" is the runaway guard: more sockets than one shop has devices. A reload takes
+        // the slot of the page it replaced rather than arriving as a new one, so this is rare; the
+        // session is still good, so wait for a slot and retry it instead of minting a fresh one.
         if (/busy/i.test(reason)) {
           const wait = Math.max(1500, liveBackoffMs.current);
-          liveBackoffMs.current = Math.min(wait * 2, 10000);
+          liveBackoffMs.current = Math.min(wait * 2, 4000);
           window.setTimeout(() => {
             liveRetryAt.current = 0;
             void ensureLiveRef.current();
@@ -513,7 +531,9 @@ function Counter() {
       liveBackoffMs.current = 2000;
     } else {
       liveRetryAt.current = Date.now() + liveBackoffMs.current;
-      liveBackoffMs.current = Math.min(liveBackoffMs.current * 2, 30000);
+      // The gate is capped at a few seconds: a user's tap must never queue behind it for long, and
+      // a refused slot frees itself far sooner than a long backoff would.
+      liveBackoffMs.current = Math.min(liveBackoffMs.current * 2, 4000);
     }
     return opened;
   }, [connectLive]);
@@ -671,9 +691,14 @@ function Counter() {
     };
   }, [awake, earSupported]);
 
-  // Open the realtime socket once per visit. It stays open for the whole shift; a refusal simply
-  // leaves the HTTP turn path in charge.
+  // Open the realtime socket once per visit — but only for a page that has already been touched.
+  // A reloaded page has no user activation, so its microphone and audio graph cannot run until the
+  // owner touches it: a socket opened there would hold a shop slot and stay silent, which is what a
+  // reload storm did. The first tap opens it instead; the door hands over a page that has had one.
   useEffect(() => {
+    const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
+      .userActivation?.hasBeenActive;
+    if (!activated) return undefined;
     void connectLive().catch(() => false);
     return () => {
       liveRef.current?.close();
@@ -749,6 +774,10 @@ function Counter() {
     primeAudio();
     liveRef.current?.unlock();
     microphoneRef.current?.unlock();
+    // The gesture is here now, so a backoff is never waited out at a tap: a refused slot or a dropped
+    // socket is retried on this tap rather than after the timer that follows the last failure.
+    liveRetryAt.current = 0;
+    liveBackoffMs.current = 2000;
     const now = phaseRef.current;
     if (now === 'asleep') {
       // Asleep: the tap wakes the counter and it starts hearing the next sentence.

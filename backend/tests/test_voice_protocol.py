@@ -85,16 +85,15 @@ def test_the_heartbeat_pings_and_keeps_a_live_socket():
     assert socket.closed == []
 
 
-def test_one_shop_cannot_run_four_pipelines():
+def test_one_shop_has_a_slot_per_device_and_a_guard_above_them():
     connections = Connections()
-    assert [connections.acquire(7) for _ in range(4)] == [True, True, True, False]
-    assert connections.count(7) == 3
-    connections.release(7)
-    assert connections.acquire(7) is True, "a closed tab gives its slot back"
-    connections.release(7)
-    connections.release(7)
-    connections.release(7)
-    assert connections.count(7) == 0
+    sockets = [object() for _ in range(Connections.MAX_PER_SHOP)]
+    taken = [connections.acquire(7, f"session-{index}", socket)[0] for index, socket in enumerate(sockets)]
+    assert taken == [True] * len(sockets)
+    assert connections.count(7) == Connections.MAX_PER_SHOP
+    assert connections.acquire(7, "one-too-many", object()) == (False, None), "the guard refuses a new device"
+    connections.release(7, "session-0", sockets[0])
+    assert connections.acquire(7, "a-freed-slot", object())[0] is True, "a closed tab gives its slot back"
 
 
 def test_the_wire_speaks_json_and_pcm_and_nothing_else():

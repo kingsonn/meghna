@@ -518,12 +518,20 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
 
     from app.voice.pipeline import run_voice_session
 
-    if not VOICE_CONNECTIONS.acquire(shop_id):
+    taken, replaced = VOICE_CONNECTIONS.acquire(shop_id, session_id, websocket)
+    if replaced is not None:
+        # The page this socket belongs to is already gone (a reload, or a tab that was closed): its
+        # pipeline must not share the session with the new one, so it is shut before this one starts.
+        logger.info("voice socket replaced: shop %s session %s reconnected", shop_id, session_id)
+        try:
+            await replaced.close(code=4000, reason="replaced")
+        except Exception:  # noqa: BLE001 - it may have closed itself between the two lines
+            pass
+    if not taken:
         await websocket.accept()
         logger.info("voice socket refused: shop %s already has %s open", shop_id, VOICE_CONNECTIONS.count(shop_id))
-        # "busy", not "refused": the session and the device are fine, the slot is taken — usually by
-        # the socket of the page that was just reloaded. The browser retries the same session instead
-        # of spending a new one, and the stale slot frees itself within the keep-alive timeout.
+        # "busy" is the runaway guard: more sockets than one shop can have devices. The browser
+        # waits for a slot instead of spending a new session, because its session is still good.
         await websocket.close(code=1013, reason="busy")
         return
 
@@ -540,7 +548,7 @@ async def voice_socket(websocket: WebSocket, session_id: str, device: str | None
     except Exception:  # noqa: BLE001 - a dropped socket is normal; the browser falls back
         logger.exception("voice session ended")
     finally:
-        VOICE_CONNECTIONS.release(shop_id)
+        VOICE_CONNECTIONS.release(shop_id, session_id, websocket)
 
 
 # ---- WhatsApp: the supplier channel's door --------------------------------------------------
