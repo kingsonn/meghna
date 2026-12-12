@@ -1,12 +1,17 @@
 /**
- * The door: one orange ball, and a tap anywhere on the screen is the only control it has.
+ * The door: one page, one orange ball, and a tap anywhere on the screen is the only control it has.
  *
  * A phone this shop already signed in goes straight to its PIN question. A new device or a new shop
- * hears the welcome once, gives permission for microphone and camera, then says the language it
- * speaks, a second language, the mobile number, a name and a PIN. Every question is spoken in
- * Sarvam's voice while the microphone is already open, a beep marks the moment to speak, and every
- * answer is read back before the door moves on. A tap never answers a question, it says the question
- * again: with one control, a person who did not catch it has nowhere else to press.
+ * hears the welcome before it touches anything (where the browser keeps sound shut until a gesture,
+ * the first touch starts it), gives permission for microphone and camera, then says the language it
+ * speaks, a second language, the mobile number, a name and a PIN — every one by voice, with no
+ * second button to find. Each question is spoken in Sarvam's voice while the microphone is already
+ * open, a beep marks the moment to speak, and every answer is read back before the door moves on. A
+ * tap never answers a question, it says the question again: with one control, a person who did not
+ * catch it has nowhere else to press.
+ *
+ * These screens carry their own token set (`ONBOARDING_CSS`): one warm paper, one ink, one orange,
+ * one 24px radius and a serif question. The counter behind the door keeps the app's own paper sheet.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -41,8 +46,6 @@ import { useSpeech } from '../lib/speech';
 type Step = 'door' | 'open' | 'allow' | 'lang1' | 'lang2' | 'phone' | 'name' | 'pin' | 'pin2' | 'enter';
 
 type Words = {
-  start: string;
-  tapHint: string;
   welcome: string;
   opening: string;
   allowPrompt: string;
@@ -79,9 +82,7 @@ type Words = {
 
 const WORDS: Record<Language, Words> = {
   hi: {
-    start: 'स्क्रीन पर दबाइए',
-    tapHint: 'शुरू करने के लिए',
-    welcome: 'नमस्ते! मेघना आपकी दुकान का हिसाब रखेगी। शुरू करने के लिए स्क्रीन पर दबाइए।',
+    welcome: 'नमस्ते! मेघना आपकी दुकान का हिसाब रखेगी। शुरू करने के लिए स्क्रीन पर कहीं भी छुएँ।',
     opening: 'एक मिनट…',
     allowPrompt: 'माइक और कैमरे की परमिशन दीजिए।',
     allow: 'परमिशन दीजिए',
@@ -91,34 +92,32 @@ const WORDS: Record<Language, Words> = {
     retry: 'फिर कोशिश कीजिए',
     listening: 'सुन रही हूँ…',
     heard: 'आपने कहा',
-    orTap: 'बोलिए, या स्क्रीन पर दबाइए',
-    askLanguage: 'आप कौन सी भाषा बोलते हैं? हिंदी, मराठी या अंग्रेज़ी? बोलिए, या नीचे दबाइए।',
-    askSecond: (first) => `अच्छा, ${first}। अब दूसरी भाषा बोलिए — हिंदी, मराठी या अंग्रेज़ी? या नीचे दबाइए।`,
-    notUnderstood: 'समझ नहीं आया। हिंदी, मराठी या अंग्रेज़ी में से बोलिए, या नीचे दबाइए।',
+    orTap: 'न सुनाई दे तो स्क्रीन दबाइए — फिर से सुनाऊँगी।',
+    askLanguage: 'आप कौन सी भाषा बोलते हैं? हिंदी, मराठी या अंग्रेज़ी? बोलिए।',
+    askSecond: (first) => `अच्छा, ${first}। अब दूसरी भाषा बोलिए — हिंदी, मराठी या अंग्रेज़ी?`,
+    notUnderstood: 'समझ नहीं आया। हिंदी, मराठी या अंग्रेज़ी में से बोलिए।',
     sameLanguage: 'यह तो पहली भाषा है। दूसरी भाषा बोलिए।',
-    askPhone: 'अपना मोबाइल नंबर बोलिए — एक-एक अंक। या नीचे अंक दबाइए।',
+    askPhone: 'अपना मोबाइल नंबर बोलिए — एक-एक अंक।',
     askPhoneAfter: (first, second) =>
-      `${first} और ${second} — ठीक है। अब अपना मोबाइल नंबर बोलिए, या नीचे अंक दबाइए।`,
+      `${first} और ${second} — ठीक है। अब अपना मोबाइल नंबर बोलिए, एक-एक अंक।`,
     phoneBack: (digits) => `नंबर ${digits} — ठीक है।`,
-    phoneAgain: 'नंबर समझ नहीं आया। एक-एक अंक बोलिए, या अंक दबाइए।',
+    phoneAgain: 'नंबर समझ नहीं आया। एक-एक अंक बोलिए।',
     askName: 'अब अपना नाम बोलिए, या अपनी दुकान का नाम।',
     nameBack: (name) => `ठीक, ${name}।`,
     nameAgain: 'नाम समझ नहीं आया। फिर बोलिए।',
-    pin: 'चार अंकों का नया पिन चुनिए — बोलिए या दबाइए।',
+    pin: 'चार अंकों का नया पिन चुनिए — बोलिए।',
     pinHeard: 'ठीक। चार अंक मिल गए।',
-    pin2: 'अब वही पिन फिर से बोलिए या दबाइए।',
-    pinAgain: 'पिन समझ नहीं आया। चार अंक बोलिए, या दबाइए।',
-    enter: 'अपना पिन बोलिए या दबाइए।',
-    known: 'यह नंबर पहले से है। अब अपना पिन डालिए।',
-    mismatch: 'दोनों पिन एक जैसे नहीं हैं। फिर डालिए।',
+    pin2: 'अब वही पिन फिर से बोलिए।',
+    pinAgain: 'पिन समझ नहीं आया। चार अंक बोलिए।',
+    enter: 'अपना पिन बोलिए।',
+    known: 'यह नंबर पहले से है। अब अपना पिन बोलिए।',
+    mismatch: 'दोनों पिन एक जैसे नहीं हैं। फिर बोलिए।',
     back: 'मिटाइए',
     next: 'आगे',
     change: 'दूसरा नंबर',
   },
   mr: {
-    start: 'स्क्रीनवर दाबा',
-    tapHint: 'सुरू करण्यासाठी',
-    welcome: 'नमस्कार! मेघना तुमच्या दुकानाचा हिशोब ठेवेल. सुरू करण्यासाठी स्क्रीनवर दाबा.',
+    welcome: 'नमस्कार! मेघना तुमच्या दुकानाचा हिशोब ठेवेल. सुरू करण्यासाठी स्क्रीनवर कुठेही दाबा.',
     opening: 'एक मिनिट…',
     allowPrompt: 'माइक आणि कॅमेऱ्याची परवानगी द्या.',
     allow: 'परवानगी द्या',
@@ -128,34 +127,32 @@ const WORDS: Record<Language, Words> = {
     retry: 'पुन्हा प्रयत्न करा',
     listening: 'ऐकत आहे…',
     heard: 'तुम्ही म्हणालात',
-    orTap: 'बोला, किंवा स्क्रीनवर दाबा',
-    askLanguage: 'तुम्ही कोणती भाषा बोलता? हिंदी, मराठी की इंग्रजी? बोला, किंवा खाली दाबा.',
-    askSecond: (first) => `ठीक, ${first}. आता दुसरी भाषा बोला — हिंदी, मराठी की इंग्रजी? किंवा खाली दाबा.`,
-    notUnderstood: 'समजले नाही. हिंदी, मराठी की इंग्रजी बोला, किंवा खाली दाबा.',
+    orTap: 'ऐकू आले नाही तर स्क्रीनवर दाबा — पुन्हा सांगेन.',
+    askLanguage: 'तुम्ही कोणती भाषा बोलता? हिंदी, मराठी की इंग्रजी? बोला.',
+    askSecond: (first) => `ठीक, ${first}. आता दुसरी भाषा बोला — हिंदी, मराठी की इंग्रजी?`,
+    notUnderstood: 'समजले नाही. हिंदी, मराठी की इंग्रजी बोला.',
     sameLanguage: 'ही तर पहिली भाषा आहे. दुसरी भाषा बोला.',
-    askPhone: 'तुमचा मोबाइल नंबर बोला — एक-एक अंक. किंवा खाली अंक दाबा.',
+    askPhone: 'तुमचा मोबाइल नंबर बोला — एक-एक अंक.',
     askPhoneAfter: (first, second) =>
-      `${first} आणि ${second} — ठीक आहे. आता तुमचा मोबाइल नंबर बोला, किंवा खाली अंक दाबा.`,
+      `${first} आणि ${second} — ठीक आहे. आता तुमचा मोबाइल नंबर बोला, एक-एक अंक.`,
     phoneBack: (digits) => `नंबर ${digits} — ठीक आहे.`,
-    phoneAgain: 'नंबर समजला नाही. एक-एक अंक बोला, किंवा अंक दाबा.',
+    phoneAgain: 'नंबर समजला नाही. एक-एक अंक बोला.',
     askName: 'आता तुमचे नाव बोला, किंवा दुकानाचे नाव.',
     nameBack: (name) => `ठीक, ${name}.`,
     nameAgain: 'नाव समजले नाही. पुन्हा बोला.',
-    pin: 'चार अंकांचा नवीन पिन निवडा — बोला किंवा दाबा.',
+    pin: 'चार अंकांचा नवीन पिन निवडा — बोला.',
     pinHeard: 'ठीक. चार अंक मिळाले.',
-    pin2: 'आता तोच पिन पुन्हा बोला किंवा दाबा.',
-    pinAgain: 'पिन समजला नाही. चार अंक बोला, किंवा दाबा.',
-    enter: 'तुमचा पिन बोला किंवा दाबा.',
-    known: 'हा नंबर आधीच आहे. आता पिन दाबा.',
-    mismatch: 'दोन्ही पिन जुळत नाहीत. पुन्हा टाका.',
+    pin2: 'आता तोच पिन पुन्हा बोला.',
+    pinAgain: 'पिन समजला नाही. चार अंक बोला.',
+    enter: 'तुमचा पिन बोला.',
+    known: 'हा नंबर आधीच आहे. आता पिन बोला.',
+    mismatch: 'दोन्ही पिन जुळत नाहीत. पुन्हा बोला.',
     back: 'पुसा',
     next: 'पुढे',
     change: 'दुसरा नंबर',
   },
   en: {
-    start: 'Press the screen',
-    tapHint: 'to start',
-    welcome: 'Hello! Meghna will keep the accounts of your shop. Press the screen to start.',
+    welcome: 'Hello! Meghna will keep the accounts of your shop. Touch anywhere on the screen to start.',
     opening: 'One moment…',
     allowPrompt: 'Give permission for the microphone and the camera.',
     allow: 'Give permission',
@@ -165,31 +162,264 @@ const WORDS: Record<Language, Words> = {
     retry: 'Try again',
     listening: 'Listening…',
     heard: 'You said',
-    orTap: 'Say it, or press the screen',
-    askLanguage: 'Which language do you speak? Hindi, Marathi or English? Say it, or press below.',
-    askSecond: (first) => `Good, ${first}. Now say your second language — Hindi, Marathi or English? Or press below.`,
-    notUnderstood: 'I did not catch that. Say Hindi, Marathi or English, or press below.',
+    orTap: 'If you did not hear it, press the screen and I will say it again.',
+    askLanguage: 'Which language do you speak? Hindi, Marathi or English? Say it.',
+    askSecond: (first) => `Good, ${first}. Now say your second language — Hindi, Marathi or English?`,
+    notUnderstood: 'I did not catch that. Say Hindi, Marathi or English.',
     sameLanguage: 'That is your first language. Say a second one.',
-    askPhone: 'Say your mobile number — one digit at a time. Or press the digits below.',
+    askPhone: 'Say your mobile number — one digit at a time.',
     askPhoneAfter: (first, second) =>
-      `${first} and ${second} — good. Now say your mobile number, or press the digits below.`,
+      `${first} and ${second} — good. Now say your mobile number, one digit at a time.`,
     phoneBack: (digits) => `The number ${digits} — good.`,
-    phoneAgain: 'I could not catch the number. Say one digit at a time, or press the digits.',
+    phoneAgain: 'I could not catch the number. Say one digit at a time.',
     askName: 'Now say your name, or the name of your shop.',
     nameBack: (name) => `Good, ${name}.`,
     nameAgain: 'I did not catch the name. Say it again.',
-    pin: 'Choose a new four-digit PIN — say it or press it.',
+    pin: 'Choose a new four-digit PIN — say it.',
     pinHeard: 'Good. Four digits.',
-    pin2: 'Now say the same PIN again, or press it.',
-    pinAgain: 'I did not catch the PIN. Say four digits, or press them.',
-    enter: 'Say your PIN, or press it.',
+    pin2: 'Now say the same PIN again.',
+    pinAgain: 'I did not catch the PIN. Say four digits.',
+    enter: 'Say your PIN.',
     known: 'That number is already a shop. Now your PIN.',
-    mismatch: 'The two PINs are not the same. Try again.',
+    mismatch: 'The two PINs are not the same. Say it again.',
     back: 'Erase',
     next: 'Next',
     change: 'Another number',
   },
 };
+
+/**
+ * The door before any language has been chosen, so it is Hindi: the first thing a new owner hears
+ * and sees. The ball carries the one thing to do; the paper around it only says who is speaking and
+ * what happens after the touch, because whoever cannot read it loses nothing by not reading it.
+ */
+const DOOR = {
+  name: 'मेघना',
+  eyebrow: 'आवाज़ से शुरू · फिर कुछ नहीं छूना',
+  headline: 'एक बार छूओ, फिर बस बोलते जाओ',
+  body: 'स्क्रीन पर कहीं भी दबाओ। माइक और कैमरे की परमिशन दो — फिर दीदी बोलकर भाषा, नंबर और दुकान का नाम पूछेंगी।',
+  cta: 'शुरू करने के लिए स्क्रीन छुएँ',
+};
+
+/**
+ * The door's own system: one warm paper, one ink, one orange, one radius, and a serif for the
+ * question. It lives here rather than in the app sheet because the counter keeps its own paper
+ * tokens; the class prefix `dw` keeps the two from ever meeting.
+ */
+const ONBOARDING_CSS = `
+.dw {
+  --dw-bg: #fff7ec;
+  --dw-ink: #1c1410;
+  --dw-muted: #5b4a3b;
+  --dw-accent: #e2570c;
+  --dw-accent-deep: #a83a05;
+  --dw-well: #5e2109;
+  --dw-radius: 24px;
+  --dw-serif: 'Newsreader Variable', 'Noto Sans Devanagari Variable', Georgia, serif;
+  --dw-sans: 'Noto Sans Devanagari Variable', 'Inter Variable', system-ui, sans-serif;
+  position: relative;
+  min-height: 100svh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: clamp(20px, 4.5vw, 56px) clamp(18px, 4vw, 48px);
+  background: var(--dw-bg);
+  color: var(--dw-ink);
+  font-family: var(--dw-sans);
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The one control, and it is the whole screen. */
+.dw-press {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dw-press:focus-visible { outline: none; }
+.dw-press:disabled { cursor: progress; }
+
+.dw-stack, .dw-panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  gap: clamp(14px, 3.2vw, 22px);
+  width: min(38rem, 100%);
+  pointer-events: none;
+}
+
+.dw-eyebrow {
+  margin: 0;
+  font-size: clamp(0.78rem, 2.5vw, 0.86rem);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--dw-accent-deep);
+}
+.dw-headline {
+  margin: 0;
+  font-family: var(--dw-serif);
+  font-size: clamp(1.7rem, 5.4vw, 2.9rem);
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* The ball: the only lit thing on the page, and the words sit in a dark well so they hold their
+   contrast over its highlight (about 11:1 against #5e2109). */
+.dw-ball {
+  display: grid;
+  place-items: center;
+  width: clamp(190px, 44vmin, 320px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-color: var(--dw-accent);
+  background-image: radial-gradient(circle at 34% 26%, #ff8b52 0%, #ef6a2b 30%, var(--dw-accent) 62%, var(--dw-accent-deep) 100%);
+  box-shadow:
+    inset -14px -22px 46px rgb(74 22 4 / 46%),
+    inset 14px 18px 40px rgb(255 226 205 / 34%),
+    0 30px 70px -18px rgb(226 87 12 / 52%);
+  animation: dw-breathe 4.6s ease-in-out infinite;
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dw-ball-well {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(6px, 1.6vmin, 10px);
+  width: 76%;
+  padding: clamp(18px, 4vmin, 28px) clamp(10px, 3vmin, 18px);
+  border-radius: 50%;
+  background: var(--dw-well);
+  color: #fff7ec;
+  box-shadow: 0 0 0 1px rgb(255 226 205 / 20%), 0 14px 30px rgb(46 12 2 / 26%);
+}
+.dw-ball-name {
+  font-size: clamp(1.05rem, 4.6vmin, 1.45rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+.dw-ball-cta {
+  font-size: clamp(0.95rem, 3.9vmin, 1.15rem);
+  font-weight: 600;
+  line-height: 1.3;
+  max-width: 13ch;
+}
+.dw-body {
+  margin: 0;
+  max-width: 32ch;
+  font-size: clamp(0.95rem, 2.8vw, 1.02rem);
+  line-height: 1.55;
+  color: var(--dw-muted);
+}
+
+/* The press is heard on the ball, the way a thumb expects a control to answer. */
+.dw-press:hover + .dw-stack .dw-ball { transform: translateY(-2px); }
+.dw-press:active + .dw-stack .dw-ball { transform: scale(0.975); animation-play-state: paused; }
+.dw-press:focus-visible + .dw-stack .dw-ball { outline: 4px solid var(--dw-ink); outline-offset: 10px; }
+
+.dw-mark {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  color: var(--dw-accent-deep);
+}
+.dw-prompt {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  min-height: 2.9em;
+  max-width: 20ch;
+  font-family: var(--dw-serif);
+  font-size: clamp(1.45rem, 4.4vw, 2.1rem);
+  font-weight: 600;
+  line-height: 1.34;
+  text-wrap: balance;
+}
+.dw-who { margin: 0; font-size: 0.9rem; color: var(--dw-muted); }
+.dw-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #f8e7d6;
+  color: var(--dw-accent-deep);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.dw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dw-accent);
+  animation: dw-beat 1.1s ease-in-out infinite;
+}
+.dw-heard { margin: 0; font-size: 0.95rem; color: var(--dw-muted); }
+.dw-note {
+  margin: 0;
+  max-width: 26ch;
+  padding: 10px 16px;
+  border: 1px solid rgb(226 87 12 / 22%);
+  border-radius: var(--dw-radius);
+  background: #fbe7d8;
+  color: var(--dw-accent-deep);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.dw-hint { margin: 0; font-size: 0.82rem; letter-spacing: 0.04em; color: var(--dw-muted); }
+
+.dw-ear {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 1px solid rgb(28 20 16 / 10%);
+  border-radius: 50%;
+  background: #fff;
+  color: var(--dw-accent-deep);
+  box-shadow: 0 10px 24px -14px rgb(28 20 16 / 50%);
+}
+.dw-ear-ring {
+  position: absolute;
+  inset: -8px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+}
+.dw-ear[data-listening='true'] .dw-ear-ring {
+  border-color: rgb(226 87 12 / 45%);
+  animation: dw-ring 1.4s ease-out infinite;
+}
+
+@keyframes dw-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.018); }
+}
+@keyframes dw-beat {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.8); }
+}
+@keyframes dw-ring {
+  0% { transform: scale(0.9); opacity: 0.9; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-ball { animation: none; transition: none; }
+  .dw-dot, .dw-ear[data-listening='true'] .dw-ear-ring { animation: none; }
+}
+`;
 
 /** How many digits a mobile number and a PIN have. One place, so the door and the voice agree. */
 const PHONE_DIGITS = 10;
@@ -313,6 +543,10 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     // The two sentences the door needs first are downloaded now, so the press speaks at once.
     void speech.prefetch(WORDS.hi.welcome, 'hi');
     void speech.prefetch(WORDS.hi.askLanguage, 'hi');
+    // Tried before any touch: a browser that already trusts this page plays the welcome as the door
+    // appears, so a person who cannot see the screen is told what it is before finding it. Where the
+    // browser refuses sound until a gesture, the attempt costs nothing and the first touch starts it.
+    void sayWelcome();
     // Read here, before any dialog opens: a phone that already granted the microphone hears nothing
     // about permissions, and one that has not is told once, over the browser's own dialog.
     let alive = true;
@@ -718,31 +952,40 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
   if (step === 'door') {
     return (
-      <main className="door">
-        <h1 className="sr-only">मेघना</h1>
+      <main className="dw dw-door">
+        <style>{ONBOARDING_CSS}</style>
+        {/* The one control, and it is the whole screen: a thumb finds the door from anywhere. */}
         <button
           type="button"
-          className="door-press"
+          className="dw-press"
           onClick={() => void openDoor()}
-          aria-label={`${WORDS.hi.start} — ${WORDS.hi.tapHint}`}
-        >
-          <span className="door-orb" aria-hidden="true" />
-          <span className="door-face" aria-hidden="true">
-            <span className="door-tap">{WORDS.hi.start}</span>
-            <span className="door-hint">{WORDS.hi.tapHint}</span>
+          aria-label={DOOR.cta}
+        />
+        <div className="dw-stack">
+          <p className="dw-eyebrow">{DOOR.eyebrow}</p>
+          <h1 className="dw-headline">{DOOR.headline}</h1>
+          <span className="dw-ball" aria-hidden="true">
+            <span className="dw-ball-well">
+              <span className="dw-ball-name">{DOOR.name}</span>
+              <span className="dw-ball-cta">{DOOR.cta}</span>
+            </span>
           </span>
-        </button>
+          <p className="dw-body">{DOOR.body}</p>
+        </div>
       </main>
     );
   }
 
   if (step === 'open') {
     return (
-      <main className="gate" data-step={step}>
-        <h1 className="gate-mark">मेघना</h1>
-        <p className="gate-prompt" aria-live="polite">
-          {note || words.opening}
-        </p>
+      <main className="dw dw-gate" data-step={step} aria-busy="true">
+        <style>{ONBOARDING_CSS}</style>
+        <div className="dw-panel">
+          <h1 className="dw-mark">{DOOR.name}</h1>
+          <p className="dw-prompt" aria-live="polite">
+            {note || words.opening}
+          </p>
+        </div>
       </main>
     );
   }
@@ -750,23 +993,29 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   if (step === 'allow') {
     const hint = access?.audio === false ? words.retry : words.allow;
     return (
-      <main className="gate" data-step={step}>
-        {/* The permission prompt needs a gesture: the whole screen is that gesture. */}
+      <main className="dw dw-gate" data-step={step}>
+        <style>{ONBOARDING_CSS}</style>
+        {/* The browser's own permission prompt needs a gesture: the whole screen is that gesture. */}
         <button
           type="button"
-          className="screen-tap"
+          className="dw-press"
           onClick={() => void askAgain()}
           disabled={asking}
           aria-label={hint}
         />
-        <h1 className="gate-mark">मेघना</h1>
-        <p className="gate-prompt" aria-live="polite">
-          {words.allowPrompt}
-        </p>
-        <p className="gate-note" role="status" aria-live="assertive">
-          {note || hint}
-        </p>
-        <p className="gate-hint">{hint}</p>
+        <div className="dw-panel">
+          <h1 className="dw-mark">{DOOR.name}</h1>
+          <p className="dw-prompt" aria-live="polite">
+            {words.allowPrompt}
+          </p>
+          {note ? (
+            <p className="dw-note" role="status" aria-live="assertive">
+              {note}
+            </p>
+          ) : (
+            <p className="dw-hint">{hint}</p>
+          )}
+        </div>
       </main>
     );
   }
@@ -774,42 +1023,44 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const line = nudge || question(step);
 
   return (
-    <main className="gate" data-step={step}>
+    <main className="dw dw-gate" data-step={step}>
+      <style>{ONBOARDING_CSS}</style>
       {/* One control, and it is the whole screen: a tap anywhere says the question again. */}
       <button
         type="button"
-        className="screen-tap"
+        className="dw-press"
         onClick={retap}
         disabled={busy}
         aria-label={`${line} ${words.orTap}`}
       />
-      <div className="gate-head">
-        <h1 className="gate-mark">मेघना</h1>
-        <p className="gate-prompt" aria-live="polite">
+      <div className="dw-panel">
+        <div className="dw-ear" data-listening={listening} aria-hidden="true">
+          <span className="dw-ear-ring" />
+          <MicGlyph />
+        </div>
+        <h1 className="dw-mark">{DOOR.name}</h1>
+        <p className="dw-prompt" aria-live="polite">
           {line}
         </p>
-        {shop && step === 'enter' ? <p className="gate-who">{shop}</p> : null}
-        {listening ? <p className="gate-listen">{words.listening}</p> : null}
+        {shop && step === 'enter' ? <p className="dw-who">{shop}</p> : null}
+        {listening ? (
+          <p className="dw-listen">
+            <span className="dw-dot" aria-hidden="true" />
+            {words.listening}
+          </p>
+        ) : null}
         {heard ? (
-          <p className="gate-heard">
-            {words.heard}: {heard}
+          <p className="dw-heard">
+            {words.heard}: <bdi>{heard}</bdi>
           </p>
         ) : null}
         {note ? (
-          <p className="gate-note" role="alert">
+          <p className="dw-note" role="alert">
             {note}
           </p>
         ) : null}
+        <p className="dw-hint">{words.orTap}</p>
       </div>
-
-      {step === 'name' ? (
-        <div className="gate-ear" data-listening={listening} aria-hidden="true">
-          <span className="gate-ear-ring" />
-          <MicGlyph />
-        </div>
-      ) : null}
-
-      <p className="gate-hint">{words.orTap}</p>
     </main>
   );
 }
