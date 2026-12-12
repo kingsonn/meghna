@@ -12,6 +12,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
+from collections.abc import AsyncGenerator
 
 from pipecat.frames.frames import (
     Frame,
@@ -41,6 +42,56 @@ from app.services.reply_templates import LANGUAGE_CODES
 from app.voice.serializer import SAMPLE_RATE, ControlChannel, RawPcmSerializer, keep_alive
 
 logger = logging.getLogger(__name__)
+
+# Sarvam closes an STT socket that has been quiet for about half a minute. A counter that slept
+# between turns is quiet for longer than that, and Sarvam's service keeps the closed client: every
+# frame goes into a dead socket, so the owner's first words after a sleep are lost with no error.
+# The keepalive sends 100 ms of silence that often, which keeps the socket open across a sleep; the
+# reconnect below is the backstop for when the socket closes anyway.
+STT_KEEPALIVE_SECONDS = 20.0
+STT_KEEPALIVE_INTERVAL_SECONDS = 5.0
+STT_RECONNECT_COOLDOWN_SECONDS = 2.0
+
+
+class ReconnectingSarvamSTT(SarvamSTTService):
+    """Sarvam's STT service drops every frame once its socket has closed.
+
+    The base class checks `_socket_client` only, which stays set to the dead client after an idle
+    close, so the pipeline goes deaf silently. This reopens the socket before handing it the audio.
+    """
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._reconnecting = False
+        self._last_reconnect_at = 0.0
+
+    def _socket_alive(self) -> bool:
+        receive = self._receive_task
+        return bool(self._socket_client) and receive is not None and not receive.done()
+
+    async def _reconnect(self) -> None:
+        now = time.monotonic()
+        if self._reconnecting or now - self._last_reconnect_at < STT_RECONNECT_COOLDOWN_SECONDS:
+            return
+        self._last_reconnect_at = now
+        self._reconnecting = True
+        try:
+            await self._disconnect()
+            await self._connect()
+            logger.info("Sarvam STT reconnected")
+        except Exception:  # the turn still ends; the next frame tries again
+            logger.exception("Sarvam STT reconnect failed")
+        finally:
+            self._reconnecting = False
+
+    async def run_stt(self, audio: bytes) -> AsyncGenerator[Frame | None, None]:
+        if not self._socket_alive():
+            await self._reconnect()
+            if not self._socket_alive():
+                yield None
+                return
+        async for frame in super().run_stt(audio):
+            yield frame
 
 
 @dataclass
@@ -260,10 +311,12 @@ def build_pipeline(
             vad_analyzer=SileroVADAnalyzer(params=VADParams(stop_secs=settings.voice_stop_secs)),
         ),
     )
-    stt = SarvamSTTService(
+    stt = ReconnectingSarvamSTT(
         api_key=settings.sarvam_api_key,
         model=settings.sarvam_speech_model,
         sample_rate=SAMPLE_RATE,
+        keepalive_timeout=STT_KEEPALIVE_SECONDS,
+        keepalive_interval=STT_KEEPALIVE_INTERVAL_SECONDS,
     )
     tts = SarvamTTSService(
         api_key=settings.sarvam_api_key,

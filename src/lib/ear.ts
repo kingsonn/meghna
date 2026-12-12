@@ -40,6 +40,11 @@ export type EarOptions = {
   onHearing?: (text: string) => void;
   /** The browser refused the microphone or speech service, so only the button is left. */
   onBlocked: () => void;
+  /**
+   * Another holder of the phone's microphone is starving the ear ('audio-capture'). The caller can
+   * hand the device back (the socket's capture stream is the usual culprit) before the retry.
+   */
+  onStarve?: () => void;
 };
 
 // What speech recognition actually returns for the name, in either script.
@@ -211,6 +216,7 @@ export class Ear {
     // 'no-speech', 'aborted', 'network' and 'audio-capture' are all worth another try. A phone that
     // lost the mic to another app (or to a screen that just woke) gets it back a moment later, so an
     // 'audio-capture' is a reopening on a backoff, never a deaf ear for the rest of the shift.
+    if (error === 'audio-capture') this.options.onStarve?.();
     this.recognition = null;
     this.restarts += 1;
     this.scheduleRestart(Math.min(400 * 1.6 ** this.restarts, 6000));

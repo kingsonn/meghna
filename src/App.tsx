@@ -31,6 +31,14 @@ const SESSION_KEY = 'meghna.session';
  * the old 2.5 s deadline gave up on the first photo and answered only when the owner asked again.
  */
 const FIRST_FRAME_MS = 8000;
+/** How long a listen waits for a socket that is already handshaking before it falls back to a clip. */
+const WAKE_HANDSHAKE_MS = 600;
+/**
+ * How long a sleeping counter keeps the microphone open for a quick wake. A wake inside this window
+ * reuses the warm stream; past it the device goes back to the Web Speech ear, which is what hears the
+ * name, because a phone gives the microphone to one holder at a time.
+ */
+const SLEEP_WARM_MS = 60000;
 
 /**
  * The counter sleeps only when the owner taps an awake counter: 'asleep' stops streaming the
@@ -39,7 +47,7 @@ const FIRST_FRAME_MS = 8000;
  * one tap brings the ear back. 'awake' is the resting state that is still on the ear (the name, or a
  * tap, starts a turn from there).
  */
-type Phase = 'awake' | 'asleep' | 'listening' | 'thinking' | 'speaking' | 'followup';
+type Phase = 'awake' | 'asleep' | 'waking' | 'listening' | 'thinking' | 'speaking' | 'followup';
 
 const SPEECH_LANG = speechLang;
 
@@ -74,6 +82,8 @@ function Counter() {
   /** A live-socket reconnect is retried on a backoff, never in a tight loop. */
   const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
   const liveRetryAt = useRef(0);
+  /** The timer that hands the microphone back once a sleep has lasted past the warm window. */
+  const sleepWarmRef = useRef(0);
   const liveBackoffMs = useRef(2000);
   /** When a refused socket last minted a fresh session, so a burst backs off instead of looping. */
   const lastRefusalAt = useRef(0);
@@ -156,27 +166,42 @@ function Counter() {
     // A sleeping counter hears only the name: a late follow-up from a finished turn must not open
     // the microphone behind the owner's back.
     if (asleepRef.current) return;
-    setPhase('listening');
-    // The server's STT owns the transcript of the clip; a connected socket hears the mic directly.
-    if (earSupported) earRef.current?.setMode('dictate');
-    else earRef.current?.setMode('off');
+    // "Waking", not "listening", until a microphone is really open: the ball used to say it was
+    // hearing the owner while getUserMedia was still in flight, so the gap read as being ignored.
+    if (phaseRef.current !== 'listening') setPhase('waking');
+    // No Web Speech session is started yet. On a wake the socket is often still handshaking, and a
+    // fresh recognizer created now would be killed again the moment the socket takes the mic — the
+    // churn that made the next wake word flaky. The ear is only opened once the plan is known.
+    earRef.current?.setMode('off');
+    let opened = liveRef.current?.connected ?? false;
+    if (!opened) {
+      // The socket may be mid-handshake (a wake starts it): give it a short grace, because deciding
+      // "no socket" at t=0 falls into the clip recorder and makes the owner speak a whole sentence
+      // before anything reaches the server — the multi-second silence after a wake.
+      opened = await Promise.race([
+        ensureLiveRef.current().catch(() => false),
+        new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), WAKE_HANDSHAKE_MS)),
+      ]);
+    }
     const live = liveRef.current;
-    if (live?.connected) {
+    if (live?.connected && opened) {
       // The socket hears the microphone itself: the server's STT decides when the sentence ended,
       // so there is no clip and no Web Speech ear competing for the mic. A failed capture (a
       // reloaded page whose audio context cannot unlock yet) falls through to the clip path
       // instead of throwing the turn away — the owner must never be left on a dead 'listening'.
-      setPhase('listening');
-      earRef.current?.setMode('off');
       try {
-        if (await live.startCapture()) return;
+        if (await live.startCapture()) {
+          setPhase('listening');
+          return;
+        }
       } catch {
         // fall through to the clip path
       }
-      // The socket could not take the mic, so the page is back to needing one touch. Give the ear
-      // back before the clip attempt: Web Speech hears a sentence with no activation at all.
-      if (earSupported) earRef.current?.setMode('dictate');
     }
+    setPhase('listening');
+    // The socket could not take the mic, so the page is back to needing one touch. Give the ear back
+    // before the clip attempt: Web Speech hears a sentence with no activation at all.
+    if (earSupported) earRef.current?.setMode('dictate');
     const microphone = microphoneRef.current;
     if (!microphone) {
       refuseMic();
@@ -506,11 +531,16 @@ function Counter() {
     speechRef.current.stop();
     liveRef.current?.interrupt();
     liveRef.current?.stopCapture();
-    // Hand the device's microphone back before the ear asks for it. A phone has one audio session,
-    // and the socket's graph (plus the clip recorder's stream) still holding it is what left the
-    // name unheard. The socket itself stays open, so waking costs no reconnect.
-    liveRef.current?.releaseMic();
+    // Sleep the graph, not the device: a wake inside the warm window resumes a stream that is already
+    // open, instead of paying a cold getUserMedia (the lag between the name and a live mic). The mic
+    // does go back after SLEEP_WARM_MS, because a phone gives it to one holder at a time and the Web
+    // Speech ear is what hears the name; `onStarve` hands it back at once if the ear is starved.
+    liveRef.current?.sleep();
     microphoneRef.current?.release();
+    window.clearTimeout(sleepWarmRef.current);
+    sleepWarmRef.current = window.setTimeout(() => {
+      if (asleepRef.current) liveRef.current?.releaseMic();
+    }, SLEEP_WARM_MS);
     earRef.current?.setMode('wake');
     setLastStatus('idle');
     setPhase('asleep');
@@ -527,6 +557,8 @@ function Counter() {
    */
   const wakeFromSleep = useCallback(() => {
     asleepRef.current = false;
+    window.clearTimeout(sleepWarmRef.current);
+    sleepWarmRef.current = 0;
     earRef.current?.reset();
     setEarBlocked(false);
     try {
@@ -588,6 +620,11 @@ function Counter() {
         if (phaseRef.current === 'speaking' && text.trim().length > 1) liveRef.current?.interrupt();
       },
       onBlocked: () => setEarBlocked(true),
+      onStarve: () => {
+        // The socket's capture stream is holding the only microphone the phone has. Hand it back so
+        // the ear can hear the name; the socket reopens the stream on the next listen.
+        liveRef.current?.releaseMic();
+      },
     });
     earRef.current = ear;
     ear.setMode('wake');
@@ -704,8 +741,13 @@ function Counter() {
           : lastStatus;
   const live = phase === 'listening' || phase === 'followup';
   // Always name the mode in words on the ball: ready, listening, thinking, speaking or asleep.
+  // "Waking" reuses the ready word: the microphone is not open yet, so it must not say listening.
   const phaseLabel =
-    phase === 'awake' ? copy.status.idle : phase === 'followup' ? copy.status.followup : copy.status[phase];
+    phase === 'awake' || phase === 'waking'
+      ? copy.status.idle
+      : phase === 'followup'
+        ? copy.status.followup
+        : copy.status[phase];
 
   return (
     <main className={`one-button${cameraOn ? ' is-camera' : ''}`} data-phase={phase}>

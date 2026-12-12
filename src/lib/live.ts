@@ -451,6 +451,19 @@ export class LiveVoice {
   }
 
   /**
+   * Sleeps the graph without closing the device: the stream and the socket stay, the audio engine is
+   * suspended, so a wake is a resume instead of a cold getUserMedia (200-800 ms on a phone, longer
+   * right after a call). `releaseMic` is the fallback for when the device has to go back.
+   */
+  sleep(): void {
+    this.stopCapture();
+    const context = this.context;
+    if (!context || context.state !== 'running') return;
+    // Nothing pulls the graph while nobody is listening; a suspended context costs no battery.
+    void context.suspend().catch(() => undefined);
+  }
+
+  /**
    * Gives the phone's microphone back. A sleeping counter leaves the name to the Web Speech ear, and
    * a phone has one audio session: a capture graph still holding the mic is why the name was never
    * heard. The socket stays open; the next `startCapture` takes the microphone again.
