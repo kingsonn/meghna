@@ -33,6 +33,8 @@ export type Copy = {
   micRecording: string;
   micDenied: string;
   orbName: string;
+  doorStart: string;
+  doorOnce: string;
   toastWaiting: string;
   orbHint: string;
   orbAsleep: string;
@@ -165,6 +167,8 @@ export const copy: Record<Language, Copy> = {
     micRecording: 'सुन रहे हैं — ख़त्म करने के लिए दबाइए',
     micDenied: 'माइक की अनुमति नहीं मिली. ब्राउज़र में माइक चालू कीजिए.',
     orbName: 'मेघना',
+    doorStart: 'शुरू करने के लिए स्क्रीन छुएँ',
+    doorOnce: 'एक बार छूओ, फिर बस बोलते जाओ',
     toastWaiting: '{n} बातें आपके जवाब का इंतज़ार कर रही हैं',
     orbHint: 'बटन दबाइए — कैमरा खुलेगा और मेघना सुनने लगेगा.',
     orbAsleep: 'मेघना सो रहा है — जगाने के लिए बटन दबाइए या "मेघना" कहिए.',
@@ -278,6 +282,8 @@ export const copy: Record<Language, Copy> = {
     micRecording: 'ऐकत आहोत — थांबवण्यासाठी दाबा',
     micDenied: 'माइकची परवानगी मिळाली नाही. ब्राउझरमध्ये माइक सुरू करा.',
     orbName: 'मेघना',
+    doorStart: 'सुरू करण्यासाठी स्क्रीनला स्पर्श करा',
+    doorOnce: 'एकदा स्पर्श करा, मग बोलत राहा',
     toastWaiting: '{n} गोष्टी तुमच्या उत्तराची वाट पाहत आहेत',
     orbHint: 'बटण दाबा — कॅमेरा उघडेल आणि मेघना ऐकू लागेल.',
     orbAsleep: 'मेघना झोपले आहे — जागे करण्यासाठी बटण दाबा किंवा "मेघना" म्हणा.',
@@ -391,6 +397,8 @@ export const copy: Record<Language, Copy> = {
     micRecording: 'Listening — tap to finish',
     micDenied: 'Microphone permission was refused. Allow the mic in your browser.',
     orbName: 'Meghna',
+    doorStart: 'Tap the screen to start',
+    doorOnce: 'One tap, then just keep talking',
     toastWaiting: '{n} waiting for your yes',
     orbHint: 'One button: the camera opens and Meghna starts listening.',
     orbAsleep: 'Meghna is asleep — tap the button or say her name to wake her.',

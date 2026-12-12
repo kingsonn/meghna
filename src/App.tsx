@@ -10,7 +10,7 @@ import {
   type CameraPurpose,
   type Turn,
 } from './api';
-import SignIn from './components/SignIn';
+import SignIn, { Door } from './components/SignIn';
 import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
 import { LiveVoice } from './lib/live';
@@ -865,15 +865,17 @@ function Counter() {
 }
 
 /**
- * The gate. A phone with a live session goes straight to the counter. Otherwise one full-page
- * button opens the door: a phone this shop already signed in asks only for the PIN, an unknown
- * phone asks for the number, and only a number with no owner goes on to language, name and a new
- * PIN. Nothing below this line runs — no session, no socket, no camera — until the API says who
- * is holding the phone.
+ * The gate. A phone with no session opens the sign-in door: a phone this shop already signed in
+ * asks only for the PIN, an unknown phone asks for the number, and only a number with no owner goes
+ * on to language, name and a new PIN. A signed-in phone gets the counter's door first — a reload is
+ * signed in but untouched, and no browser gives a page a microphone or a socket before a gesture.
+ * Nothing below this line runs — no session, no socket, no camera — until the API says who is
+ * holding the phone and the first door has been touched.
  */
 export default function App() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
   const [failed, setFailed] = useState(false);
+  const [entered, setEntered] = useState(false);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -912,6 +914,30 @@ export default function App() {
     );
   }
 
-  if (!status.signed_in) return <SignIn status={status} onSignedIn={setStatus} />;
+  if (!status.signed_in) {
+    return (
+      <SignIn
+        status={status}
+        onSignedIn={(next) => {
+          // Signing in already happened inside a gesture, so the counter can open straight away.
+          setStatus(next);
+          setEntered(true);
+        }}
+      />
+    );
+  }
+
+  if (!entered) {
+    return (
+      <Door
+        language={status.language ?? readLanguage()}
+        onOpen={() => {
+          primeAudio();
+          setEntered(true);
+        }}
+      />
+    );
+  }
+
   return <Counter />;
 }

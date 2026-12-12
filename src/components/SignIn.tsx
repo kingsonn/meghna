@@ -27,6 +27,7 @@ import {
   type AuthStatus,
 } from '../api';
 import { Microphone } from '../lib/capture';
+import { copy as COPY } from '../i18n';
 import { playListen, playTap, primeAudio } from '../lib/beep';
 import {
   languageEntry,
@@ -1060,6 +1061,31 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           </p>
         ) : null}
         <p className="dw-hint">{words.orTap}</p>
+      </div>
+    </main>
+  );
+}
+
+/**
+ * The counter's door. A phone that reloads is already signed in, but no browser gives a page a
+ * microphone or a socket until it is touched: this is that touch, and the counter it opens is the
+ * same page with the ear already awake. Same one control — the whole screen — as the door above.
+ */
+export function Door({ language, onOpen }: { language: Language; onOpen: () => void }) {
+  const words = COPY[language];
+  return (
+    <main className="dw dw-door" data-door="counter">
+      <style>{ONBOARDING_CSS}</style>
+      <button type="button" className="dw-press" onClick={onOpen} aria-label={words.doorStart} />
+      <div className="dw-stack">
+        <p className="dw-eyebrow">{DOOR.eyebrow}</p>
+        <h1 className="dw-headline">{words.doorOnce}</h1>
+        <span className="dw-ball" aria-hidden="true">
+          <span className="dw-ball-well">
+            <span className="dw-ball-name">{words.orbName}</span>
+            <span className="dw-ball-cta">{words.doorStart}</span>
+          </span>
+        </span>
       </div>
     </main>
   );
