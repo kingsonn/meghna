@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { sharedAudioContext } from './beep';
+import { voiceAudioContext } from './live';
 import type { Language } from '../i18n';
 
 const STORAGE_KEY = 'meghna.speak';
@@ -107,6 +107,50 @@ export async function prefetch(text: string, language: Language): Promise<void> 
 }
 
 /**
+ * One line on the voice graph the socket's own reply already uses. `null` means this graph cannot
+ * carry it right now (no context, it refused to run, or the blob will not decode), which is the
+ * caller's cue to fall back — never a silent `false`, which would end the sentence before it began.
+ */
+async function playOnVoice(blob: Blob, mine: number): Promise<boolean | null> {
+  const context = voiceAudioContext();
+  if (!context) return null;
+
+  let buffer: AudioBuffer;
+  try {
+    buffer = await context.decodeAudioData(await blob.arrayBuffer());
+  } catch {
+    return null;
+  }
+  if (mine !== generation) return false;
+
+  // A reloaded page with no touch leaves the graph suspended; resume on every line, as the socket
+  // does with every chunk. Starting a source on a graph that is still suspended is silent forever.
+  await context.resume().catch(() => undefined);
+  if (context.state !== 'running') return null;
+
+  return await new Promise<boolean>((resolve) => {
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.onended = () => {
+      if (speakSource === source) speakSource = null;
+      resolve(true);
+    };
+    speakSource = source;
+    settle = () => {
+      if (speakSource === source) speakSource = null;
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // already stopped
+      }
+      resolve(false);
+    };
+    source.start();
+  });
+}
+
+/**
  * Sarvam's voice, the same one the socket speaks with. The browser's own `speechSynthesis` is
  * deliberately not used: it added a second, system-voiced reply over the top of Sarvam's.
  *
@@ -123,37 +167,8 @@ async function speakNow(text: string, language: Language): Promise<boolean> {
   const blob = await audioFor(text, language);
   if (!blob || mine !== generation) return false;
 
-  const context = sharedAudioContext();
-  if (context) {
-    try {
-      const buffer = await context.decodeAudioData(await blob.arrayBuffer());
-      if (mine !== generation) return false;
-      await context.resume().catch(() => undefined);
-      if (context.state !== 'running') return false;
-      return await new Promise<boolean>((resolve) => {
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        source.onended = () => {
-          if (speakSource === source) speakSource = null;
-          resolve(true);
-        };
-        speakSource = source;
-        settle = () => {
-          if (speakSource === source) speakSource = null;
-          source.onended = null;
-          try {
-            source.stop();
-          } catch {
-            // already stopped
-          }
-          resolve(false);
-        };
-        source.start();
-      });
-    } catch {
-      // The context could not carry this blob: the element below still can.
-    }
-  }
+  const played = await playOnVoice(blob, mine);
+  if (played !== null) return played;
 
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);

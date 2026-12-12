@@ -105,6 +105,22 @@ function audioContext(): AudioContext | null {
   return Ctor ? new Ctor() : null;
 }
 
+/** The one context the assistant's voice plays on, shared by the socket and the fallback reply. */
+let voiceContext: AudioContext | null = null;
+
+/**
+ * The graph every spoken word goes through: the socket's own chunks and a `/api/tts` line that has
+ * no socket reply behind it. One output graph means a phone has one thing to keep running — a
+ * second context, or a media element, can stay silent while this one is heard.
+ */
+export function voiceAudioContext(): AudioContext | null {
+  if (!voiceContext || voiceContext.state === 'closed') voiceContext = audioContext();
+  if (voiceContext && voiceContext.state === 'suspended') {
+    void voiceContext.resume().catch(() => undefined);
+  }
+  return voiceContext;
+}
+
 export class LiveVoice {
   private socket: WebSocket | null = null;
   private handlers: LiveHandlers = {};
@@ -156,7 +172,8 @@ export class LiveVoice {
 
   /** Called from a real touch: the gesture that lets both audio graphs (mic and voice) run. */
   unlock(): void {
-    for (const context of [this.context, this.playContext]) {
+    const voice = voiceAudioContext();
+    for (const context of [this.context, voice]) {
       if (context && context.state === 'suspended') void context.resume().catch(() => undefined);
     }
   }
@@ -539,12 +556,13 @@ export class LiveVoice {
 
   /** Plays one PCM16 chunk, queued after whatever is already sounding. */
   private enqueue(buffer: ArrayBuffer): void {
-    if (!this.playContext || this.playContext.state === 'closed') {
-      this.playContext = audioContext();
+    const context = voiceAudioContext();
+    if (!context) return;
+    // A new graph starts its clock at zero; the schedule below is only valid inside one context.
+    if (this.playContext !== context) {
+      this.playContext = context;
       this.playHead = 0;
     }
-    const context = this.playContext;
-    if (!context) return;
     // Same rule as beep.ts: after a reload a wake word can start a turn with no gesture in this
     // page, so the first reply lands in a suspended context — scheduled but silent, and its
     // sources never end. Resume on every chunk; a running context resumes instantly.
