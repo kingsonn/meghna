@@ -29,6 +29,8 @@ import {
 import { Microphone } from '../lib/capture';
 import { copy as COPY } from '../i18n';
 import { playListen, playTap, primeAudio } from '../lib/beep';
+import { unlockAudioGraphs } from '../lib/live';
+import { log } from '../lib/log';
 import {
   languageEntry,
   matchSpokenLanguage,
@@ -59,6 +61,8 @@ type Words = {
   listening: string;
   heard: string;
   orTap: string;
+  /** The page has not been touched since it loaded: the browser is holding the microphone shut. */
+  wakeEar: string;
   askLanguage: string;
   askSecond: (first: string) => string;
   notUnderstood: string;
@@ -96,6 +100,7 @@ const WORDS: Record<Language, Words> = {
     listening: 'सुन रही हूँ…',
     heard: 'आपने कहा',
     orTap: 'न सुनाई दे तो स्क्रीन दबाइए — फिर से सुनाऊँगी।',
+    wakeEar: 'माइक शुरू नहीं हुआ। स्क्रीन दबाइए, फिर सुनती हूँ।',
     askLanguage: 'आप कौन सी भाषा बोलते हैं? हिंदी, मराठी या अंग्रेज़ी? बोलिए।',
     askSecond: (first) => `अच्छा, ${first}। अब दूसरी भाषा बोलिए — हिंदी, मराठी या अंग्रेज़ी?`,
     notUnderstood: 'समझ नहीं आया। हिंदी, मराठी या अंग्रेज़ी में से बोलिए।',
@@ -132,6 +137,7 @@ const WORDS: Record<Language, Words> = {
     listening: 'ऐकत आहे…',
     heard: 'तुम्ही म्हणालात',
     orTap: 'ऐकू आले नाही तर स्क्रीनवर दाबा — पुन्हा सांगेन.',
+    wakeEar: 'माइक सुरू झाला नाही. स्क्रीनवर दाबा, मग ऐकते.',
     askLanguage: 'तुम्ही कोणती भाषा बोलता? हिंदी, मराठी की इंग्रजी? बोला.',
     askSecond: (first) => `ठीक, ${first}. आता दुसरी भाषा बोला — हिंदी, मराठी की इंग्रजी?`,
     notUnderstood: 'समजले नाही. हिंदी, मराठी की इंग्रजी बोला.',
@@ -168,6 +174,7 @@ const WORDS: Record<Language, Words> = {
     listening: 'Listening…',
     heard: 'You said',
     orTap: 'If you did not hear it, press the screen and I will say it again.',
+    wakeEar: 'The microphone has not started. Press the screen and I will listen.',
     askLanguage: 'Which language do you speak? Hindi, Marathi or English? Say it.',
     askSecond: (first) => `Good, ${first}. Now say your second language — Hindi, Marathi or English?`,
     notUnderstood: 'I did not catch that. Say Hindi, Marathi or English.',
@@ -222,6 +229,12 @@ const DOOR = {
   headline: 'एक बार छूओ, फिर बस बोलते जाओ',
   body: 'स्क्रीन पर कहीं भी दबाओ। माइक और कैमरे की परमिशन दो — फिर दीदी बोलकर भाषा, नंबर और दुकान का नाम पूछेंगी।',
   cta: 'शुरू करने के लिए स्क्रीन छुएँ',
+  allow: 'माइक और कैमरे की परमिशन दीजिए।',
+  retry: 'फिर कोशिश कीजिए',
+  audioMissing: 'माइक की परमिशन नहीं मिली।',
+  permissionNeeded: 'माइक और कैमरे की परमिशन ज़रूरी है।',
+  cameraMissing: 'कैमरे की परमिशन नहीं मिली। आवाज़ से काम चलेगा।',
+  tapAgain: 'स्क्रीन दबाइए।',
 };
 
 /**
@@ -509,6 +522,8 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const retry = useRef('');
   /** Consecutive captures that could not open the ear at all. */
   const earMisses = useRef(0);
+  /** A question parked because the microphone graph was suspended: the next touch resumes it. */
+  const needsTap = useRef(false);
 
   const [step, setStep] = useState<Step>('door');
   const [language, setLanguage] = useState<Language>(doorLanguage);
@@ -578,7 +593,17 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     });
     // One listener for the whole door: a touch anywhere starts the welcome, the button joins it.
     const wake = () => {
+      // Unlocked synchronously, inside the gesture, before anything awaits: a phone grants an audio
+      // graph the right to run only while the finger is down. The beep, the welcome and the ear each
+      // own a graph, so a touch has to repair all three — this is what a reloaded page was missing.
+      primeAudio();
+      unlockAudioGraphs((mic.current ??= new Microphone()));
       void sayWelcome();
+      // A question that gave up because the graph was suspended is waiting for exactly this touch.
+      if (needsTap.current) {
+        needsTap.current = false;
+        setAttempt((count) => count + 1);
+      }
     };
     window.addEventListener('pointerdown', wake);
     window.addEventListener('keydown', wake);
@@ -612,6 +637,10 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
    */
   const openDoor = async () => {
     primeAudio();
+    // Inside the press, before the first await: the ear's graph is created and resumed here so the
+    // questions that follow have a microphone that is already running.
+    unlockAudioGraphs((mic.current ??= new Microphone()));
+    log('door: press', { step, language, recognised });
     setNote('');
     setHeard('');
     setNudge('');
@@ -625,9 +654,10 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     const result = await granting;
     setAccess(result);
     rememberMic(result.audio);
+    log('door: permissions', { audio: result.audio, video: result.blocked ?? 'ok' });
     if (!result.audio) {
       const line = `${words.audioDenied} ${words.permissionsNeeded}`;
-      setNote(line);
+      setNote(`${DOOR.audioMissing} ${DOOR.permissionNeeded} ${DOOR.tapAgain}`);
       await speech.speakAsync(line, language);
       setStep('allow');
       return;
@@ -640,7 +670,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       await speech.speakAsync(words.allowPrompt, language);
     }
     if (result.blocked === 'video') {
-      setNote(words.cameraDenied);
+      setNote(DOOR.cameraMissing);
       await speech.speakAsync(words.cameraDenied, language);
     }
     setAttempt(0);
@@ -649,15 +679,21 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
   /** The retry control on the permission screen: the only way back from a refused microphone. */
   const askAgain = async () => {
+    primeAudio();
+    unlockAudioGraphs((mic.current ??= new Microphone()));
     setAsking(true);
     setNote('');
     const result = await askForVoiceAndCamera();
     setAsking(false);
     setAccess(result);
     rememberMic(result.audio);
+    log('door: permissions retried', {
+      audio: result.audio,
+      video: result.blocked === 'video' ? 'blocked' : 'ok',
+    });
     if (!result.audio) {
       const line = `${words.audioDenied} ${words.permissionsNeeded}`;
-      setNote(line);
+      setNote(`${DOOR.audioMissing} ${DOOR.permissionNeeded} ${DOOR.tapAgain}`);
       await speech.speakAsync(line, language);
       return;
     }
@@ -837,6 +873,14 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   };
 
   /**
+   * One line per screen, so the log reads as the walk the owner took — door, language, name, PIN —
+   * instead of a pile of events with no order.
+   */
+  useEffect(() => {
+    log('door: step', { step, language });
+  }, [step, language]);
+
+  /**
    * One question, spoken, then the ear opens by itself and a beep marks the moment to speak. A miss
    * is answered with its own short line and the ear opens again: the question itself is not repeated,
    * because hearing the same thing twice is what made the door sound broken.
@@ -862,6 +906,9 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       };
       const miss = retry.current;
       retry.current = '';
+      // The step and which line was spoken, never what the owner says: a name and a phone number stay
+      // out of the container log, the stage they were heard at does not.
+      log('door: asking', { step, language: said, attempt, miss: Boolean(miss) });
       if (miss) {
         await say(miss);
       } else {
@@ -883,6 +930,18 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       setListening(false);
 
       if (!clip) {
+        if (mic.current?.needsGesture) {
+          // The browser is holding the microphone graph shut because this page has not been touched
+          // since it loaded. Say that once and wait for the touch: the handler above resumes the
+          // graph and asks this question again. Repeating "not understood" here was the stuck
+          // onboarding — a question asked into a microphone that was never open.
+          earMisses.current = 0;
+          retry.current = '';
+          setNote(words.wakeEar);
+          needsTap.current = true;
+          await say(words.wakeEar);
+          return;
+        }
         // Nothing was heard, or the stream under us died. The ear is reopened rather than sent back to
         // the permission screen, and the same short line is not the whole question over again.
         if (await earLost()) return;
@@ -914,6 +973,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
         const answer = await hearAnswer(clip.blob, language);
         if (run.current !== mine) return;
+        log('door: heard', { step, chars: answer.length });
         if (answer) setHeard(answer);
 
         if (step === 'name') {
@@ -1025,7 +1085,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   }
 
   if (step === 'allow') {
-    const hint = access?.audio === false ? words.retry : words.allow;
+    const hint = access?.audio === false ? DOOR.retry : DOOR.allow;
     return (
       <main className="dw dw-gate" data-step={step}>
         <style>{ONBOARDING_CSS}</style>
@@ -1040,7 +1100,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         <div className="dw-panel">
           <h1 className="dw-mark">{DOOR.name}</h1>
           <p className="dw-prompt" aria-live="polite">
-            {words.allowPrompt}
+            {DOOR.allow}
           </p>
           {note ? (
             <p className="dw-note" role="status" aria-live="assertive">

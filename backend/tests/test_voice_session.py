@@ -27,6 +27,22 @@ def test_meta_reports_mock_mode_without_keys(client):
     assert body["shop_info"]["product_count"] == 20
 
 
+def test_client_log_lines_land_in_the_server_log(client, caplog):
+    # The phone is where this app breaks and the one place no console can be opened: its `[voice]`
+    # lines are posted here and must reach this API's log, whatever the page was doing.
+    events = [
+        {"event": "door: step", "detail": {"step": "lang1", "language": "hi"}, "at": "2026-12-12T00:00:00Z"},
+        {"event": "mic capture: graph suspended, needs a touch", "detail": {"graph": "suspended"}},
+    ]
+    with caplog.at_level("INFO", logger="app.api.routes"):
+        response = client.post("/api/client-log", json={"events": events})
+
+    assert response.status_code == 204
+    logged = [record.getMessage() for record in caplog.records if record.name == "app.api.routes"]
+    assert any("client door: step" in line and "lang1" in line for line in logged)
+    assert any("client mic capture: graph suspended" in line for line in logged)
+
+
 def test_shop_info_tool_answers_from_the_database(client, session_id):
     before = sale_count()
     response = turn(client, session_id, "dukaan ka naam kya hai", language="hi")
@@ -590,3 +606,122 @@ def test_one_lost_pooled_connection_is_retried_once():
     dead = Dead()
     assert retry_once(dead, dead.read) == "shop"
     assert (dead.calls, dead.rollbacks) == (2, 1)
+
+
+def _voice_processor(monkeypatch, spoken: set[str]):
+    """A processor wired to a recorder instead of the database, for the frames around a turn."""
+    import asyncio
+    from types import SimpleNamespace
+
+    from app.config import Settings
+    from app.voice.pipeline import MeghnaProcessor
+
+    heard: list[str] = []
+    sent: list[dict] = []
+
+    class Control:
+        def __init__(self):
+            self.turn = 0
+
+        async def start_turn(self):
+            self.turn += 1
+            return self.turn
+
+        async def send(self, payload):
+            sent.append(payload)
+
+    class Clock:
+        started_at = None
+        first_audio_ms = None
+
+        def start(self):
+            pass
+
+    processor = MeghnaProcessor(
+        settings=Settings(voice_ack_delay_secs=0),
+        session=SimpleNamespace(language="hi", hear=lambda text: None),
+        shop_id=1,
+        store=None,
+        orchestrator_factory=None,
+        clock=Clock(),
+        control=Control(),
+        tts=None,
+    )
+
+    async def fake_push(frame, direction=None):
+        pass
+
+    async def fake_answer(text):
+        heard.append(text)
+
+    monkeypatch.setattr(processor, "push_frame", fake_push)
+    monkeypatch.setattr(processor, "_answer", fake_answer)
+    processor._spoken = set(spoken)  # noqa: SLF001 - what she last said out loud
+    return processor, heard, sent, asyncio
+
+
+def test_her_own_read_back_never_answers_for_the_owner(monkeypatch):
+    """The read-back named the word to say, the phone's speaker played it into its own microphone,
+    and Sarvam handed "हो।" back as a turn: MONSTER ULTRA was saved 350 ms after she started asking,
+    with no yes from the owner. Her own words are never a turn."""
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, BotStartedSpeakingFrame, TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+
+    processor, heard, sent, asyncio = _voice_processor(
+        monkeypatch, {"जोडू", "का", "monster", "ultra", "चार", "can", "हो", "म्हणा"}
+    )
+
+    async def run():
+        await processor.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await processor.process_frame(TranscriptionFrame("हो।", "", ""), FrameDirection.DOWNSTREAM)
+        # The speaker's own tail lands after the last word, so the echo window outlives the line.
+        await processor.process_frame(BotStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await processor.process_frame(TranscriptionFrame("म्हणा", "", ""), FrameDirection.DOWNSTREAM)
+
+    asyncio.run(run())
+
+    assert heard == [], "an echo of her read-back must never confirm the entry"
+    assert not [message for message in sent if message["type"] == "transcript"], (
+        "the phone must not be told that a line was heard when it was her own voice"
+    )
+
+
+def test_an_owner_talking_over_her_waits_for_her_to_stop(monkeypatch):
+    """Two voices played at once: the read-back was still going out when the next turn's answer
+    started. A line that is not hers is held instead of answered on top of the reply."""
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, BotStartedSpeakingFrame, TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+    from app.voice.pipeline import ECHO_TAIL_SECONDS
+
+    processor, heard, _, asyncio = _voice_processor(monkeypatch, {"जोडू", "का"})
+
+    async def run():
+        await processor.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await processor.process_frame(
+            TranscriptionFrame("do kilo cheeni bech do", "", ""), FrameDirection.DOWNSTREAM
+        )
+        assert heard == [], "a turn must not land on top of the reply she has not finished"
+        await processor.process_frame(BotStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await asyncio.sleep(ECHO_TAIL_SECONDS + 0.2)
+
+    asyncio.run(run())
+    assert heard == ["do kilo cheeni bech do"], "the held line is taken once she is quiet"
+
+
+def test_a_line_the_room_carried_after_she_stopped_is_a_turn_at_once(monkeypatch):
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, BotStartedSpeakingFrame, TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+    from app.voice.pipeline import ECHO_TAIL_SECONDS
+
+    processor, heard, sent, asyncio = _voice_processor(monkeypatch, {"जोडू", "का"})
+
+    async def run():
+        await processor.process_frame(BotStartedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await processor.process_frame(BotStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await asyncio.sleep(ECHO_TAIL_SECONDS + 0.05)
+        await processor.process_frame(TranscriptionFrame("aaj ka hisaab", "", ""), FrameDirection.DOWNSTREAM)
+
+    asyncio.run(run())
+
+    assert heard == ["aaj ka hisaab"], "the echo guard must not go deaf after one read-back"
+    assert [message for message in sent if message["type"] == "transcript"]

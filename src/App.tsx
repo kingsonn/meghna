@@ -13,7 +13,8 @@ import {
 import SignIn, { Door } from './components/SignIn';
 import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
-import { LiveVoice } from './lib/live';
+import { LiveVoice, unlockAudioGraphs } from './lib/live';
+import { log } from './lib/log';
 import { Microphone, type Clip } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
 import { playSleep, playWake, primeAudio } from './lib/beep';
@@ -243,6 +244,12 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       clip = null;
     }
     if (!clip) {
+      log('counter: no clip', {
+        phase: phaseRef.current,
+        refused: microphone.refused,
+        needsGesture: microphone.needsGesture,
+        ear: earSupported,
+      });
       if (phaseRef.current === 'listening') {
         if (microphone.refused) refuseMic();
         // The recorder cannot run until the page is touched, but the ear can: leave it listening for
@@ -690,8 +697,13 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         // phone) is over, so the ear is no longer "blocked" for the rest of the shift.
         setEarBlocked(false);
         // She is still talking over the answer: cut it at once on both ends, so her first word is
-        // not buried under the reply's tail.
-        if (phaseRef.current === 'speaking' && text.trim().length > 1) liveRef.current?.interrupt();
+        // not buried under the reply's tail. The recogniser also "hears" Meghna through the phone's
+        // own speaker, so the words only count when the microphone actually carried a voice: that
+        // stray result used to cut the reply and flip the phase while the turn was still playing.
+        const voice = liveRef.current ? liveRef.current.heardSpeech() : true;
+        if (phaseRef.current === 'speaking' && text.trim().length > 1 && voice) {
+          liveRef.current?.interrupt();
+        }
       },
       onBlocked: () => setEarBlocked(true),
       onStarve: () => {
@@ -769,6 +781,10 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   useEffect(() => {
     const microphone = new Microphone();
     microphoneRef.current = microphone;
+    // This mount is inside the door's press, so it is the one moment a phone lets an audio graph run:
+    // both graphs are built and resumed here, and the first listen finds them already going instead
+    // of parked on a suspended context with no touch left to rescue it.
+    unlockAudioGraphs(microphone);
     // Ask for the phone's eye and ear up front, so the first "Meghna" is answered at once.
     void startCamera();
     void microphone.open();
@@ -950,6 +966,7 @@ export default function App() {
         language={status.language ?? readLanguage()}
         onOpen={() => {
           primeAudio();
+          unlockAudioGraphs();
           setEntered(true);
         }}
       />

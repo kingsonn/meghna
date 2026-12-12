@@ -33,6 +33,8 @@ class PendingIntent(BaseModel):
     proposal: str
     transcript: str
     proposal_id: str | None = None
+    # Asked again once after being talked past; a second talk-past drops it instead of repeating.
+    reoffered: bool = False
 
 
 class PendingClarification(BaseModel):

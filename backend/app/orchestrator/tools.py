@@ -3164,7 +3164,9 @@ SPEC_TOOLS: dict[str, ToolSpec] = {
         name="add_credit",
         description=(
             "Put an amount on a customer's khata for goods handed over earlier, after a read-back. "
-            "Not for goods in this turn: 'teen maggi udhaar likh do' is a sale with payment_mode credit."
+            "Not for goods in this turn: 'teen maggi udhaar likh do' is a sale with payment_mode credit. "
+            "The amount must be one she said, or the goods' own price — never the balance he already "
+            "owes: a promise to pay ('kal de dega', '13 tareekh ko') with no figure is remember_note."
         ),
         args_model=AddCreditArgs, run=_add_credit, requires_confirmation=True, preflight=_preflight_add_credit,
     ),

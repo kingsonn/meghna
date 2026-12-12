@@ -100,7 +100,8 @@ def test_a_closed_shop_refuses_a_sale_and_the_next_haan_opens_it(client, monkeyp
 
     assert refused["status"] == "needs_confirmation"
     assert "बंद" in refused["reply"]
-    assert "हाँ" in refused["reply"] or "हो" in refused["reply"]
+    # The reply used to add "'हाँ' कहिए", and her own voice through the speaker did the answering.
+    assert "खोल" in refused["reply"], "the refusal offers to open the shop"
 
     opened = _turn(client, sid, "हाँ")
 

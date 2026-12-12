@@ -3,6 +3,7 @@
  * speaker has finished. The shopkeeper never touches the screen, so the app has to decide when a
  * sentence ended — a rolling RMS check does that in about a second of silence.
  */
+import { log } from './log';
 
 export type Clip = { blob: Blob; ms: number };
 
@@ -38,7 +39,25 @@ export class Microphone {
 
   /** Called from a real touch: the gesture the browser wants before an audio graph may run. */
   unlock(): void {
-    if (this.context?.state === 'suspended') void this.context.resume().catch(() => undefined);
+    // Built here, inside the touch, and not later in capture(): a phone grants a graph the right to
+    // run only when it is created or resumed while the finger is down. Creating it after the touch
+    // leaves it suspended, the analyser never sees a sample, and the door says "not understood" into
+    // a microphone that never opened — which is the loop an iPhone reload sat in.
+    if (!this.context || this.context.state === 'closed') {
+      const Ctor = typeof window !== 'undefined' ? window.AudioContext : undefined;
+      this.context = Ctor ? new Ctor() : null;
+      log('mic graph built', { graph: this.context?.state ?? 'none' });
+    }
+    const context = this.context;
+    if (!context) return;
+    if (context.state === 'suspended') {
+      void context.resume().then(
+        () => log('mic graph resumed by the touch', { graph: context.state }),
+        (error) => log('mic graph refused to resume', { graph: context.state, error }),
+      );
+      return;
+    }
+    log('mic graph already running at the touch', { graph: context.state });
   }
 
   /** A stream whose track has ended is not a stream: a phone keeps it "active" after a call. */
@@ -87,7 +106,10 @@ export class Microphone {
   async capture(options: Options = {}): Promise<Clip | null> {
     const { startMs, silenceMs, maxMs } = { ...DEFAULTS, ...options };
     const stream = await this.open();
-    if (!stream) return null;
+    if (!stream) {
+      log('mic capture: no stream', { refused: this.denied });
+      return null;
+    }
 
     const Ctor = typeof window !== 'undefined' ? window.AudioContext : undefined;
     if (!this.context || this.context.state === 'closed') this.context = Ctor ? new Ctor() : null;
@@ -98,6 +120,7 @@ export class Microphone {
     // analyser never sees a sample. Hand back "nothing recorded" and the reason, never a hang.
     if (context.state !== 'running') {
       this.needsActivation = true;
+      log('mic capture: graph suspended, needs a touch', { graph: context.state });
       return null;
     }
     this.needsActivation = false;
@@ -149,7 +172,17 @@ export class Microphone {
         source.disconnect();
         const settle = () => {
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-          resolve(giveUp || !spoken || blob.size < 1200 ? null : { blob, ms: Math.round(performance.now() - startedAt) });
+          const clip =
+            giveUp || !spoken || blob.size < 1200
+              ? null
+              : { blob, ms: Math.round(performance.now() - startedAt) };
+          log(clip ? 'mic capture: kept' : 'mic capture: nothing audible', {
+            ms: clip?.ms ?? Math.round(performance.now() - startedAt),
+            bytes: blob.size,
+            spoken,
+            giveUp,
+          });
+          resolve(clip);
         };
         recorder.onstop = settle;
         // A recorder that refuses to stop would leave the door waiting on a sentence forever.

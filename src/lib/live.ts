@@ -24,6 +24,7 @@
 
 import type { TraceInfo } from '../api';
 import { deviceId } from './device';
+import { log } from './log';
 
 /** What the server stamps on every control frame. */
 export type Envelope = { v?: number; seq?: number; ts?: number; turn?: number };
@@ -121,10 +122,35 @@ export function voiceAudioContext(): AudioContext | null {
   return voiceContext;
 }
 
+/**
+ * One touch, every graph. A phone gives an audio graph the right to run only inside a real gesture,
+ * so a page that reloaded has to hand it one: the door calls this first, synchronously, before it
+ * awaits anything. The voice graph and the microphone graph are separate, and unlocking one of them
+ * is what left the door able to speak (or listen) but never both.
+ */
+export function unlockAudioGraphs(mic?: { unlock(): void } | null): void {
+  const voice = voiceAudioContext();
+  if (voice) {
+    if (voice.state === 'suspended') {
+      void voice.resume().then(
+        () => log('voice graph resumed by a touch', { graph: voice.state }),
+        (error) => log('voice graph refused to resume', { graph: voice.state, error }),
+      );
+    } else {
+      log('voice graph already running', { graph: voice.state });
+    }
+  }
+  mic?.unlock();
+}
+
 export class LiveVoice {
   private socket: WebSocket | null = null;
   private handlers: LiveHandlers = {};
   private mic: MediaStream | null = null;
+  // The phone's own microphone, in the units the recogniser cannot give us: the last moment the
+  // room actually carried speech, and the noise floor to measure it against.
+  private loudAt = 0;
+  private micFloor = 0.01;
   private context: AudioContext | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private processor: ScriptProcessorNode | null = null;
@@ -172,9 +198,9 @@ export class LiveVoice {
 
   /** Called from a real touch: the gesture that lets both audio graphs (mic and voice) run. */
   unlock(): void {
-    const voice = voiceAudioContext();
-    for (const context of [this.context, voice]) {
-      if (context && context.state === 'suspended') void context.resume().catch(() => undefined);
+    unlockAudioGraphs();
+    if (this.context && this.context.state === 'suspended') {
+      void this.context.resume().catch(() => undefined);
     }
   }
 
@@ -221,6 +247,7 @@ export class LiveVoice {
         this.lastSeq = 0;
         this.currentTurn = 0;
         this.reconnectAttempt = 0;
+        log('socket open', { session: this.sessionId ?? 'none' });
         // The session may have been mid-turn on the server; the client starts each connection
         // accepting the first turn it is told about.
         settle(true);
@@ -229,6 +256,7 @@ export class LiveVoice {
         window.clearTimeout(timer);
         const wasOpen = this.socket === socket;
         if (wasOpen) this.socket = null;
+        log('socket closed', { code: event.code, reason: event.reason || 'none', wasOpen });
         if (!settled) {
           settle(false);
           return;
@@ -299,12 +327,22 @@ export class LiveVoice {
       }
       return;
     }
-    if (message.type === 'transcript') this.handlers.onTranscript?.(message.text);
-    else if (message.type === 'reply')
+    if (message.type === 'transcript') {
+      log('socket transcript', { chars: message.text.length });
+      this.handlers.onTranscript?.(message.text);
+    } else if (message.type === 'reply') {
+      log('socket reply', {
+        chars: message.text.length,
+        language: message.language ?? 'none',
+        camera: message.camera ?? 'none',
+      });
       this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera });
-    else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
+    } else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
     else if (message.type === 'trace') this.handlers.onTrace?.(message.trace);
-    else if (message.type === 'closed') this.handlers.onDrop?.('server closed');
+    else if (message.type === 'closed') {
+      log('socket closed by the server');
+      this.handlers.onDrop?.('server closed');
+    }
   }
 
   /** Waits a little longer each time, then hands the caller back the HTTP fallback. */
@@ -404,7 +442,10 @@ export class LiveVoice {
     // the counter on 'listening' with a microphone that can never hear a word. Report the failure
     // instead; the caller keeps the Web Speech ear, which runs with no gesture at all.
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
-    if (context.state !== 'running') return false;
+    if (context.state !== 'running') {
+      log('socket capture: graph suspended, needs a touch', { graph: context.state });
+      return false;
+    }
 
     // Built once and kept across sleeps: a wake opens the tap on a graph that is already wired
     // instead of a getUserMedia, a source, a worklet node and a module fetch per tap. Reconnecting
@@ -425,6 +466,7 @@ export class LiveVoice {
       // the microphone. ScriptProcessor stays only as the fallback for a browser without worklets.
       if (!this.worklet.port.onmessage) {
         this.worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+          this.noteLevel(event.data);
           if (!this.streaming) return;
           this.push(event.data, context.sampleRate);
         };
@@ -443,9 +485,11 @@ export class LiveVoice {
       if (!this.processor) {
         this.processor = context.createScriptProcessor(PROCESSOR_BLOCK, 1, 1);
         this.processor.onaudioprocess = (event) => {
+          const block = event.inputBuffer.getChannelData(0);
+          this.noteLevel(block);
           if (!this.streaming) return;
           const chunk = new Float32Array(PROCESSOR_BLOCK);
-          chunk.set(event.inputBuffer.getChannelData(0).subarray(0, PROCESSOR_BLOCK));
+          chunk.set(block.subarray(0, PROCESSOR_BLOCK));
           this.push(chunk, context.sampleRate);
         };
       }
@@ -459,7 +503,35 @@ export class LiveVoice {
       }
     }
     this.streaming = true;
+    log('socket capture: streaming', {
+      graph: context.state,
+      worklet: Boolean(this.worklet),
+      tracks: this.mic.getAudioTracks().map((track) => track.readyState).join(','),
+    });
     return true;
+  }
+
+  /**
+   * Follows the room in the phone's own microphone: speech sits well above the background, and the
+   * floor only moves down, so a passing noise cannot pass for a voice.
+   */
+  private noteLevel(samples: Float32Array): void {
+    let sum = 0;
+    for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];
+    const rms = Math.sqrt(sum / Math.max(1, samples.length));
+    if (rms < this.micFloor) this.micFloor = this.micFloor * 0.85 + rms * 0.15;
+    if (rms > Math.max(0.014, this.micFloor * 3)) this.loudAt = performance.now();
+  }
+
+  /**
+   * True when the phone's microphone carried speech in the last `windowMs`. The Web Speech ear
+   * "hears" whatever it likes — often Meghna's own voice through the speaker — so one interim result
+   * may only cut her off when the room was actually loud.
+   */
+  heardSpeech(windowMs = 800): boolean {
+    // Nothing measured yet (the socket's graph never ran here): never take the interrupt away.
+    if (this.loudAt === 0) return true;
+    return performance.now() - this.loudAt <= windowMs;
   }
 
   /** Opens or closes the worklet's tap without tearing the graph down. */
@@ -567,13 +639,13 @@ export class LiveVoice {
     // page, so the first reply lands in a suspended context — scheduled but silent, and its
     // sources never end. Resume on every chunk; a running context resumes instantly.
     if (context.state === 'suspended') {
-      console.info('[voice] socket chunk arrived on a suspended graph, resuming it');
+      log('socket chunk on a suspended graph, resuming it');
       void context.resume().catch(() => undefined);
     }
     const samples = buffer.byteLength / 2;
     if (samples === 0) return;
     if (this.playing === 0) {
-      console.info('[voice] socket reply audio', { bytes: buffer.byteLength, graph: context.state });
+      log('socket reply audio', { bytes: buffer.byteLength, graph: context.state });
     }
     const view = new DataView(buffer);
     const audio = context.createBuffer(1, samples, SAMPLE_RATE);

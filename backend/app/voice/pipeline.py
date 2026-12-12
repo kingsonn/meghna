@@ -10,11 +10,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass
 from collections.abc import AsyncGenerator
 
 from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
     Frame,
     OutputAudioRawFrame,
     TTSSpeakFrame,
@@ -51,6 +54,20 @@ logger = logging.getLogger(__name__)
 STT_KEEPALIVE_SECONDS = 20.0
 STT_KEEPALIVE_INTERVAL_SECONDS = 5.0
 STT_RECONNECT_COOLDOWN_SECONDS = 2.0
+
+# A phone's speaker reaches its own microphone a moment after the line ends, so a line heard inside
+# this window is a candidate echo; one older than HELD_LINE_SECONDS is stale and is dropped.
+ECHO_TAIL_SECONDS = 1.2
+HELD_LINE_SECONDS = 6.0
+
+
+def _words(text: str) -> set[str]:
+    """The words a line is made of, for telling Meghna's own voice from the owner's.
+
+    Sarvam picks a different case and a different punctuation mark every try, so both are dropped:
+    "'हो' म्हणा." and "हो" are the same word.
+    """
+    return set(re.findall(r"[^\W_]+", text.lower()))
 
 
 class ReconnectingSarvamSTT(SarvamSTTService):
@@ -139,15 +156,76 @@ class MeghnaProcessor(FrameProcessor):
         self._clock = clock
         self._control = control
         self._tts = tts
+        # What she is saying and what she just said: the phone's speaker reaches its own microphone,
+        # so a line heard back within a breath of her speaking is her, not the owner.
+        self._speaking = False
+        self._echo_until = 0.0
+        self._spoken: set[str] = set()
+        self._held: tuple[str, float] | None = None
+        self._flush: asyncio.Task | None = None
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
+        if isinstance(frame, BotStartedSpeakingFrame):
+            # The only honest "she is talking now": the audio is queued here before the phone starts
+            # playing it, and it is the phone's own speaker that reaches its own microphone.
+            self._speaking = True
+            await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, BotStoppedSpeakingFrame):
+            self._speaking = False
+            # The speaker's tail lands after her last word, so the echo window outlives the line.
+            self._echo_until = time.monotonic() + ECHO_TAIL_SECONDS
+            await self.push_frame(frame, direction)
+            self._take_held_soon()
+            return
         if isinstance(frame, TranscriptionFrame) and frame.text.strip():
-            text = frame.text.strip()
-            await self._control.send({"type": "transcript", "text": text})
-            await self._answer(text)
+            await self._heard(frame.text.strip())
             return
         await self.push_frame(frame, direction)
+
+    async def _heard(self, text: str) -> None:
+        """One transcript, unless it is Meghna's own voice coming back through the phone's mic."""
+        window = self._speaking or time.monotonic() < self._echo_until
+        if window and self._hears_itself(text):
+            # Her read-back names the answer she wants, the speaker plays it into the microphone, and
+            # those words came back as a turn: an entry was saved by her own voice, with no yes from
+            # the owner (MONSTER ULTRA, 350 ms after she started asking).
+            logger.info("voice echo dropped text=%r", text)
+            return
+        if window:
+            # The owner talking over the answer: her audio is cut by the phone's interrupt, and the
+            # turn waits for that instead of landing on top of a reply she has not finished.
+            self._held = (text, time.monotonic())
+            return
+        await self._control.send({"type": "transcript", "text": text})
+        await self._answer(text)
+
+    def _hears_itself(self, text: str) -> bool:
+        """True when every word of `text` was in the line she just spoke."""
+        words = _words(text)
+        return bool(words) and words <= self._spoken
+
+    def _take_held_soon(self) -> None:
+        if self._held is None:
+            return
+        if self._flush is not None and not self._flush.done():
+            return
+        self._flush = asyncio.create_task(self._take_held())
+
+    async def _take_held(self) -> None:
+        await asyncio.sleep(ECHO_TAIL_SECONDS)
+        held, self._held = self._held, None
+        if held is None or self._speaking:
+            return
+        text, at = held
+        if time.monotonic() - at > HELD_LINE_SECONDS:
+            return
+        try:
+            await self._control.send({"type": "transcript", "text": text})
+            await self._answer(text)
+        except Exception:  # noqa: BLE001 - a held line must not die inside its own task
+            logger.exception("could not take the held voice turn")
 
     async def _answer(self, text: str) -> None:
         # The transcript is what Sarvam heard, so it is also the evidence for which language to
@@ -181,6 +259,8 @@ class MeghnaProcessor(FrameProcessor):
         await self._control.send(
             {"type": "reply", "text": reply, "language": language, "camera": camera}
         )
+        # The words she is about to say are the only signature of an echo of them.
+        self._spoken = _words(reply)
         if trace:
             await self._control.send({"type": "trace", "trace": trace})
         try:

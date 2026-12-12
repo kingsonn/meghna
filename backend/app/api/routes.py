@@ -173,6 +173,30 @@ def meta(db: Annotated[Session, Depends(get_db)]) -> MetaResponse:
     )
 
 
+class ClientLogEvent(BaseModel):
+    event: str
+    detail: dict | None = None
+    at: str | None = None
+
+
+class ClientLogRequest(BaseModel):
+    events: list[ClientLogEvent]
+
+
+@router.post("/client-log", status_code=204)
+def client_log(body: ClientLogRequest) -> Response:
+    """What the page did, written into this API's own log.
+
+    A phone is where the app breaks and the one place no console can be opened, so the browser posts
+    its `[voice]` lines here and they land beside the server's own. Best effort by design: the page
+    never waits on it, and the cap is what keeps a looping bug from flooding the log it explains.
+    """
+    for item in body.events[:40]:
+        detail = json.dumps(item.detail or {}, ensure_ascii=False)
+        logger.info("client %s %s", item.event[:120], detail[:400])
+    return Response(status_code=204)
+
+
 @router.post("/tts")
 def speak(body: SpeechRequest, db: Annotated[Session, Depends(get_db)]) -> Response:
     """Sarvam audio for one reply, so the browser plays the same female voice the socket uses.

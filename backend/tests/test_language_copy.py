@@ -250,3 +250,29 @@ def test_a_shop_nobody_has_claimed_keeps_the_language_the_screen_asks_for(client
     body = turn(client, session, "कितना स्टॉक है", language="mr").json()
     assert body["language"] == "mr"
 
+
+
+def test_a_read_back_never_names_the_word_the_owner_has_to_say():
+    """The read-back said "'हो' म्हणा", the phone's speaker played that into its own microphone, and
+    the echo confirmed the entry before the owner answered. A read-back asks the question and leaves
+    the answer to the owner: no spoken line tells them which word to say back."""
+    asks = {
+        "hi": ("कहिए",),
+        "mr": ("म्हणा",),
+        "en": ("Say yes", "say yes"),
+    }
+    for language in LANGUAGES:
+        lines = [
+            messages.read_back_sale(
+                product="Sugar", quantity=2, unit="kilo", total_paise=9000, mode="cash",
+                language=language,
+            ),
+            messages.read_back_setup_stock(
+                items=[{"name": "Monster Ultra", "quantity": 4, "unit": "can", "price_paise": 25000}],
+                language=language,
+            ),
+            messages.confirmation_not_understood(language),
+        ]
+        for line in lines:
+            for word in asks[language]:
+                assert word not in line, f"{language}: {line}"

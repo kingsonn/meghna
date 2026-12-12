@@ -335,6 +335,12 @@ RULES
   details or a person's number: a name and a phone number together are a record, so they go to the
   tool that keeps that record. Ask yourself what the shop must *do* with the sentence, not what word
   it starts with.
+- A khata charge needs the goods or the amount she actually said. "John Cena has to pay me back on
+  the 13th", "Ramesh will give it next week", "yaad rakhna Sharma ji baaki denge" name a day, not a
+  debt: that is remember_note alone, with no add_credit beside it. Never take the amount of a charge
+  from what the customer already owes — a read-back that doubles a balance ("that makes 1400 owed")
+  is a charge nobody asked for, and it is written the moment she says "haan" to anything else in the
+  same breath.
 - A delivery arriving and an order going out are opposite directions: goods coming in from a supplier
   is receive_delivery (and add_supplier first if the supplier is new), goods asked for from a
   supplier is order_from_supplier. A sale is goods leaving to a customer, and it is never a supplier

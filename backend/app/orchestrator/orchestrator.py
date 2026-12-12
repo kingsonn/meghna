@@ -208,6 +208,12 @@ class Orchestrator:
         if held is None or held.proposal_id is None or held.tool == settled_tool:
             return applied
         session.pending_held = None
+        paid = self._paid_customer(applied) if settled_tool == "record_payment" else ""
+        if paid and self._charges_customer(held.tool, held.arguments, paid):
+            # The owner said "reduce 700 from his khata" and the payment cleared it; a charge nobody
+            # answered then put the same 700 straight back, and his balance never moved.
+            logger.info("held %s dropped: the payment settled that khata", held.tool)
+            return applied
         spec = tools.resolve(held.tool)
         row = self.engine.row(db, shop.id, held.proposal_id) if spec is not None else None
         if spec is None or row is None or row.status != "pending" or self.engine.expired(row):
@@ -236,11 +242,15 @@ class Orchestrator:
         )
 
     def _offer_held(self, *, session: SessionState, response: TurnResponse) -> TurnResponse:
-        """Ask again the read-back the owner talked past, once the sentence they did give is done.
+        """Ask again the read-back the owner talked past, once, right after they talked past it.
 
         The park was held aside instead of repeated when a new command arrived ("add 200 to Ramesh's
         khata"). After that command is answered, the question they still owe an answer to is asked
         once more, with the draft as it stands now, so a "haan" sends what is on the screen.
+
+        Once is the limit: a read-back that has been talked past a second time is dropped, not asked
+        again. Without this every later turn carried the same sentence ("put 700 rupees on John
+        Cena's khata") and the first "haan" for something else wrote it.
         """
         held = session.pending_held
         if held is None or session.pending is not None:
@@ -248,13 +258,30 @@ class Orchestrator:
         if response.status not in {"saved", "answer"} or (response.tool or "") in {"send_order", "draft_order"}:
             return response
         session.pending_held = None
+        if held.reoffered:
+            logger.info("held %s dropped: talked past twice", held.tool)
+            return response
         refreshed = self._with_the_current_draft(session=session, pending=held)
+        refreshed = refreshed.model_copy(update={"reoffered": True})
         session.pending = refreshed
         session.proposal_id = refreshed.proposal_id
         reply = (response.reply or "").strip()
         if refreshed.proposal and refreshed.proposal not in reply:
             reply = f"{reply} {refreshed.proposal}".strip()
         return response.model_copy(update={"reply": reply, "status": "needs_confirmation"})
+
+    @staticmethod
+    def _paid_customer(applied: TurnResponse) -> str:
+        """The customer a saved payment cleared, or "" when this turn was not one."""
+        return str(((applied.data or {}).get("credit_payment") or {}).get("customer_name") or "")
+
+    @staticmethod
+    def _charges_customer(tool: str, arguments: dict, name: str) -> bool:
+        """True for a khata charge on the customer a payment just cleared, in either script."""
+        if tool != "add_credit":
+            return False
+        said = spoken.name_key(str(arguments.get("customer_name") or ""))
+        return bool(said) and said == spoken.name_key(name)
 
     @staticmethod
     def _with_the_current_draft(*, session: SessionState, pending: PendingIntent) -> PendingIntent:
@@ -2528,7 +2555,13 @@ class Orchestrator:
         session.plan_state = state or None
         reply = applied.reply
         data = dict(applied.data or {})
+        paid = self._paid_customer(applied) if (applied.tool or "") == "record_payment" else ""
         for item in approved:
+            if paid and self._charges_customer(str(item.get("tool") or ""), item.get("arguments") or {}, paid):
+                # The same 700 came back in the same "haan": the payment cleared the khata and the
+                # charge written in the same breath put it back, so the balance never moved.
+                logger.info("approved %s dropped: the payment settled that khata", item.get("tool"))
+                continue
             spec = tools.resolve(str(item.get("tool") or ""))
             if spec is None:
                 continue

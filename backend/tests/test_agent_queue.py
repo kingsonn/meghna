@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Customer, Product, PurchaseOrder, Sale, Shop, VoiceSession
 from app.orchestrator.tools import AddAliasArgs, NoArgs, SalesByItemArgs, ToolContext, TOOLS
-from app.services import customers
+from app.services import customers, ledger
 from app.providers.base import Plan, PlanStep
 from app.seed import load_demo_data, reset_demo_data
 from tests.conftest import shut_the_shop
@@ -867,3 +867,77 @@ def test_a_mode_word_closes_the_bill_in_one_turn(client, stocked_shop, monkeypat
 
     assert written["status"] == "saved", written
     assert _stock_of("Sugar") == before - 2
+
+
+def _john_cena_owing_700():
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        customer = customers.get_or_create_customer(db, shop.id, "John Cena")
+        ledger.charge_khata(
+            db, shop_id=shop.id, customer=customer, amount_paise=70000, note="earlier sale"
+        )
+        db.commit()
+        return customer.id
+
+
+def _owed(customer_id: int) -> int:
+    with SessionLocal() as db:
+        return customers.outstanding_paise(db, db.get(Customer, customer_id))
+
+
+def test_a_charge_talked_past_twice_is_dropped_not_asked_again(client, stocked_shop, monkeypatch):
+    """A "put 700 rupees on John Cena's khata" nobody asked for came back on every later turn, and
+    the first "haan" for something else wrote it. It is re-asked once, then let go."""
+    customer_id = _john_cena_owing_700()
+    _script(
+        monkeypatch,
+        [
+            Plan(tool="add_credit", arguments={"customer_name": "John Cena", "amount_paise": 70000}),
+            Plan(tool="remember_note", arguments={"note": "John Cena has to pay back on the 13th"}),
+            Plan(tool="recall_notes", arguments={"query": "John Cena pay back"}),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "en"}).json()["session_id"]
+
+    parked = _turn(client, session_id, "Put seven hundred on John Cena's khata.", language="en").json()
+    assert parked["status"] == "needs_confirmation", parked
+
+    note = _turn(
+        client,
+        session_id,
+        "Can you remember that John Cena has to pay me back on the 13th of next month?",
+        language="en",
+    ).json()
+    assert "Put 700" in note["reply"], "talked past once: the question is still theirs to answer"
+
+    restored = _turn(client, session_id, "When does John Cena have to pay me back?", language="en").json()
+    assert "Put 700" not in restored["reply"], "talked past twice: dropped, not asked a third time"
+    assert restored["status"] == "answer", restored
+
+    _turn(client, session_id, "haan", language="en")
+    assert _owed(customer_id) == 70000, "a charge nobody answered was never written"
+
+
+def test_a_payment_does_not_leave_the_charge_it_cleared_standing(client, stocked_shop, monkeypatch):
+    """One "haan" answered the payment, and the charge written in the same breath put the same 700
+    straight back: he paid it and still owed it. The payment retires the charge for that customer."""
+    customer_id = _john_cena_owing_700()
+    _script(
+        monkeypatch,
+        [
+            Plan(tool="add_credit", arguments={"customer_name": "John Cena", "amount_paise": 70000}),
+            Plan(tool="record_payment", arguments={"customer_name": "John Cena", "amount_paise": 70000}),
+            Plan(tool="record_payment", arguments={"customer_name": "John Cena", "amount_paise": 70000}),
+        ],
+    )
+    session_id = client.post("/api/sessions", params={"language": "en"}).json()["session_id"]
+
+    _turn(client, session_id, "Put seven hundred on John Cena's khata.", language="en")
+    payment = _turn(client, session_id, "Reduce 700 rupees from his khata.", language="en").json()
+    assert payment["tool"] == "record_payment", payment
+
+    paid = _turn(client, session_id, "Yes.", language="en").json()
+
+    assert paid["status"] == "saved", paid
+    assert "Put 700" not in paid["reply"], "the dropped charge is not read back as written"
+    assert _owed(customer_id) == 0, "he paid the 700, so he owes nothing"

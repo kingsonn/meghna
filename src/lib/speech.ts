@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { voiceAudioContext } from './live';
+import { log } from './log';
 import type { Language } from '../i18n';
 
 const STORAGE_KEY = 'meghna.speak';
+/** Longer than the slowest measured first sound (Sarvam ~1 s); past this the line is skipped. */
+const TTS_TIMEOUT_MS = 6000;
 
 /**
  * The last few sentences kept as audio blobs.
@@ -32,8 +35,7 @@ let nowPlaying: { slot: string; promise: Promise<boolean> } | null = null;
 
 /** One `[voice]` line per stage of the spoken path, so a silent reply shows where it stopped. */
 function trace(stage: string, detail?: Record<string, unknown>) {
-  if (detail) console.info(`[voice] ${stage}`, detail);
-  else console.info(`[voice] ${stage}`);
+  log(stage, detail);
 }
 
 function seconds(value: number): number {
@@ -84,11 +86,17 @@ async function audioFor(text: string, language: Language): Promise<Blob | null> 
 
   const pending = (async (): Promise<Blob | null> => {
     const sentAt = Date.now();
+    // A synthesis that never answers used to hold the whole door: the question was never spoken and
+    // the ear never opened, which reads as "stuck". Six seconds is longer than the slowest measured
+    // first sound; past it the line is skipped and the flow moves on.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), TTS_TIMEOUT_MS);
     try {
       const response = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ text, language }),
+        signal: abort.signal,
       });
       if (!response.ok) {
         trace('tts refused', { status: response.status, ms: Date.now() - sentAt });
@@ -98,8 +106,13 @@ async function audioFor(text: string, language: Language): Promise<Blob | null> 
       trace('tts audio', { bytes: blob.size, type: blob.type, ms: Date.now() - sentAt });
       return blob;
     } catch (error) {
-      trace('tts failed', { error: String(error), ms: Date.now() - sentAt });
+      trace('tts failed', {
+        error: abort.signal.aborted ? 'timed out' : String(error),
+        ms: Date.now() - sentAt,
+      });
       return null;
+    } finally {
+      clearTimeout(timer);
     }
   })();
   cache.set(slot, pending);

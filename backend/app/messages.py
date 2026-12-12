@@ -12,10 +12,10 @@ def read_back_sale(*, product: str, quantity: int, unit: str, total_paise: int, 
                  "upi": {"hi": "यूपीआई", "mr": "यूपीआई", "en": "UPI"},
                  "credit": {"hi": "उधार", "mr": "उधारी", "en": "credit"}}[mode][language]
     if language == "hi":
-        return f"सुन लीजिए: {qty} {unit} {product}, {amount} में, {mode_word}। सही है? 'हाँ' कहिए तो लिख दूं।"
+        return f"सुन लीजिए: {qty} {unit} {product}, {amount} में, {mode_word}। सही है?"
     if language == "mr":
-        return f"ऐकून घ्या: {qty} {unit} {product}, {amount}, {mode_word}. बरोबर आहे? 'हो' म्हणा म्हणजे नोंद करते."
-    return f"Here is the entry: {qty} {unit} of {product}, {displayed}, {mode_word}. Shall I save it? Say yes to confirm."
+        return f"ऐकून घ्या: {qty} {unit} {product}, {amount}, {mode_word}. बरोबर आहे?"
+    return f"Here is the entry: {qty} {unit} of {product}, {displayed}, {mode_word}. Shall I save it?"
 
 
 def read_back_basket(
@@ -45,10 +45,10 @@ def read_back_basket(
             "en": f" On {who}'s khata.",
         }[language]
     if language == "hi":
-        return f"सुन लीजिए: {listing}. कुल {amount}, {mode_word}.{on_khata}{khata} सही है? 'हाँ' कहिए।"
+        return f"सुन लीजिए: {listing}. कुल {amount}, {mode_word}.{on_khata}{khata} सही है?"
     if language == "mr":
-        return f"ऐकून घ्या: {listing}. एकूण {amount}, {mode_word}.{on_khata}{khata} बरोबर आहे? 'हो' म्हणा."
-    return f"Here is the entry: {listing}. Total {displayed}, {mode_word}.{on_khata}{khata} Shall I save it? Say yes."
+        return f"ऐकून घ्या: {listing}. एकूण {amount}, {mode_word}.{on_khata}{khata} बरोबर आहे?"
+    return f"Here is the entry: {listing}. Total {displayed}, {mode_word}.{on_khata}{khata} Shall I save it?"
 
 
 def basket_saved(*, count: int, total_paise: int, language: Language) -> str:
@@ -79,9 +79,11 @@ def sale_cancelled(language: Language) -> str:
 
 
 def confirmation_not_understood(language: Language) -> str:
-    return {"hi": "माफ़ कीजिए, 'हाँ' या 'नहीं' कहिए।",
-            "mr": "माफ करा, 'हो' किंवा 'नाही' म्हणा.",
-            "en": "Please say yes to save it, or no to cancel."}[language]
+    # It used to ask for the word "haan", and her own voice through the phone's speaker then
+    # answered for the owner. A question has no word in it to be spoken back.
+    return {"hi": "माफ़ कीजिए — इसे लिखूं या रहने दूं?",
+            "mr": "माफ करा — हे नोंदवू का की राहू द्यायचं?",
+            "en": "Sorry — should I save it, or leave it?"}[language]
 
 
 def nothing_pending(language: Language) -> str:
@@ -286,12 +288,12 @@ def read_back_stock(*, product: str, quantity: int, unit: str, adding: bool, lan
     qty = spoken_count(quantity, language)
     if language == "hi":
         action = f"{qty} {unit} जोड़ दूं" if adding else f"स्टॉक {qty} {unit} कर दूं"
-        return f"{product} का {action}? 'हाँ' कहिए तो लिख दूं।"
+        return f"{product} का {action}?"
     if language == "mr":
         action = f"{qty} {unit} जोडू का" if adding else f"साठा {qty} {unit} करू का"
-        return f"{product} चा {action}? 'हो' म्हणा म्हणजे नोंद करते."
+        return f"{product} चा {action}?"
     action = f"add {qty} {unit}" if adding else f"set the stock to {qty} {unit}"
-    return f"Shall I {action} of {product}? Say yes to confirm."
+    return f"Shall I {action} of {product}?"
 
 
 def stock_updated(*, product: str, quantity: int, unit: str, language: Language) -> str:
@@ -332,10 +334,10 @@ def read_back_purchase(
     joined = "; ".join(lines[:6])
     more = "" if len(lines) <= 6 else f" (+{len(lines) - 6})"
     if language == "hi":
-        return f"{supplier or 'सप्लायर'} का बिल: {joined}{more}। कुल {total}। स्टॉक में जोड़ दूं? 'हाँ' कहिए।"
+        return f"{supplier or 'सप्लायर'} का बिल: {joined}{more}। कुल {total}। स्टॉक में जोड़ दूं?"
     if language == "mr":
-        return f"{supplier or 'सप्लायर'} चे बिल: {joined}{more}. एकूण {total}. साठ्यात जोडू का? 'हो' म्हणा."
-    return f"Invoice from {supplier or 'the supplier'}: {joined}{more}. Total {total}. Add it to stock? Say yes to confirm."
+        return f"{supplier or 'सप्लायर'} चे बिल: {joined}{more}. एकूण {total}. साठ्यात जोडू का?"
+    return f"Invoice from {supplier or 'the supplier'}: {joined}{more}. Total {total}. Add it to stock?"
 
 
 def purchase_saved(*, supplier: str, lines_count: int, total_paise: int, language: Language) -> str:
@@ -352,10 +354,10 @@ def read_back_credit_payment(*, customer: str, amount_paise: int, remaining_pais
     amount = format_rupees(amount_paise, language)
     remaining = format_rupees(remaining_paise, language)
     if language == "hi":
-        return f"{customer} से {amount} जमा कर दूं? बाकी {remaining} रह जाएगा। 'हाँ' कहिए।"
+        return f"{customer} से {amount} जमा कर दूं? बाकी {remaining} रह जाएगा।"
     if language == "mr":
-        return f"{customer} कडून {amount} जमा करू का? बाकी {remaining} राहील. 'हो' म्हणा."
-    return f"Record a payment of {amount} from {customer}, leaving {remaining} outstanding? Say yes to confirm."
+        return f"{customer} कडून {amount} जमा करू का? बाकी {remaining} राहील."
+    return f"Record a payment of {amount} from {customer}, leaving {remaining} outstanding?"
 
 
 def credit_payment_saved(*, customer: str, remaining_paise: int, language: Language) -> str:
@@ -456,10 +458,10 @@ def read_back_order(*, customer: str, product: str, quantity: int, unit: str, to
     qty = spoken_count(quantity, language)
     amount = format_rupees(total_paise, language)
     if language == "hi":
-        return f"{customer} के लिए {qty} {unit} {product}, {amount} का ऑर्डर लिख दूं? 'हाँ' कहिए।"
+        return f"{customer} के लिए {qty} {unit} {product}, {amount} का ऑर्डर लिख दूं?"
     if language == "mr":
-        return f"{customer} साठी {qty} {unit} {product}, {amount} ची ऑर्डर नोंदवू का? 'हो' म्हणा."
-    return f"Order for {customer}: {qty} {unit} of {product}, {amount}. Shall I save it? Say yes."
+        return f"{customer} साठी {qty} {unit} {product}, {amount} ची ऑर्डर नोंदवू का?"
+    return f"Order for {customer}: {qty} {unit} of {product}, {amount}. Shall I save it?"
 
 
 def order_saved(*, customer: str, product: str, quantity: int, unit: str, total_paise: int, language: Language) -> str:
@@ -491,10 +493,10 @@ def orders_reply(*, orders: list[dict], language: Language) -> str:
 def read_back_delivery(*, customer: str, product: str, quantity: int, unit: str, language: Language) -> str:
     qty = spoken_count(quantity, language)
     if language == "hi":
-        return f"{customer} का ऑर्डर — {qty} {unit} {product} — दिया हुआ लिखूं? स्टॉक घटेगा। 'हाँ' कहिए।"
+        return f"{customer} का ऑर्डर — {qty} {unit} {product} — दिया हुआ लिखूं? स्टॉक घटेगा।"
     if language == "mr":
-        return f"{customer} ची ऑर्डर — {qty} {unit} {product} — दिली असे नोंदवू का? साठा कमी होईल. 'हो' म्हणा."
-    return f"Mark {customer}'s order of {qty} {unit} {product} as delivered? Stock will go down. Say yes."
+        return f"{customer} ची ऑर्डर — {qty} {unit} {product} — दिली असे नोंदवू का? साठा कमी होईल."
+    return f"Mark {customer}'s order of {qty} {unit} {product} as delivered? Stock will go down."
 
 
 def delivery_saved(*, customer: str, product: str, quantity: int, unit: str, language: Language) -> str:
@@ -547,10 +549,10 @@ def read_back_supplier_payment(*, supplier: str, amount_paise: int, remaining_pa
     amount = format_rupees(amount_paise, language)
     remaining = format_rupees(remaining_paise, language)
     if language == "hi":
-        return f"{supplier} को {amount} दिए लिखूं? बाकी {remaining} रहेगा। 'हाँ' कहिए।"
+        return f"{supplier} को {amount} दिए लिखूं? बाकी {remaining} रहेगा।"
     if language == "mr":
-        return f"{supplier} ला {amount} दिले असे नोंदवू का? बाकी {remaining} राहील. 'हो' म्हणा."
-    return f"Record {amount} paid to {supplier}, leaving {remaining}? Say yes."
+        return f"{supplier} ला {amount} दिले असे नोंदवू का? बाकी {remaining} राहील."
+    return f"Record {amount} paid to {supplier}, leaving {remaining}?"
 
 
 def supplier_paid(*, supplier: str, amount_paise: int, remaining_paise: int, language: Language) -> str:
@@ -586,10 +588,10 @@ def read_back_new_product(*, product: str, price_paise: int, stock_qty: int, uni
     price = format_rupees(price_paise, language)
     qty = spoken_count(stock_qty, language)
     if language == "hi":
-        return f"नया सामान: {product}, {price} प्रति {unit}, शुरुआती स्टॉक {qty}। जोड़ दूं? 'हाँ' कहिए।"
+        return f"नया सामान: {product}, {price} प्रति {unit}, शुरुआती स्टॉक {qty}। जोड़ दूं?"
     if language == "mr":
-        return f"नवीन वस्तू: {product}, {price} प्रति {unit}, सुरुवातीचा साठा {qty}. जोडू का? 'हो' म्हणा."
-    return f"New item: {product} at {price} per {unit}, opening stock {qty}. Add it? Say yes."
+        return f"नवीन वस्तू: {product}, {price} प्रति {unit}, सुरुवातीचा साठा {qty}. जोडू का?"
+    return f"New item: {product} at {price} per {unit}, opening stock {qty}. Add it?"
 
 
 def product_added(*, product: str, price_paise: int, stock_qty: int, unit: str, language: Language) -> str:
@@ -606,10 +608,10 @@ def read_back_price_change(*, product: str, old_price_paise: int, new_price_pais
     old = format_rupees(old_price_paise, language)
     new = format_rupees(new_price_paise, language)
     if language == "hi":
-        return f"{product} का दाम {old} से {new} प्रति {unit} कर दूं? 'हाँ' कहिए।"
+        return f"{product} का दाम {old} से {new} प्रति {unit} कर दूं?"
     if language == "mr":
-        return f"{product} चा भाव {old} वरून {new} प्रति {unit} करू का? 'हो' म्हणा."
-    return f"Change {product} from {old} to {new} per {unit}? Say yes."
+        return f"{product} चा भाव {old} वरून {new} प्रति {unit} करू का?"
+    return f"Change {product} from {old} to {new} per {unit}?"
 
 
 def price_changed(*, product: str, old_price_paise: int, new_price_paise: int, unit: str, language: Language) -> str:
@@ -723,10 +725,10 @@ def read_back_setup_stock(*, items: list[dict], language: Language) -> str:
     joined = ", ".join(_setup_line(item, language) for item in items[:8])
     more = "" if len(items) <= 8 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
     if language == "hi":
-        return f"ये जोड़ दूं: {joined}{more}? 'हाँ' कहिए।"
+        return f"ये जोड़ दूं: {joined}{more}?"
     if language == "mr":
-        return f"हे जोडू का: {joined}{more}? 'हो' म्हणा."
-    return f"Shall I add: {joined}{more}? Say yes."
+        return f"हे जोडू का: {joined}{more}?"
+    return f"Shall I add: {joined}{more}?"
 
 
 def setup_stock_saved(*, added: int, total: int, language: Language) -> str:
@@ -755,10 +757,10 @@ def setup_shelf(*, items: list[dict], language: Language) -> str:
 def read_back_setup_finish(*, items_count: int, language: Language) -> str:
     count = spoken_count(items_count, language)
     if language == "hi":
-        return f"सूची में {count} सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।"
+        return f"सूची में {count} सामान हैं। दुकान शुरू कर दूं?"
     if language == "mr":
-        return f"यादीत {count} वस्तू आहेत. दुकान सुरू करू का? 'हो' म्हणा म्हणजे विक्री सुरू करू."
-    return f"The list has {count} items. Shall I open the shop? Say yes and we start selling."
+        return f"यादीत {count} वस्तू आहेत. दुकान सुरू करू का?"
+    return f"The list has {count} items. Shall I open the shop?"
 
 
 def setup_ready(*, items_count: int, language: Language) -> str:
@@ -906,18 +908,18 @@ def setup_price_changed(*, name: str, price_paise: int, language: Language) -> s
 def shop_closed_refusal(language: Language) -> str:
     """A closed counter answers with a yes-shaped offer, so the next "haan" opens it."""
     if language == "hi":
-        return "दुकान अभी बंद है। दुकान खोल दूँ? 'हाँ' कहिए, फिर बिक्री करेंगे।"
+        return "दुकान अभी बंद है। दुकान खोल दूँ?"
     if language == "mr":
-        return "दुकान आत्ता बंद आहे. दुकान उघडू का? 'हो' म्हणा, मग विक्री करू."
-    return "The shop is closed. Shall I open it? Say yes, then we can sell."
+        return "दुकान आत्ता बंद आहे. दुकान उघडू का?"
+    return "The shop is closed. Shall I open it?"
 
 
 def read_back_shop_open(language: Language) -> str:
     if language == "hi":
-        return "दुकान खोल दूँ? 'हाँ' कहिए।"
+        return "दुकान खोल दूँ?"
     if language == "mr":
-        return "दुकान उघडू का? 'हो' म्हणा."
-    return "Shall I open the shop? Say yes."
+        return "दुकान उघडू का?"
+    return "Shall I open the shop?"
 
 
 def shop_opened(language: Language) -> str:
@@ -959,9 +961,9 @@ def read_back_shop_close(
             parts["mr"].append(f"सेटअपमध्ये {draft_items} वस्तू आहे")
             parts["en"].append(f"setup still has {draft_items} item(s) unsaved")
         ask = {
-            "hi": "दुकान बंद कर दूँ? 'हाँ' कहिए।",
-            "mr": "दुकान बंद करू का? 'हो' म्हणा.",
-            "en": "Close the shop anyway? Say yes.",
+            "hi": "दुकान बंद कर दूँ?",
+            "mr": "दुकान बंद करू का?",
+            "en": "Close the shop anyway?",
         }[language]
         return f"{'; '.join(parts[language])} — {ask}" if language == "en" else f"{', '.join(parts[language])}। {ask}"
     day = ""
@@ -973,10 +975,10 @@ def read_back_shop_close(
             "en": f"Today {sales_count} sale(s), {amount} in all. ",
         }[language]
     if language == "hi":
-        return f"{day}दुकान बंद कर दूँ? 'हाँ' कहिए।"
+        return f"{day}दुकान बंद कर दूँ?"
     if language == "mr":
-        return f"{day}दुकान बंद करू का? 'हो' म्हणा."
-    return f"{day}Shall I close the shop? Say yes."
+        return f"{day}दुकान बंद करू का?"
+    return f"{day}Shall I close the shop?"
 
 
 def shop_closed_ack(
