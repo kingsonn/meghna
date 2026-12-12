@@ -50,7 +50,7 @@ export type LiveHandlers = {
   /** The model, tool and latency of the turn the socket just ran, for the thinking panel. */
   onTrace?: (trace: TraceInfo) => void;
   /** The socket went away after it was open and reconnecting did not bring it back. */
-  onDrop?: (reason: string) => void;
+  onDrop?: (reason: string, refused?: boolean) => void;
   /** The socket came back on the same session after a drop. */
   onReconnect?: () => void;
 };
@@ -213,12 +213,16 @@ export class LiveVoice {
           return;
         }
         if (!wasOpen) return;
-        // 1000 is the owner putting Meghna to sleep or the server closing politely; 1013 is a
-        // refusal (no key, pipeline off, too many tabs) and must fall back, not retry.
-        if (event.code === 1000 || event.code === 1013 || this.closedByUser) {
+        // 1000 is the owner putting Meghna to sleep (or the server closing politely); 1008 and
+        // 1013 are refusals — no session, an unbound phone, no key, or too many tabs. A refusal
+        // must fall back and never be retried on the same session: the server accepted the socket
+        // before refusing it, so `onopen` has already fired and the counter would sit on a dead
+        // listen forever while every retry was refused again.
+        if (event.code === 1000 || event.code === 1008 || event.code === 1013 || this.closedByUser) {
           this.stopCapture();
           if (event.code !== 1000 && !this.closedByUser) {
-            this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`);
+            const refused = event.code === 1008 || event.code === 1013;
+            this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`, refused);
           }
           return;
         }

@@ -75,6 +75,8 @@ function Counter() {
   const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
   const liveRetryAt = useRef(0);
   const liveBackoffMs = useRef(2000);
+  /** How many times a refused socket has been retried with a fresh session this visit. */
+  const liveRefusals = useRef(0);
   /** The realtime socket, when the server offers one; null means the HTTP + Web Speech path. */
   const liveRef = useRef<LiveVoice | null>(null);
   /** The socket attempt in flight, so a double mount shares it instead of opening a second one. */
@@ -395,17 +397,30 @@ function Counter() {
         void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
       },
       onTrace: () => undefined,
-      onDrop: () => {
+      onDrop: (_reason, refused) => {
         if (liveRef.current === live) liveRef.current = null;
-        // A phone that changed network, or a tab that was backgrounded, gets its socket back on a
-        // backoff instead of spending the rest of the visit on the slower HTTP path.
-        window.setTimeout(() => void ensureLiveRef.current(), 1200);
+        if (!refused) {
+          // A phone that changed network, or a tab that was backgrounded, gets its socket back on
+          // a backoff instead of spending the rest of the visit on the slower HTTP path.
+          window.setTimeout(() => void ensureLiveRef.current(), 1200);
+          return;
+        }
+        // The server accepted the socket and then shut it: this phone's session or device is not
+        // one it will listen on. Retrying the same session is what left the counter on a dead
+        // listen. Mint a fresh session once; a second refusal means the live path is unavailable
+        // here, so the ear stays on the Web Speech path instead of looping.
+        if (liveRefusals.current >= 1) return;
+        liveRefusals.current += 1;
+        sessionRef.current = null;
+        window.localStorage.removeItem(SESSION_KEY);
+        window.setTimeout(() => void ensureLiveRef.current(), 1500);
       },
     });
     if (!opened) {
       live.close();
       return false;
     }
+    liveRefusals.current = 0;
     liveRef.current = live;
     return true;
   }, [ensureSession, settleLiveTurn, takePhoto]);
