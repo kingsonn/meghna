@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { sharedAudioContext } from './beep';
 import type { Language } from '../i18n';
 
 const STORAGE_KEY = 'meghna.speak';
@@ -20,6 +21,8 @@ export function isSpeechSupported(): boolean {
 
 let player: HTMLAudioElement | null = null;
 let playerUrl: string | null = null;
+/** The buffer source of the line being spoken on the shared context, so a hush stops it. */
+let speakSource: AudioBufferSourceNode | null = null;
 let current: Promise<boolean> | null = null;
 let generation = 0;
 /** Settles the sentence being played, so cancelling never leaves a caller waiting on a dead player. */
@@ -30,6 +33,16 @@ let nowPlaying: { slot: string; promise: Promise<boolean> } | null = null;
 function hush() {
   nowPlaying = null;
   generation += 1;
+  if (speakSource) {
+    const source = speakSource;
+    speakSource = null;
+    source.onended = null;
+    try {
+      source.stop();
+    } catch {
+      // already stopped
+    }
+  }
   if (player) {
     player.onended = null;
     player.onerror = null;
@@ -97,6 +110,10 @@ export async function prefetch(text: string, language: Language): Promise<void> 
  * Sarvam's voice, the same one the socket speaks with. The browser's own `speechSynthesis` is
  * deliberately not used: it added a second, system-voiced reply over the top of Sarvam's.
  *
+ * The line is played through the shared AudioContext, the same graph the socket voice uses — a phone
+ * can leave a media element silent while that graph works, which is how a camera reply once fell
+ * mute. A decode the context cannot carry falls back to the old element.
+ *
  * Resolves `true` when the sentence actually started playing. A browser that has not been touched
  * yet refuses to play, and that `false` is how the door knows it still owes the owner its welcome.
  */
@@ -105,6 +122,38 @@ async function speakNow(text: string, language: Language): Promise<boolean> {
   const mine = generation;
   const blob = await audioFor(text, language);
   if (!blob || mine !== generation) return false;
+
+  const context = sharedAudioContext();
+  if (context) {
+    try {
+      const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+      if (mine !== generation) return false;
+      await context.resume().catch(() => undefined);
+      if (context.state !== 'running') return false;
+      return await new Promise<boolean>((resolve) => {
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.onended = () => {
+          if (speakSource === source) speakSource = null;
+          resolve(true);
+        };
+        speakSource = source;
+        settle = () => {
+          if (speakSource === source) speakSource = null;
+          source.onended = null;
+          try {
+            source.stop();
+          } catch {
+            // already stopped
+          }
+          resolve(false);
+        };
+        source.start();
+      });
+    } catch {
+      // The context could not carry this blob: the element below still can.
+    }
+  }
 
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);

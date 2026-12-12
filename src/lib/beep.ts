@@ -123,3 +123,11 @@ export function playEntryBell(): void {
 export function primeAudio(): void {
   audio();
 }
+
+/**
+ * The context every spoken line shares with the chimes, so a reply always speaks through the same
+ * output graph the socket voice uses — a phone cannot leave one path silent while the other works.
+ */
+export function sharedAudioContext(): AudioContext | null {
+  return audio();
+}
