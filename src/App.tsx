@@ -75,8 +75,8 @@ function Counter() {
   const ensureLiveRef = useRef<() => Promise<boolean>>(async () => false);
   const liveRetryAt = useRef(0);
   const liveBackoffMs = useRef(2000);
-  /** How many times a refused socket has been retried with a fresh session this visit. */
-  const liveRefusals = useRef(0);
+  /** When a refused socket last minted a fresh session, so a burst backs off instead of looping. */
+  const lastRefusalAt = useRef(0);
   /** The realtime socket, when the server offers one; null means the HTTP + Web Speech path. */
   const liveRef = useRef<LiveVoice | null>(null);
   /** The socket attempt in flight, so a double mount shares it instead of opening a second one. */
@@ -407,12 +407,25 @@ function Counter() {
         }
         // The server accepted the socket and then shut it: this phone's session or device is not
         // one it will listen on. Retrying the same session is what left the counter on a dead
-        // listen. Mint a fresh session once; a second refusal means the live path is unavailable
-        // here, so the ear stays on the Web Speech path instead of looping.
-        if (liveRefusals.current >= 1) return;
-        liveRefusals.current += 1;
+        // listen. Mint a fresh session and try again; a burst of refusals backs off rather than
+        // looping, but the live ear is never off for the rest of the visit — a phone that slept
+        // through a deploy or a restart gets its socket back on the next wake.
+        const now = Date.now();
+        const wait = lastRefusalAt.current + 20000 - now;
+        if (wait > 0) {
+          // A burst of refusals: wait the cooldown out and try again, rather than leaving the
+          // counter on the HTTP path for the rest of the shift.
+          window.setTimeout(() => {
+            liveRetryAt.current = 0;
+            void ensureLiveRef.current();
+          }, wait);
+          return;
+        }
+        lastRefusalAt.current = now;
         sessionRef.current = null;
         window.localStorage.removeItem(SESSION_KEY);
+        liveRetryAt.current = 0;
+        liveBackoffMs.current = 2000;
         window.setTimeout(() => void ensureLiveRef.current(), 1500);
       },
     });
@@ -420,7 +433,6 @@ function Counter() {
       live.close();
       return false;
     }
-    liveRefusals.current = 0;
     liveRef.current = live;
     return true;
   }, [ensureSession, settleLiveTurn, takePhoto]);
@@ -494,6 +506,11 @@ function Counter() {
     speechRef.current.stop();
     liveRef.current?.interrupt();
     liveRef.current?.stopCapture();
+    // Hand the device's microphone back before the ear asks for it. A phone has one audio session,
+    // and the socket's graph (plus the clip recorder's stream) still holding it is what left the
+    // name unheard. The socket itself stays open, so waking costs no reconnect.
+    liveRef.current?.releaseMic();
+    microphoneRef.current?.release();
     earRef.current?.setMode('wake');
     setLastStatus('idle');
     setPhase('asleep');
@@ -520,6 +537,11 @@ function Counter() {
     }
     liveRef.current?.unlock();
     microphoneRef.current?.unlock();
+    // The ear was alone while the counter slept: bring the socket back with the wake, so the listen
+    // below has both paths and a connection that dropped during sleep is not missing afterwards.
+    liveRetryAt.current = 0;
+    liveBackoffMs.current = 2000;
+    void ensureLiveRef.current();
     setLastStatus('listening');
     void listenForCommand();
   }, [listenForCommand]);
@@ -558,6 +580,9 @@ function Counter() {
         void turnRef.current((sessionId) => sendTurn({ sessionId, text, language: languageRef.current }));
       },
       onHearing: (text) => {
+        // The recognizer is alive again: a refusal it hit earlier (a reload without a tap, a busy
+        // phone) is over, so the ear is no longer "blocked" for the rest of the shift.
+        setEarBlocked(false);
         // She is still talking over the answer: cut it at once on both ends, so her first word is
         // not buried under the reply's tail.
         if (phaseRef.current === 'speaking' && text.trim().length > 1) liveRef.current?.interrupt();
@@ -648,10 +673,11 @@ function Counter() {
         // A clip is recording: the tap means "that was my sentence", not "go to sleep".
         return;
       }
-      if (!liveRef.current?.capturing && !earSupported) {
-        // The phase outlived the microphone (a reload, or a call that ended the stream) and this
-        // phone has no Web Speech ear: the tap is the retry, not the sleep, or the counter would
-        // sit on a dead listen and every later tap would only put it further to sleep.
+      const earNow = earRef.current?.current ?? 'off';
+      if (!liveRef.current?.capturing && earNow !== 'listen') {
+        // Nothing is actually hearing this listen (a reload or a call ended the mic, the socket
+        // dropped, or this phone has no Web Speech ear): the tap is the retry, not the sleep, or
+        // the counter would sit on a dead listen and every later tap would put it further to sleep.
         void listenForCommand();
         return;
       }

@@ -198,10 +198,14 @@ export class Ear {
 
   private failed(error: string) {
     if (error === 'not-allowed' || error === 'service-not-allowed') {
+      // Often only this page's state: a reload with no tap has no user activation, and the phone
+      // hands the microphone back once it is touched. Keep the mode instead of switching the ear
+      // off, and try again on a slow beat — otherwise a sleeping counter is deaf to its name until
+      // someone taps it.
       this.blocked = true;
-      this.mode = 'off';
       this.recognition = null;
       this.options.onBlocked();
+      this.scheduleRestart(12000);
       return;
     }
     // 'no-speech', 'aborted', 'network' and 'audio-capture' are all worth another try. A phone that
@@ -235,7 +239,12 @@ export class Ear {
 
   private scheduleRestart(delay: number) {
     window.clearTimeout(this.restartTimer);
-    this.restartTimer = window.setTimeout(() => this.ensure(), delay);
+    this.restartTimer = window.setTimeout(() => {
+      // A retry is a fresh chance at the microphone: a refusal the last attempt hit may be gone by
+      // now (a gesture happened, the phone stopped being busy).
+      this.blocked = false;
+      this.ensure();
+    }, delay);
   }
 
   private halt() {

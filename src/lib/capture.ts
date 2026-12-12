@@ -68,6 +68,14 @@ export class Microphone {
     }
   }
 
+  /**
+   * Hands the device back while the counter sleeps. The clip path reopens on demand, and a phone
+   * cannot give its microphone to the wake-word recognizer while this stream holds it.
+   */
+  release(): void {
+    this.drop();
+  }
+
   /** Throws away a stream that stopped working, so the next capture asks the device again. */
   private drop() {
     this.finishNow();

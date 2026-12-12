@@ -317,6 +317,12 @@ export class LiveVoice {
     if (this.streaming) return true;
     if (!this.connected) return false;
     if (!navigator.mediaDevices?.getUserMedia) return false;
+    if (this.mic && this.mic.getAudioTracks().every((track) => track.readyState === 'ended')) {
+      // The phone took the stream away while the counter was idle (a call, another app, a sleeping
+      // screen). A graph built on ended tracks is silent yet reports the listen as live, which is the
+      // "awake but not listening" state: ask the device for the microphone again.
+      this.releaseMic();
+    }
     try {
       this.mic =
         this.mic ??
@@ -336,7 +342,12 @@ export class LiveVoice {
     if (context.state === 'suspended') await context.resume().catch(() => undefined);
     if (context.state !== 'running') return false;
 
-    this.source = context.createMediaStreamSource(this.mic);
+    try {
+      this.source = context.createMediaStreamSource(this.mic);
+    } catch {
+      this.releaseMic();
+      return false;
+    }
     this.pending = [];
     this.pendingLength = 0;
     // The worklet runs on the audio thread: a React render or a camera frame can no longer delay
@@ -437,6 +448,17 @@ export class LiveVoice {
     this.mute = null;
     this.source?.disconnect();
     this.source = null;
+  }
+
+  /**
+   * Gives the phone's microphone back. A sleeping counter leaves the name to the Web Speech ear, and
+   * a phone has one audio session: a capture graph still holding the mic is why the name was never
+   * heard. The socket stays open; the next `startCapture` takes the microphone again.
+   */
+  releaseMic(): void {
+    this.stopCapture();
+    this.mic?.getTracks().forEach((track) => track.stop());
+    this.mic = null;
   }
 
   /** Plays one PCM16 chunk, queued after whatever is already sounding. */
