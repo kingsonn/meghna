@@ -327,6 +327,14 @@ function Counter() {
       // had given up on used to land mid-sentence and be heard over the answer she was waiting for.
       if (mine !== turnSeqRef.current) return;
 
+      // A camera reply is a request, not an answer, and it is never spoken: the still is taken at
+      // once and the tool's own read-back — a turn of its own — is the only line the owner hears.
+      // Speaking the ask here played it under that read-back, so the answer arrived inaudible.
+      if (body.camera) {
+        await takePhoto(body.camera, body.language);
+        return;
+      }
+
       // The orb says "समझ रही हूँ" until the words really sound. A phone that cannot open its voice
       // graph, or a synthesis that never lands, used to flash "बोल रही हूँ" over silence.
       const reveal = () => setPhase('speaking');
@@ -335,14 +343,6 @@ function Counter() {
       // waiting for both sentences to be synthesized in a single round trip.
       await speechRef.current.speakAsync(body.reply, body.language, reveal);
       if (body.followup) await speechRef.current.speakAsync(body.followup, body.language, reveal);
-
-      // A camera reply is a request, not an answer: take the still now and let the read-back be spoken.
-      // The lens opens inside takePhoto, only once the ask has been heard: a phone runs one audio
-      // session, and a rear camera opening under the words cut the ask to its first syllable.
-      if (body.camera) {
-        await takePhoto(body.camera, body.language);
-        return;
-      }
 
       // The server answers "sleep" when the shop has closed for the day. The counter stays on the
       // ear even then: a shut shop is not a reason to make the owner tap the screen to be heard.
@@ -417,38 +417,6 @@ function Counter() {
   );
 
   /**
-   * Hears the camera ask out before the lens opens. The ask is spoken by the socket itself, so the
-   * still waits for that voice, and where the output graph is silent it is spoken through /api/tts
-   * instead of being lost. Opening the rear camera under the words cost the ask all but its first
-   * syllable on a phone, which reads as "say that again" and then two answers to one request.
-   */
-  const awaitAskHeard = useCallback(async (live: LiveVoice, text: string, language: Language) => {
-    if (!live.audible) {
-      live.hush();
-      await speechRef.current.speakAsync(text, language);
-      return;
-    }
-    // As in settleLiveTurn: the text lands one hop before its audio, so wait for the voice to start.
-    let fallback: Promise<boolean> | null = null;
-    const timer = window.setTimeout(() => {
-      fallback = speechRef.current.speakAsync(text, language);
-    }, 1200);
-    const started = Date.now() + 4000;
-    while (!live.speaking && Date.now() < started) {
-      await new Promise((resolve) => window.setTimeout(resolve, 80));
-    }
-    window.clearTimeout(timer);
-    if (fallback) {
-      if (live.speaking) speechRef.current.stop();
-      else await fallback;
-    }
-    const deadline = Date.now() + 12000;
-    while (live.speaking && Date.now() < deadline) {
-      await new Promise((resolve) => window.setTimeout(resolve, 120));
-    }
-  }, []);
-
-  /**
    * Opens the one socket for this session. The in-flight attempt is shared by `connectLive` below,
    * because React's StrictMode mounts the effect twice: two starts used to create two sockets, and
    * two pipelines answered the same words out loud at once.
@@ -478,19 +446,20 @@ function Counter() {
         setLastStatus('answer');
         // The socket speaks in whatever language the owner just used; the screen's copy follows it.
         if (info.language && info.language !== languageRef.current) setLanguage(info.language as Language);
-        setPhase('speaking');
         if (info.camera) {
-          // A request for a still, not an answer: the socket is still speaking this ask, so the lens
-          // opens (and the still is taken) only after it has been heard.
+          // A request for a still, not an answer, and the server sends it without audio: the lens
+          // opens now and the tool's own read-back — a turn of its own — is the only line spoken.
+          // Waiting for an ask here used to hold the still back for six seconds and then play the
+          // read-back over the tail of it, so the answer was inaudible.
           const purpose = info.camera;
           const spoken = (info.language as Language) ?? languageRef.current;
           void (async () => {
-            await awaitAskHeard(live, text, spoken);
             if (asleepRef.current) return;
             await takePhoto(purpose, spoken);
           })();
           return;
         }
+        setPhase('speaking');
         void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
       },
       onTrace: () => undefined,
@@ -551,7 +520,7 @@ function Counter() {
     }
     liveRef.current = live;
     return true;
-  }, [awaitAskHeard, ensureSession, settleLiveTurn, takePhoto]);
+  }, [ensureSession, settleLiveTurn, takePhoto]);
 
   /** One socket, shared: a second caller during the first connect waits for the same attempt. */
   const connectLive = useCallback(async (): Promise<boolean> => {

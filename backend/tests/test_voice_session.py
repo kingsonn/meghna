@@ -320,6 +320,77 @@ def test_live_reply_frame_carries_the_language_and_the_camera_request(monkeypatc
     assert reply["camera"] == "catalog", "the phone only takes the still if the frame asks for it"
 
 
+def test_a_camera_request_is_sent_but_never_spoken(monkeypatch):
+    """The ask was synthesized on the socket while the phone fetched the read-back's own audio a
+    moment later, so "shelf ya packet ko camera ke samne rakho" played on top of the answer and
+    neither line was audible. The request crosses as text only: the tool's read-back is spoken."""
+    import asyncio
+
+    from pipecat.frames.frames import OutputAudioRawFrame, TTSSpeakFrame
+
+    from app.config import Settings
+    from app.voice.pipeline import MeghnaProcessor
+
+    sent: list[dict] = []
+    pushed: list = []
+    ask = "shelf ya packet ko camera ke samne rakho"
+
+    class Control:
+        def __init__(self):
+            self.turn = 0
+
+        async def start_turn(self):
+            self.turn += 1
+            return self.turn
+
+        async def send(self, payload):
+            sent.append(payload)
+
+    class Clock:
+        started_at = None
+        first_audio_ms = None
+
+        def start(self):
+            pass
+
+    class Session:
+        def __init__(self):
+            self.language = "hi"
+
+        def hear(self, text):
+            self.language = "hi"
+
+    def processor_for(reply, camera):
+        processor = MeghnaProcessor(
+            settings=Settings(voice_ack_delay_secs=0),
+            session=Session(),
+            shop_id=1,
+            store=None,
+            orchestrator_factory=None,
+            clock=Clock(),
+            control=Control(),
+            tts=None,
+        )
+
+        async def fake_push(frame, direction=None):
+            pushed.append(frame)
+
+        monkeypatch.setattr(processor, "_turn", lambda text: (reply, None, {}, camera))
+        monkeypatch.setattr(processor, "push_frame", fake_push)
+        return processor
+
+    asyncio.run(processor_for(ask, "catalog")._answer("yeh jod do"))
+
+    assert next(message for message in sent if message["type"] == "reply")["camera"] == "catalog"
+    assert not [frame for frame in pushed if isinstance(frame, (TTSSpeakFrame, OutputAudioRawFrame))], (
+        "a request for a still must not be spoken: its audio ran under the read-back"
+    )
+
+    # Any other turn still speaks: the guard is the camera request, not every turn.
+    asyncio.run(processor_for("do kilo aata jud gaya", None)._answer("aata jodo"))
+    assert [frame for frame in pushed if isinstance(frame, TTSSpeakFrame)], "an answer is still spoken"
+
+
 def test_a_turn_opens_one_session_and_everything_under_it_reuses_it(client, session_id, monkeypatch):
     """The turn used to check out a fresh pooled connection for the model, the setup gate and the
     memory; each checkout costs a round trip, and over the pooler that was over half a turn."""

@@ -181,6 +181,12 @@ class MeghnaProcessor(FrameProcessor):
         if trace:
             await self._control.send({"type": "trace", "trace": trace})
         try:
+            # A camera turn is a request for a still, not an answer, and it is not spoken: the phone
+            # takes the still at once and the tool's own read-back — a turn of its own, seconds later —
+            # is the only line the owner hears. Speaking the ask here put it under that read-back, so
+            # the answer arrived inaudible behind "shelf ke samne rakho".
+            if camera:
+                return
             if audio is None:
                 audio = await self._reply_audio(db, reply, language)
             if audio is not None:
