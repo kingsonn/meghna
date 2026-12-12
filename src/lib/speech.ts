@@ -111,7 +111,7 @@ export async function prefetch(text: string, language: Language): Promise<void> 
  * carry it right now (no context, it refused to run, or the blob will not decode), which is the
  * caller's cue to fall back — never a silent `false`, which would end the sentence before it began.
  */
-async function playOnVoice(blob: Blob, mine: number): Promise<boolean | null> {
+async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Promise<boolean | null> {
   const context = voiceAudioContext();
   if (!context) return null;
 
@@ -146,6 +146,9 @@ async function playOnVoice(blob: Blob, mine: number): Promise<boolean | null> {
       }
       resolve(false);
     };
+    // The words leave the speaker from this instant: that is when the counter may say it is
+    // speaking, never the instant the request went up.
+    onStart?.();
     source.start();
   });
 }
@@ -161,13 +164,13 @@ async function playOnVoice(blob: Blob, mine: number): Promise<boolean | null> {
  * Resolves `true` when the sentence actually started playing. A browser that has not been touched
  * yet refuses to play, and that `false` is how the door knows it still owes the owner its welcome.
  */
-async function speakNow(text: string, language: Language): Promise<boolean> {
+async function speakNow(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   hush();
   const mine = generation;
   const blob = await audioFor(text, language);
   if (!blob || mine !== generation) return false;
 
-  const played = await playOnVoice(blob, mine);
+  const played = await playOnVoice(blob, mine, onStart);
   if (played !== null) return played;
 
   const url = URL.createObjectURL(blob);
@@ -194,10 +197,13 @@ async function speakNow(text: string, language: Language): Promise<boolean> {
     settle = done;
     audio.onended = done;
     audio.onerror = done;
-    void audio.play().catch(() => {
-      started = false;
-      done();
-    });
+    void audio
+      .play()
+      .then(() => onStart?.())
+      .catch(() => {
+        started = false;
+        done();
+      });
   });
   return started;
 }
@@ -206,10 +212,10 @@ async function speakNow(text: string, language: Language): Promise<boolean> {
  * The same sentence asked for twice while it is still being spoken is one sentence: the welcome on
  * the touch and the press that follows it share their audio instead of starting it over.
  */
-function play(text: string, language: Language): Promise<boolean> {
+function play(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   const slot = key(text, language);
   if (nowPlaying?.slot === slot) return nowPlaying.promise;
-  const promise = speakNow(text, language);
+  const promise = speakNow(text, language, onStart);
   nowPlaying = { slot, promise };
   void promise.finally(() => {
     if (nowPlaying?.promise === promise) nowPlaying = null;
@@ -234,17 +240,23 @@ export function useSpeech() {
     if (!enabled) hush();
   }, [enabled]);
 
-  const speak = useCallback((text: string, language: Language) => {
+  const speak = useCallback((text: string, language: Language, onStart?: () => void) => {
     if (!enabledRef.current || !text.trim()) return;
-    current = play(text, language).catch(() => false);
+    current = play(text, language, onStart).catch(() => false);
   }, []);
 
-  /** Speaks and waits for the sentence to end. Resolves whether it was actually heard. */
-  const speakAsync = useCallback(async (text: string, language: Language): Promise<boolean> => {
-    if (!enabledRef.current || !text.trim()) return false;
-    current = play(text, language).catch(() => false);
-    return current;
-  }, []);
+  /**
+   * Speaks and waits for the sentence to end. Resolves whether it was actually heard. `onStart`
+   * fires when the words begin to sound, not when they were asked for.
+   */
+  const speakAsync = useCallback(
+    async (text: string, language: Language, onStart?: () => void): Promise<boolean> => {
+      if (!enabledRef.current || !text.trim()) return false;
+      current = play(text, language, onStart).catch(() => false);
+      return current;
+    },
+    [],
+  );
 
   const warm = useCallback(async (text: string, language: Language) => {
     if (!enabledRef.current) return;

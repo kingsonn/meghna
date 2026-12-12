@@ -292,8 +292,7 @@ function Counter() {
       if (!frame) {
         // Say it once instead of going silent: to the owner a dead screen and a dead app look alike.
         setLastStatus('error');
-        setPhase('speaking');
-        await speechRef.current.speakAsync(copy.cameraOff, language);
+        await speechRef.current.speakAsync(copy.cameraOff, language, () => setPhase('speaking'));
         goQuiet();
         return;
       }
@@ -317,8 +316,7 @@ function Counter() {
         if (mine !== turnSeqRef.current) return;
         const text = COPY[languageRef.current].startFailed;
         setLastStatus('error');
-        setPhase('speaking');
-        await speechRef.current.speakAsync(text, languageRef.current);
+        await speechRef.current.speakAsync(text, languageRef.current, () => setPhase('speaking'));
         goQuiet();
         return;
       }
@@ -328,12 +326,15 @@ function Counter() {
       // A reply that a newer turn already replaced is not spoken: the read-back of a still the owner
       // had given up on used to land mid-sentence and be heard over the answer she was waiting for.
       if (mine !== turnSeqRef.current) return;
-      setPhase('speaking');
+
+      // The orb says "समझ रही हूँ" until the words really sound. A phone that cannot open its voice
+      // graph, or a synthesis that never lands, used to flash "बोल रही हूँ" over silence.
+      const reveal = () => setPhase('speaking');
 
       // One utterance per line: a hot line is served from its stored audio at once, instead of
       // waiting for both sentences to be synthesized in a single round trip.
-      await speechRef.current.speakAsync(body.reply, body.language);
-      if (body.followup) await speechRef.current.speakAsync(body.followup, body.language);
+      await speechRef.current.speakAsync(body.reply, body.language, reveal);
+      if (body.followup) await speechRef.current.speakAsync(body.followup, body.language, reveal);
 
       // A camera reply is a request, not an answer: take the still now and let the read-back be spoken.
       // The lens opens inside takePhoto, only once the ask has been heard: a phone runs one audio
