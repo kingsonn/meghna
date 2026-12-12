@@ -21,7 +21,7 @@ from app.config import Settings, get_settings
 from app.db import get_db, retry_once, SessionLocal
 from app.engine.idempotency import emit
 from app.models import PurchaseOrder, Shop, Supplier
-from app.orchestrator.orchestrator import Orchestrator, language_of
+from app.orchestrator.orchestrator import Orchestrator, pin_language
 from app.orchestrator.session_manager import PendingIntent, SessionNotFound, SessionStore
 from app.providers.registry import Providers
 from app.providers.whatsapp import WhatsAppClient, parse_webhook
@@ -41,6 +41,7 @@ from app.schemas import (
     SpeechRequest,
     TurnResponse,
     WorkerTick,
+    language_of,
 )
 from app.routing import router as routing_router
 from app.services import (
@@ -50,6 +51,7 @@ from app.services import (
     inventory,
     lifecycle,
     orders as order_service,
+    owners,
     reply_templates,
     shops,
     supplier_channel,
@@ -197,10 +199,12 @@ def create_session(
 ) -> SessionResponse:
     settings = get_settings()
     shop = current_shop(db, settings)
+    primary = owners.primary_language(db, shop)
     state = _store().create(
         db,
         shop_id=shop.id,
-        language=language_of(language, fallback=language_of(getattr(shop, "preferred_language", None))),
+        language=primary
+        or language_of(language, fallback=language_of(getattr(shop, "preferred_language", None))),
     )
     return SessionResponse(session_id=state.id, shop=ShopContext.model_validate(shop), language=state.language)
 
@@ -237,9 +241,10 @@ async def turn(
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc
 
-    if language:
-        # The screen sends its own language with every turn. Only a real change of it is a choice
-        # by the owner; the echo of what we last spoke must not wipe the spoken-language evidence.
+    if pin_language(db, shop, state) is None and language:
+        # A shop nobody has claimed (the demo shelf) still takes the screen's word for its language;
+        # an owned shop was pinned above, before the microphone is listened to — a Hindi phone must
+        # not transcribe an English shop.
         asked = language_of(language, state.language)
         if asked != state.language:
             state.speak_language(asked)
@@ -317,7 +322,7 @@ async def camera_frame(
         state = _store().get(db, session_id)
     except SessionNotFound as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc
-    if language:
+    if pin_language(db, shop, state) is None and language:
         asked = language_of(language, state.language)
         if asked != state.language:
             state.speak_language(asked)

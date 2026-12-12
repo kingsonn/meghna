@@ -171,6 +171,9 @@ class MeghnaProcessor(FrameProcessor):
             reply, audio, camera = messages.anything_else(language), None, None
         finally:
             db = getattr(self, "_turn_db", None)
+        # The turn pins an owned shop to the owner's primary language, so re-read it: the frame,
+        # the hot recording and the TTS voice must all be the language the words are actually in.
+        language = self._session.language
 
         # The words always go out as text: the screen shows them, and a line with no hot recording
         # is spoken from this same text by the TTS service. The language rides along so the screen's
@@ -226,16 +229,27 @@ class MeghnaProcessor(FrameProcessor):
             return None
 
     async def _speak_in(self, language: str) -> None:
-        """Point the live Sarvam TTS socket at the language the reply is actually written in."""
+        """Point the live Sarvam TTS socket at the reply's language *and* that language's voice.
+
+        The language alone is not enough: bulbul keeps speaking with whichever speaker it was built
+        with, so a Hindi voice read the English and Marathi copy — an owner whose shop is English
+        still heard Hindi in the room.
+        """
         if self._tts is None:
             return
         code = LANGUAGE_CODES.get(language, "hi-IN")
-        if getattr(self._tts._settings, "language", None) == code:  # noqa: SLF001 - Pipecat has no public setter
+        voice = self._settings.tts_speaker(language)
+        current = getattr(self._tts._settings, "language", None)  # noqa: SLF001 - Pipecat has no public setter
+        spoken_by = getattr(self._tts._settings, "voice", None)  # noqa: SLF001
+        if current == code and spoken_by == voice:
             return
         try:
-            await self._tts._update_settings(self._tts.Settings(language=code))  # noqa: SLF001
+            await self._tts._update_settings(  # noqa: SLF001
+                self._tts.Settings(language=code, voice=voice)  # noqa: SLF001
+            )
+            logger.info("tts voice=%s language=%s", voice, code)
         except Exception:  # noqa: BLE001 - the old voice is better than a silent turn
-            logger.exception("could not switch the TTS language to %s", code)
+            logger.exception("could not switch the TTS voice to %s (%s)", voice, code)
 
     def _turn(self, text: str) -> tuple[str, tuple[bytes, int] | None, dict, str | None]:
         """Run one turn on the turn's single session; `_answer` saves and closes it.

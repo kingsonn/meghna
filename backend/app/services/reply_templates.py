@@ -43,11 +43,15 @@ LANGUAGE_CODES = {"hi": "hi-IN", "mr": "mr-IN", "en": "en-IN"}
 
 
 def spoken_for(key: str, language: str) -> str | None:
-    """The copy for a hot line in a language, or None when this key is not a hot line."""
+    """The copy for a hot line in a language, or None when this key is not a hot line in it.
+
+    Never Hindi for a Marathi or English shop: a line missing in the asked language is synthesized
+    from `messages` in that language instead of replaying a Hindi recording.
+    """
     lines = HOT_LINES.get(key)
     if not lines:
         return None
-    return lines.get(language) or lines.get("hi")
+    return lines.get(language)
 
 
 def wav_from_pcm(pcm: bytes, rate: int) -> bytes:

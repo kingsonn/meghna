@@ -35,7 +35,12 @@ LANGUAGE_CODES = {
 def translate(text: str, *, target: str, source: str = "auto") -> str | None:
     """`text` in the target language, or None when it cannot be done."""
     clean = (text or "").strip()
-    target_code = LANGUAGE_CODES.get((target or "hi").lower(), "hi-IN")
+    wanted = (target or "").lower()
+    if wanted not in LANGUAGE_CODES:
+        # No guess at Hindi: a supplier line the shop cannot read is left as it came.
+        logger.warning("no translation target (%r), leaving the text as it is", target)
+        return None
+    target_code = LANGUAGE_CODES[wanted]
     source_code = LANGUAGE_CODES.get((source or "auto").lower(), "auto")
     if not clean:
         return None

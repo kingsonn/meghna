@@ -166,15 +166,15 @@ MODE_ENTRY_TOOLS: frozenset[str] = frozenset(
 )
 
 LABELS: dict[Mode, dict[Language, str]] = {
-    Mode.SETUP: {"hi": "दुकान सेट हो रही है", "en": "setting up the shop"},
-    Mode.SALE: {"hi": "बिक्री", "en": "a sale"},
-    Mode.KHATA: {"hi": "उधार", "en": "khata"},
-    Mode.STOCK: {"hi": "स्टॉक", "en": "stock"},
-    Mode.CATALOG: {"hi": "सामान", "en": "the catalogue"},
-    Mode.SUPPLIERS: {"hi": "सप्लायर", "en": "suppliers"},
-    Mode.SUPPLIER_ORDER: {"hi": "सप्लायर का ऑर्डर", "en": "a supplier order"},
-    Mode.INBOX: {"hi": "सुझाव", "en": "a recommendation"},
-    Mode.IDLE: {"hi": "दुकान", "en": "the shop"},
+    Mode.SETUP: {"hi": "दुकान सेट हो रही है", "mr": "दुकान तयार होत आहे", "en": "setting up the shop"},
+    Mode.SALE: {"hi": "बिक्री", "mr": "विक्री", "en": "a sale"},
+    Mode.KHATA: {"hi": "उधार", "mr": "उधारी", "en": "khata"},
+    Mode.STOCK: {"hi": "स्टॉक", "mr": "साठा", "en": "stock"},
+    Mode.CATALOG: {"hi": "सामान", "mr": "माल", "en": "the catalogue"},
+    Mode.SUPPLIERS: {"hi": "सप्लायर", "mr": "पुरवठादार", "en": "suppliers"},
+    Mode.SUPPLIER_ORDER: {"hi": "सप्लायर का ऑर्डर", "mr": "पुरवठादाराची ऑर्डर", "en": "a supplier order"},
+    Mode.INBOX: {"hi": "सुझाव", "mr": "सूचना", "en": "a recommendation"},
+    Mode.IDLE: {"hi": "दुकान", "mr": "दुकान", "en": "the shop"},
 }
 
 

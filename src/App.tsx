@@ -66,8 +66,8 @@ function readLanguage(): Language {
   return stored === 'hi' || stored === 'mr' || stored === 'en' ? stored : 'hi';
 }
 
-function Counter() {
-  const [language, setLanguage] = useState<Language>(readLanguage);
+function Counter({ shopLanguage }: { shopLanguage?: Language }) {
+  const [language, setLanguage] = useState<Language>(() => shopLanguage ?? readLanguage());
   const [phase, setPhase] = useState<Phase>('awake');
   const [lastStatus, setLastStatus] = useState<TurnStatus>('idle');
   const [cameraOn, setCameraOn] = useState(false);
@@ -105,6 +105,9 @@ function Counter() {
   const connectingRef = useRef<Promise<boolean> | null>(null);
   const languageRef = useRef(language);
   languageRef.current = language;
+  /** The shop's own primary language: a new session starts in it, not in the phone's memory. */
+  const shopLanguageRef = useRef<Language | undefined>(shopLanguage);
+  shopLanguageRef.current = shopLanguage;
   phaseRef.current = phase;
   speechRef.current = speech;
 
@@ -117,7 +120,7 @@ function Counter() {
     if (!sessionRef.current) {
       const saved = window.localStorage.getItem(SESSION_KEY) ?? '';
       sessionRef.current = (saved ? resumeSession(saved) : Promise.resolve(null))
-        .then((resumed) => resumed ?? startSession(hadStoredLanguage ? languageRef.current : undefined))
+        .then((resumed) => resumed ?? startSession(shopLanguageRef.current ?? (hadStoredLanguage ? languageRef.current : undefined)))
         .then((session) => {
           window.localStorage.setItem(SESSION_KEY, session.session_id);
           languageRef.current = session.language;
@@ -953,5 +956,5 @@ export default function App() {
     );
   }
 
-  return <Counter />;
+  return <Counter shopLanguage={status.language ?? undefined} />;
 }

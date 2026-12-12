@@ -38,7 +38,7 @@ from app.orchestrator.tools import TOOLS, ToolContext, ToolResult
 from app.providers.base import Plan, PlanStep, ReasoningProvider, ToolDoc
 from app.routing import router as model_router
 from app.schemas import Language, NextAction, TurnResponse, TurnStatus
-from app.services import audit, customers, setup, shops, units
+from app.services import audit, customers, owners, setup, shops, units
 from app.services.errors import (
     AmbiguousProduct,
     CashShort,
@@ -138,6 +138,7 @@ class Orchestrator:
     ) -> TurnResponse:
         """One spoken turn, with the back office folded in when the shop is idle."""
         with turn_scope(db):
+            pin_language(db, shop, session)
             supplier_number = self._supplier_number_turn(
                 db=db, shop=shop, session=session, transcript=transcript
             ) or self._supplier_name_turn(
@@ -341,6 +342,7 @@ class Orchestrator:
         """A photo the previous reply asked for: read it, park a proposal, never write."""
         from app.services import vision
 
+        pin_language(db, shop, session)
         transcript = f"camera {purpose}"
         try:
             scan = vision.scan(db, purpose=purpose, image=image, mime_type=mime_type, shop_id=shop.id)
@@ -2945,5 +2947,19 @@ class Orchestrator:
         return choice
 
 
-def language_of(value: str | None, fallback: Language = "hi") -> Language:
-    return value if value in ("hi", "mr", "en") else fallback  # type: ignore[return-value]
+def pin_language(db: Session, shop: Shop, session: SessionState) -> Language | None:
+    """An owned shop answers in the owner's primary language, whatever the microphone heard.
+
+    The reply language used to follow the transcript, so one Devanagari reading moved an English
+    shop to Hindi and "what is the status of the shop" — a single English marker — could not move it
+    back: the answer came back in Hindi. The owner chose the language at the door and it is stored
+    on the shop; that is the answer. `set_language` still changes it, because that writes the shop.
+
+    Returns the pinned language, or None for a shop no owner has claimed (the demo shelf), whose
+    caller may then take the screen's word for it.
+    """
+    primary = owners.primary_language(db, shop)
+    if primary is not None and session.language != primary:
+        logger.info("language pinned to the owner's %s (session was %s)", primary, session.language)
+        session.speak_language(primary)
+    return primary

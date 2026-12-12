@@ -36,6 +36,7 @@ class Shop(Base):
     address: Mapped[str] = mapped_column(String, nullable=False, default="")
     currency: Mapped[str] = mapped_column(String, nullable=False, default="INR")
     preferred_language: Mapped[str] = mapped_column(String, nullable=False, default="hi", server_default="hi")
+    secondary_language: Mapped[str | None] = mapped_column(String, nullable=True)
     is_open: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

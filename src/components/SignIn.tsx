@@ -55,6 +55,7 @@ type Words = {
   permissionsNeeded: string;
   cameraDenied: string;
   retry: string;
+  somethingWentWrong: string;
   listening: string;
   heard: string;
   orTap: string;
@@ -91,6 +92,7 @@ const WORDS: Record<Language, Words> = {
     permissionsNeeded: 'माइक और कैमरे की परमिशन ज़रूरी है।',
     cameraDenied: 'कैमरे की परमिशन नहीं मिली। आवाज़ से काम चलेगा।',
     retry: 'फिर कोशिश कीजिए',
+    somethingWentWrong: 'कुछ गड़बड़ हुई। फिर कोशिश कीजिए।',
     listening: 'सुन रही हूँ…',
     heard: 'आपने कहा',
     orTap: 'न सुनाई दे तो स्क्रीन दबाइए — फिर से सुनाऊँगी।',
@@ -126,6 +128,7 @@ const WORDS: Record<Language, Words> = {
     permissionsNeeded: 'माइक आणि कॅमेऱ्याची परवानगी आवश्यक आहे.',
     cameraDenied: 'कॅमेऱ्याची परवानगी मिळाली नाही. आवाजाने काम चालेल.',
     retry: 'पुन्हा प्रयत्न करा',
+    somethingWentWrong: 'काहीतरी चूक झाली. पुन्हा प्रयत्न करा.',
     listening: 'ऐकत आहे…',
     heard: 'तुम्ही म्हणालात',
     orTap: 'ऐकू आले नाही तर स्क्रीनवर दाबा — पुन्हा सांगेन.',
@@ -161,6 +164,7 @@ const WORDS: Record<Language, Words> = {
     permissionsNeeded: 'Microphone and camera permission is required.',
     cameraDenied: 'Camera permission was not granted. Voice still works.',
     retry: 'Try again',
+    somethingWentWrong: 'Something went wrong. Please try again.',
     listening: 'Listening…',
     heard: 'You said',
     orTap: 'If you did not hear it, press the screen and I will say it again.',
@@ -190,9 +194,27 @@ const WORDS: Record<Language, Words> = {
 };
 
 /**
- * The door before any language has been chosen, so it is Hindi: the first thing a new owner hears
- * and sees. The ball carries the one thing to do; the paper around it only says who is speaking and
- * what happens after the touch, because whoever cannot read it loses nothing by not reading it.
+ * The language the door opens in, before anyone has told it one: what this phone chose last time,
+ * else the phone's own language, else Hindi. Without this an English or Marathi shop heard the whole
+ * welcome and the first question in Hindi, and only the PIN came back in its own language.
+ */
+function doorLanguage(): Language {
+  try {
+    const saved = window.localStorage.getItem('meghna.lang');
+    if (saved === 'hi' || saved === 'mr' || saved === 'en') return saved;
+  } catch {
+    // Storage can be shut; the phone's own language still answers.
+  }
+  const browser = (navigator.language || '').toLowerCase();
+  if (browser.startsWith('mr')) return 'mr';
+  if (browser.startsWith('en')) return 'en';
+  return 'hi';
+}
+
+/**
+ * The door's screen copy, always Hindi: it is the first thing a new owner sees, and it is written for
+ * the shopkeeper the door is built for. The voice follows `doorLanguage()` instead, so what is heard
+ * is in the language this phone already uses.
  */
 const DOOR = {
   name: 'मेघना',
@@ -489,7 +511,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const earMisses = useRef(0);
 
   const [step, setStep] = useState<Step>('door');
-  const [language, setLanguage] = useState<Language>('hi');
+  const [language, setLanguage] = useState<Language>(doorLanguage);
   const [second, setSecond] = useState<Language | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [nudge, setNudge] = useState('');
@@ -510,7 +532,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
   /** One question, in the language it is asked in. */
   const question = (at: Step): string => {
-    if (at === 'lang1') return WORDS.hi.askLanguage;
+    if (at === 'lang1') return words.askLanguage;
     if (at === 'lang2') return words.askSecond(languageEntry(language).label);
     if (at === 'phone') {
       return second
@@ -530,20 +552,20 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const said = speech.speakAsync;
   const sayWelcome = useCallback(() => {
     if (!greeting.current) {
-      const spoken = said(WORDS.hi.welcome, 'hi');
+      const spoken = said(WORDS[language].welcome, language);
       greeting.current = spoken;
       void spoken.then((heard) => {
         if (!heard) greeting.current = null;
       });
     }
     return greeting.current;
-  }, [said]);
+  }, [said, language]);
 
   useEffect(() => {
     if (step !== 'door') return;
     // The two sentences the door needs first are downloaded now, so the press speaks at once.
-    void speech.prefetch(WORDS.hi.welcome, 'hi');
-    void speech.prefetch(WORDS.hi.askLanguage, 'hi');
+    void speech.prefetch(WORDS[language].welcome, language);
+    void speech.prefetch(WORDS[language].askLanguage, language);
     // Tried before any touch: a browser that already trusts this page plays the welcome as the door
     // appears, so a person who cannot see the screen is told what it is before finding it. Where the
     // browser refuses sound until a gesture, the attempt costs nothing and the first touch starts it.
@@ -569,7 +591,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   }, [sayWelcome, step]);
 
   const fail = (error: unknown) => {
-    const message = error instanceof AuthError ? error.message : 'कुछ गड़बड़ हुई। फिर कोशिश कीजिए।';
+    const message = error instanceof AuthError ? error.message : words.somethingWentWrong;
     setNote(message);
     setBusy(false);
     // Said, not only shown, and without the whole question behind it: the owner is listening.
@@ -599,7 +621,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     const welcome = sayWelcome();
     // Asked for inside the gesture and not awaited before, or the browser keeps its dialog shut.
     const granting = askForVoiceAndCamera();
-    void speech.prefetch(WORDS.hi.askLanguage, 'hi');
+    void speech.prefetch(WORDS[language].askLanguage, language);
     const result = await granting;
     setAccess(result);
     rememberMic(result.audio);
@@ -823,24 +845,35 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     if (!ASKING.includes(step)) return;
     const mine = ++run.current;
     const ask = question(step);
-    const said = step === 'lang1' ? 'hi' : language;
+    // The language question itself is asked in the language the door already speaks — the phone's,
+    // or Hindi when it has nothing to go on — so an English phone is not asked in Hindi.
+    const said = language;
     const next = ASKING[ASKING.indexOf(step) + 1];
 
     void (async () => {
+      // A voice that cannot speak must never close a door the owner can only hear: the line is lost,
+      // the ear still opens, and the miss path asks again. Throwing here looped forever silently.
+      const say = async (line: string) => {
+        try {
+          await speech.speakAsync(line, said);
+        } catch (error) {
+          console.warn('[door] line could not be spoken', { line, language: said, error });
+        }
+      };
       const miss = retry.current;
       retry.current = '';
       if (miss) {
-        await speech.speakAsync(miss, said);
+        await say(miss);
       } else {
         if (nudge) {
-          await speech.speakAsync(nudge, said);
+          await say(nudge);
           if (run.current !== mine) return;
         }
-        await speech.speakAsync(ask, said);
+        await say(ask);
       }
       if (run.current !== mine) return;
       // The next question is downloaded while this one is answered, so it never opens with silence.
-      if (next) void speech.prefetch(question(next), next === 'lang1' ? 'hi' : language);
+      if (next) void speech.prefetch(question(next), language);
 
       playListen();
       setListening(true);
@@ -879,7 +912,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           return;
         }
 
-        const answer = await hearAnswer(clip.blob, step === 'lang1' ? 'hi' : language);
+        const answer = await hearAnswer(clip.blob, language);
         if (run.current !== mine) return;
         if (answer) setHeard(answer);
 

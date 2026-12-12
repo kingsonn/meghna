@@ -8,6 +8,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 Language = Literal["hi", "mr", "en"]
+
+
+def language_of(value: str | None, fallback: Language = "hi") -> Language:
+    """A language code from the database or a request, or the fallback when it is not one of ours."""
+    return value if value in ("hi", "mr", "en") else fallback  # type: ignore[return-value]
+
+
 TurnStatus = Literal["answer", "needs_confirmation", "saved", "cancelled", "closed", "error"]
 
 # What the assistant should do once it has spoken its reply:
@@ -25,6 +32,7 @@ class ShopContext(BaseModel):
     address: str
     currency: str
     preferred_language: str = "hi"
+    secondary_language: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

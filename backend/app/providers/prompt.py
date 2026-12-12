@@ -231,17 +231,19 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
 
 LANGUAGE_GUIDE = {
     "hi": (
-        "Write the reply in Devanagari Hindi, never romanised. Accept romanised input and Devanagari "
-        "numerals. Payment words: नकद/कैश = cash, यूपीआई/ऑनलाइन = upi, उधार = credit."
+        "Write the reply in Devanagari Hindi, never romanised — even when the owner answers in "
+        "Marathi or English. Accept romanised input and Devanagari numerals. Payment words: "
+        "नकद/कैश = cash, यूपीआई/ऑनलाइन = upi, उधार = credit."
     ),
     "mr": (
-        "Write the reply in Devanagari Marathi, never romanised, and never answer in Hindi. "
+        "Write the reply in Devanagari Marathi, never romanised, and never answer in Hindi — even "
+        "when the owner answers in Hindi or English. "
         "Accept romanised input and Devanagari numerals. Payment words: रोख = cash, यूपीआई/ऑनलाइन = upi, "
         "उधारी = credit. 'हो' means yes, 'नाही' means no."
     ),
     "en": (
-        "Write the reply in plain Indian English, the way a shopkeeper speaks, not formal prose. "
-        "Payment words: cash, UPI/online, credit."
+        "Write the reply in plain Indian English, the way a shopkeeper speaks, not formal prose — "
+        "even when the owner answers in Hindi or Marathi. Payment words: cash, UPI/online, credit."
     ),
 }
 

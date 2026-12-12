@@ -16,6 +16,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import messages
 from app.config import get_settings
 from app.engine import proposals as proposal_store
 from app.models import Proposal, PurchaseOrder, Shop, Supplier, SupplierInvoice, SupplierMessage
@@ -116,7 +117,7 @@ def process_supplier_message(db: Session, shop: Shop, payload: dict) -> str:
             shop=shop,
             supplier=supplier,
             message=message,
-            body=f"{supplier.name} ne kuch bheja hai, par main padh nahi paaya. Khol kar dekh lijiye.",
+            body=messages.supplier_unread(supplier=supplier.name, language=language),
             arguments={"message_id": message.id, "supplier": supplier.name, "needs_review": True},
         )
         message.proposal_id = parked.id

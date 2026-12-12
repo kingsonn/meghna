@@ -1157,6 +1157,16 @@ def supplier_unknown(*, language: Language) -> str:
     )
 
 
+def supplier_unread(*, supplier: str, language: Language) -> str:
+    """The line for a supplier message the reader could not open. Spoken, never shown in English."""
+    return _t(
+        language,
+        f"{supplier} ने कुछ भेजा है, पर मैं पढ़ नहीं पायी। खोल कर देख लीजिए।",
+        f"{supplier} has sent something, but I could not read it. Open it and take a look.",
+        f"{supplier} ने काही पाठवले आहे, पण मला वाचता आले नाही. उघडून बघा.",
+    )
+
+
 def no_delivery_waiting(*, language: Language) -> str:
     return _t(
         language,
@@ -1607,7 +1617,7 @@ def morning_brief(
                 language,
                 f"उधार बाकी {spoken_rupees(owed_paise, language)}",
                 f"credit out {spoken_rupees(owed_paise, language)}",
-                f"उधार बाकी {spoken_rupees(owed_paise, language)}",
+                f"उधारी बाकी {spoken_rupees(owed_paise, language)}",
             )
         )
     joiner = _t(language, "। ", ". ", ". ")
