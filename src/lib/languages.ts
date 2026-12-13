@@ -31,6 +31,33 @@ export function htmlLangFor(code: Language): string {
   return languageEntry(code).html;
 }
 
+/**
+ * Each language's name as it is written inside a sentence spoken in another language: English copy
+ * says "Marathi", Hindi copy says "मराठी", Marathi copy says "इंग्रजी".
+ */
+const NAMES: Record<Language, Record<Language, string>> = {
+  hi: { hi: 'हिंदी', mr: 'मराठी', en: 'अंग्रेज़ी' },
+  mr: { hi: 'हिंदी', mr: 'मराठी', en: 'इंग्रजी' },
+  en: { hi: 'Hindi', mr: 'Marathi', en: 'English' },
+};
+
+/** One language's name in the language the sentence is spoken in. */
+export function languageName(said: Language, named: Language): string {
+  return NAMES[said][named];
+}
+
+/**
+ * The languages still on offer, written into the sentence: "मराठी या अंग्रेज़ी", "Hindi or English".
+ * The door drops the first language from its second question, so this is built from what is left
+ * rather than from a fixed list of three.
+ */
+export function languageNames(said: Language, onOffer: readonly Language[]): string {
+  const names = onOffer.map((code) => languageName(said, code));
+  if (names.length < 2) return names.join('');
+  const glue = said === 'en' ? 'or' : said === 'mr' ? 'की' : 'या';
+  return `${names.slice(0, -1).join(', ')} ${glue} ${names[names.length - 1]}`;
+}
+
 export type LanguageOption = { value: Language; label: string; hint: string };
 
 /** The choice buttons, in the order the owner sees them. */

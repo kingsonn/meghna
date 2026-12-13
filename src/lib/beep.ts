@@ -100,8 +100,8 @@ export function playHeard(): void {
   if (!target) return;
   console.debug('[beep] playHeard', target.state);
   const at = target.currentTime + 0.005;
-  glide(target, at, 520, 585, 0.09, 0.075, 'triangle');
-  glide(target, at + 0.055, 780, 760, 0.13, 0.05, 'sine');
+  glide(target, at, 520, 600, 0.095, 0.26, 'triangle');
+  glide(target, at + 0.055, 780, 745, 0.14, 0.17, 'sine');
 }
 
 /**

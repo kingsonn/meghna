@@ -32,7 +32,10 @@ import { playListen, playTap, primeAudio } from '../lib/beep';
 import { unlockAudioGraphs } from '../lib/live';
 import { log } from '../lib/log';
 import {
+  LANGUAGE_OPTIONS,
   languageEntry,
+  languageName,
+  languageNames,
   matchSpokenLanguage,
   spokenDigits,
   type Language,
@@ -64,9 +67,10 @@ type Words = {
   /** The page has not been touched since it loaded: the browser is holding the microphone shut. */
   wakeEar: string;
   askLanguage: string;
-  askSecond: (first: string) => string;
-  notUnderstood: string;
-  sameLanguage: string;
+  /** The second question names only what is left: the first language is no longer on offer. */
+  askSecond: (first: string, rest: string) => string;
+  notUnderstood: (rest: string) => string;
+  sameLanguage: (rest: string) => string;
   askPhone: string;
   askPhoneAfter: (first: string, second: string) => string;
   phoneBack: (digits: string) => string;
@@ -102,9 +106,9 @@ const WORDS: Record<Language, Words> = {
     orTap: 'न सुनाई दे तो स्क्रीन दबाइए — फिर से सुनाऊँगी।',
     wakeEar: 'माइक शुरू नहीं हुआ। स्क्रीन दबाइए, फिर सुनती हूँ।',
     askLanguage: 'आप कौन सी भाषा बोलते हैं? हिंदी, मराठी या अंग्रेज़ी? बोलिए।',
-    askSecond: (first) => `अच्छा, ${first}। अब दूसरी भाषा बोलिए — हिंदी, मराठी या अंग्रेज़ी?`,
-    notUnderstood: 'समझ नहीं आया। हिंदी, मराठी या अंग्रेज़ी में से बोलिए।',
-    sameLanguage: 'यह तो पहली भाषा है। दूसरी भाषा बोलिए।',
+    askSecond: (first, rest) => `अच्छा, ${first}। अब दूसरी भाषा बोलिए — ${rest}?`,
+    notUnderstood: (rest) => `समझ नहीं आया। ${rest} में से बोलिए।`,
+    sameLanguage: (rest) => `यह तो पहली भाषा है। ${rest} बोलिए।`,
     askPhone: 'अपना मोबाइल नंबर बोलिए — एक-एक अंक।',
     askPhoneAfter: (first, second) =>
       `${first} और ${second} — ठीक है। अब अपना मोबाइल नंबर बोलिए, एक-एक अंक।`,
@@ -139,9 +143,9 @@ const WORDS: Record<Language, Words> = {
     orTap: 'ऐकू आले नाही तर स्क्रीनवर दाबा — पुन्हा सांगेन.',
     wakeEar: 'माइक सुरू झाला नाही. स्क्रीनवर दाबा, मग ऐकते.',
     askLanguage: 'तुम्ही कोणती भाषा बोलता? हिंदी, मराठी की इंग्रजी? बोला.',
-    askSecond: (first) => `ठीक, ${first}. आता दुसरी भाषा बोला — हिंदी, मराठी की इंग्रजी?`,
-    notUnderstood: 'समजले नाही. हिंदी, मराठी की इंग्रजी बोला.',
-    sameLanguage: 'ही तर पहिली भाषा आहे. दुसरी भाषा बोला.',
+    askSecond: (first, rest) => `ठीक, ${first}. आता दुसरी भाषा बोला — ${rest}?`,
+    notUnderstood: (rest) => `समजले नाही. ${rest} बोला.`,
+    sameLanguage: (rest) => `ही तर पहिली भाषा आहे. ${rest} बोला.`,
     askPhone: 'तुमचा मोबाइल नंबर बोला — एक-एक अंक.',
     askPhoneAfter: (first, second) =>
       `${first} आणि ${second} — ठीक आहे. आता तुमचा मोबाइल नंबर बोला, एक-एक अंक.`,
@@ -176,9 +180,9 @@ const WORDS: Record<Language, Words> = {
     orTap: 'If you did not hear it, press the screen and I will say it again.',
     wakeEar: 'The microphone has not started. Press the screen and I will listen.',
     askLanguage: 'Which language do you speak? Hindi, Marathi or English? Say it.',
-    askSecond: (first) => `Good, ${first}. Now say your second language — Hindi, Marathi or English?`,
-    notUnderstood: 'I did not catch that. Say Hindi, Marathi or English.',
-    sameLanguage: 'That is your first language. Say a second one.',
+    askSecond: (first, rest) => `Good, ${first}. Now say your second language — ${rest}?`,
+    notUnderstood: (rest) => `I did not catch that. Say ${rest}.`,
+    sameLanguage: (rest) => `That is your first language. Say ${rest}.`,
     askPhone: 'Say your mobile number — one digit at a time.',
     askPhoneAfter: (first, second) =>
       `${first} and ${second} — good. Now say your mobile number, one digit at a time.`,
@@ -307,46 +311,83 @@ const ONBOARDING_CSS = `
   text-wrap: balance;
 }
 
-/* The ball: the only lit thing on the page, and the words sit in a dark well so they hold their
-   contrast over its highlight (about 11:1 against #5e2109). */
+/* The ball: the only lit thing on the page. It is lit like an object rather than a printed disc — a
+   key light high on the left, a warm bounce off the cream paper along its lower edge, a fine inner
+   rim so the sphere keeps its cut, and a wide glow under it so it sits in the page instead of
+   floating on it. The words live in a deep inset well split by a hairline; they hold about 11:1
+   contrast against the well even where the highlight is brightest. */
 .dw-ball {
+  position: relative;
   display: grid;
   place-items: center;
-  width: clamp(190px, 44vmin, 320px);
+  width: clamp(200px, 46vmin, 336px);
   aspect-ratio: 1;
   border-radius: 50%;
   background-color: var(--dw-accent);
-  background-image: radial-gradient(circle at 34% 26%, #ff8b52 0%, #ef6a2b 30%, var(--dw-accent) 62%, var(--dw-accent-deep) 100%);
+  background-image:
+    radial-gradient(circle at 50% 114%, #ffd9ad 0%, #ffab68 13%, rgb(255 171 104 / 0) 40%),
+    radial-gradient(circle at 33% 23%, #ffc79a 0%, #ff9150 19%, #ef6a2b 42%, var(--dw-accent) 65%, #c24607 86%, var(--dw-accent-deep) 100%);
   box-shadow:
-    inset -14px -22px 46px rgb(74 22 4 / 46%),
-    inset 14px 18px 40px rgb(255 226 205 / 34%),
-    0 30px 70px -18px rgb(226 87 12 / 52%);
-  animation: dw-breathe 4.6s ease-in-out infinite;
-  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    inset 0 2px 1px rgb(255 236 219 / 62%),
+    inset 0 -28px 46px rgb(74 22 4 / 40%),
+    0 0 0 1px rgb(131 46 6 / 32%),
+    0 3px 4px rgb(58 18 3 / 20%),
+    0 26px 44px -26px rgb(74 22 4 / 44%),
+    0 52px 96px -34px rgb(226 87 12 / 48%),
+    0 0 100px -6px rgb(255 160 100 / 28%);
+  animation: dw-breathe 5s ease-in-out infinite;
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms ease;
+}
+/* The glaze: one soft specular ellipse where the light lands, a second smaller fleck, and the rim
+   of warm bounce light that makes the surface read as curved. */
+.dw-ball::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background-image:
+    radial-gradient(ellipse 42% 26% at 31% 14%, rgb(255 255 255 / 56%) 0%, rgb(255 255 255 / 0%) 74%),
+    radial-gradient(ellipse 26% 12% at 25% 31%, rgb(255 255 255 / 24%) 0%, rgb(255 255 255 / 0%) 80%),
+    radial-gradient(ellipse 92% 54% at 50% 112%, rgb(255 230 205 / 30%) 0%, rgb(255 230 205 / 0%) 62%);
+  box-shadow: inset 0 0 0 1.5px rgb(255 238 222 / 22%);
+  pointer-events: none;
 }
 .dw-ball-well {
+  position: relative;
+  z-index: 1;
   display: grid;
   justify-items: center;
   align-content: center;
-  gap: clamp(6px, 1.6vmin, 10px);
-  width: 76%;
-  padding: clamp(18px, 4vmin, 28px) clamp(10px, 3vmin, 18px);
+  gap: clamp(7px, 1.8vmin, 11px);
+  width: 74%;
+  padding: clamp(16px, 3.8vmin, 26px) clamp(10px, 2.8vmin, 16px);
   border-radius: 50%;
-  background: var(--dw-well);
+  background: radial-gradient(circle at 50% 4%, #7d3111 0%, var(--dw-well) 56%, #451703 100%);
   color: #fff7ec;
-  box-shadow: 0 0 0 1px rgb(255 226 205 / 20%), 0 14px 30px rgb(46 12 2 / 26%);
+  box-shadow:
+    0 1px 0 rgb(255 236 219 / 26%),
+    0 0 0 1px rgb(255 219 186 / 16%),
+    inset 0 5px 14px rgb(33 9 1 / 56%),
+    inset 0 -2px 1px rgb(255 214 178 / 12%),
+    0 16px 30px -12px rgb(38 10 1 / 28%);
 }
 .dw-ball-name {
-  font-size: clamp(1.05rem, 4.6vmin, 1.45rem);
+  font-size: clamp(1.08rem, 4.7vmin, 1.5rem);
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   line-height: 1;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 30%);
 }
 .dw-ball-cta {
-  font-size: clamp(0.95rem, 3.9vmin, 1.15rem);
-  font-weight: 600;
-  line-height: 1.3;
+  width: 100%;
   max-width: 13ch;
+  padding-top: clamp(6px, 1.6vmin, 10px);
+  border-top: 1px solid rgb(255 226 205 / 22%);
+  color: #fbe7d7;
+  font-size: clamp(0.92rem, 3.8vmin, 1.1rem);
+  font-weight: 600;
+  line-height: 1.32;
+  text-wrap: balance;
 }
 .dw-body {
   margin: 0;
@@ -546,9 +587,18 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const words = WORDS[language];
 
   /** One question, in the language it is asked in. */
+  /** The languages still on offer at this step: once the first is picked, it is not one of them. */
+  const onOffer = (at: Step): Language[] => {
+    const all = LANGUAGE_OPTIONS.map((option) => option.value);
+    return at === 'lang2' ? all.filter((code) => code !== language) : all;
+  };
+  const choiceList = (at: Step) => languageNames(language, onOffer(at));
+
   const question = (at: Step): string => {
     if (at === 'lang1') return words.askLanguage;
-    if (at === 'lang2') return words.askSecond(languageEntry(language).label);
+    if (at === 'lang2') {
+      return words.askSecond(languageName(language, language), choiceList('lang2'));
+    }
     if (at === 'phone') {
       return second
         ? words.askPhoneAfter(languageEntry(language).label, languageEntry(second).label)
@@ -812,7 +862,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     }
     if (picked === language) {
       // One line for the mistake, then the ear again: the question is not put behind it.
-      again(words.sameLanguage);
+      again(words.sameLanguage(choiceList(step)));
       return;
     }
     setSecond(picked);
@@ -949,7 +999,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         if (step === 'phone' || step === 'pin' || step === 'pin2' || step === 'enter') {
           again(step === 'phone' ? words.phoneAgain : words.pinAgain);
         } else {
-          again(step === 'name' ? words.nameAgain : words.notUnderstood);
+          again(step === 'name' ? words.nameAgain : words.notUnderstood(choiceList(step)));
         }
         return;
       }
@@ -989,7 +1039,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
 
         const picked = matchSpokenLanguage(answer);
         if (!picked) {
-          again(words.notUnderstood);
+          again(words.notUnderstood(choiceList(step)));
           return;
         }
         quieten();
