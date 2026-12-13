@@ -7,7 +7,7 @@ import pytest
 
 from app.config import Settings
 from app.providers import azure
-from app.providers.openai_compat import OpenAICompatibleReasoningProvider
+from app.providers.openai_compat import OpenAICompatibleClient, OpenAICompatibleReasoningProvider
 from app.providers.http import new_client, request_json
 from app.routing.catalog import candidates
 from app.services.errors import ProviderError
@@ -125,12 +125,11 @@ def test_routed_provider_accepts_every_plan_argument_the_orchestrator_sends(monk
 
 
 def test_reasoning_effort_defaults_follow_the_task():
-    """Thinking is decoded before the first word, so a quick turn and a camera read ask for none
-    while the planner keeps `low`; each can be overridden from the environment."""
+    """Thinking is decoded before the first word, so every task asks for none; each is overridable."""
     settings = Settings(_env_file=None)
 
     assert settings.effort_for("quick") == "none"
-    assert settings.effort_for("plan") == "low"
+    assert settings.effort_for("plan") == "none"
     assert settings.effort_for("vision") == "none"
 
     tuned = Settings(_env_file=None, reasoning_effort_plan="medium")
@@ -205,7 +204,7 @@ def test_a_refused_effort_is_a_warning_not_a_silent_slowdown(monkeypatch, caplog
         return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}], "usage": {}})
 
     monkeypatch.setattr(
-        "app.providers.openai_compat.new_client",
+        "app.providers.openai_compat.shared_client",
         lambda timeout: httpx.Client(transport=httpx.MockTransport(handler)),
     )
     provider = OpenAICompatibleReasoningProvider(
@@ -288,7 +287,7 @@ def test_sarvam_without_a_key_fails_before_any_call():
         provider.transcribe(audio=b"\x00\x01", filename="turn.webm", language="hi")
 
 
-def _azure(monkeypatch, handler):
+def _azure(monkeypatch, handler, deployment="gpt-oss-120b"):
     """An Azure provider whose HTTP goes to a recording mock, plus the requests it made."""
     sent: list[httpx.Request] = []
 
@@ -298,13 +297,13 @@ def _azure(monkeypatch, handler):
 
     real_client = httpx.Client
     monkeypatch.setattr(
-        "app.providers.openai_compat.httpx.Client",
+        "app.providers.openai_compat.shared_client",
         lambda *args, **kwargs: real_client(transport=httpx.MockTransport(recording)),
     )
     settings = Settings(
         azure_api_key="test-key",
         azure_text_endpoint="https://meghna-ai-in.openai.azure.com",
-        azure_text_deployment="gpt-oss-120b",
+        azure_text_deployment=deployment,
         reasoning_provider="azure",
     )
     return azure.reasoning(settings), sent
@@ -610,7 +609,7 @@ def test_a_learned_refusal_is_written_for_the_next_process(tmp_path, monkeypatch
     client = openai_compat.OpenAICompatibleClient(
         provider_name="azure", base_url="https://azure.test", api_key="k", model="gpt-6-luna"
     )
-    client._learned[client._learned_key] = (True, False)
+    client._learned[client._learned_key] = (True, False, True)
     client._save_learned()
 
     written = json.loads(learned.read_text(encoding="utf-8"))
@@ -620,5 +619,94 @@ def test_a_learned_refusal_is_written_for_the_next_process(tmp_path, monkeypatch
             "model": "gpt-6-luna",
             "completion_tokens": True,
             "no_temperature": False,
+            "prompt_cache": True,
         }
     ]
+
+
+def _fresh_learned(monkeypatch, tmp_path):
+    """A model that has refused nothing yet: the learned file outlives a run, so a test must not read it."""
+    from app.providers import openai_compat
+
+    monkeypatch.setattr(openai_compat, "learned_path", lambda: tmp_path / "learned.json")
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned", {})
+    monkeypatch.setattr(openai_compat.OpenAICompatibleClient, "_learned_loaded", True)
+
+
+def test_a_plan_keeps_the_system_message_identical_while_the_shop_changes(monkeypatch, tmp_path):
+    """The cached prefix must not move when a sale edits stock: the shop facts ride in the owner's message."""
+    _fresh_learned(monkeypatch, tmp_path)
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": '{"tool": null, "arguments": {}, "reply": "ok"}'}}],
+                "usage": {
+                    "prompt_tokens": 15000,
+                    "completion_tokens": 20,
+                    "prompt_tokens_details": {"cached_tokens": 14800, "cache_write_tokens": 0},
+                },
+            },
+        )
+
+    provider, sent = _azure(monkeypatch, handler, deployment="cache-layout-test")
+    shop = {"name": "Gupta Kirana", "products": [{"name": "cheeni", "stock_qty": 25}]}
+    provider.plan(transcript="do kilo cheeni bech do", language="hi", tools=[], shop_context=shop, history=[])
+    sold = {"name": "Gupta Kirana", "products": [{"name": "cheeni", "stock_qty": 23}]}
+    provider.plan(transcript="haan", language="hi", tools=[], shop_context=sold, history=[])
+
+    first, second = json.loads(sent[0].content), json.loads(sent[1].content)
+    assert json.dumps(first["messages"][0]) == json.dumps(second["messages"][0])
+    block = first["messages"][0]["content"]
+    assert block[0]["prompt_cache_breakpoint"] == {"mode": "explicit"}
+    assert first["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
+    assert first["prompt_cache_key"] == first["prompt_cache_key"].strip()
+    assert first["prompt_cache_key"].startswith("meghna:plan:hi:")
+    user = first["messages"][-1]["content"]
+    assert "SKILLS ACTIVE THIS TURN" in user and "do kilo cheeni bech do" in user
+    assert '"stock_qty":25' in user and '"stock_qty":25' not in block
+    assert "SKILLS ACTIVE THIS TURN" not in block, "the volatile block must not sit in the cached prefix"
+
+
+def test_a_model_without_cache_breakpoints_still_gets_a_plan(monkeypatch, caplog, tmp_path):
+    """gpt-oss-120b answers 400 for the cache fields; the owner's turn must not fail on them."""
+    _fresh_learned(monkeypatch, tmp_path)
+    calls = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if "prompt_cache_options" in body:
+            return httpx.Response(
+                400, json={"error": {"message": "Unrecognized request argument supplied: prompt_cache_options"}}
+            )
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": '{"tool": null, "arguments": {}, "reply": "ok"}'}}]}
+        )
+
+    provider, _ = _azure(monkeypatch, handler, deployment="no-breakpoint-test")
+    with caplog.at_level("INFO"):
+        plan = provider.plan(transcript="haan", language="hi", tools=[], shop_context={}, history=[])
+
+    assert plan.reply == "ok"
+    assert "prompt_cache_options" not in calls[-1] and "prompt_cache_key" not in calls[-1]
+    assert isinstance(calls[-1]["messages"][0]["content"], str), "the prefix is sent as one plain system message"
+    assert "cache breakpoints" in caplog.text
+
+
+def test_cached_tokens_are_logged_so_the_hit_rate_is_visible(caplog):
+    client = OpenAICompatibleClient(
+        provider_name="azure", base_url="https://azure.test", api_key="k", model="gpt-6-luna"
+    )
+    body = {
+        "usage": {
+            "prompt_tokens": 16000,
+            "completion_tokens": 30,
+            "prompt_tokens_details": {"cached_tokens": 15893, "cache_write_tokens": 0},
+        }
+    }
+    with caplog.at_level("INFO"):
+        client._tokens(body)
+
+    assert "15893 cached" in caplog.text and "99% reused" in caplog.text

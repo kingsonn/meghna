@@ -35,6 +35,16 @@ def prepare_database():
     yield
 
 
+@pytest.fixture(autouse=True)
+def fresh_http_clients():
+    """A kept-alive provider client outlives a test that patched the client class; drop it first."""
+    from app.providers.http import forget_shared_clients
+
+    forget_shared_clients()
+    yield
+    forget_shared_clients()
+
+
 @pytest.fixture()
 def client():
     with TestClient(app) as test_client:

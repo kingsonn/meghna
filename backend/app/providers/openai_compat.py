@@ -21,12 +21,16 @@ from typing import Any
 import httpx
 
 from app.providers.base import HistoryTurn, Plan, SceneRead, ToolDoc, parse_plan_json
-from app.providers.http import new_client, request_json
-from app.providers.prompt import build_system_prompt
+from app.providers.http import request_json, shared_client
+from app.providers.prompt import cache_key, stable_system, turn_block
 from app.schemas import Language
 from app.services.errors import ProviderError
 
 logger = logging.getLogger(__name__)
+
+# Azure keeps a cache entry for at least this long; 30m is the Chat Completions minimum, and a longer
+# life only helps a shop that comes back to the counter after a pause.
+CACHE_TTL = "30m"
 
 # Dropped one at a time, in this order, when a provider answers 400 for them. JSON mode is validated
 # strictly by most model-as-a-service surfaces; reasoning effort is usually accepted or ignored.
@@ -53,6 +57,13 @@ def _extract_json(raw: str) -> str:
     return text[start : end + 1] if start >= 0 and end > start else text
 
 
+def _plain_content(content: Any) -> Any:
+    """A system message with its breakpoint marker removed, for a model that refuses the field."""
+    if not isinstance(content, list):
+        return content
+    return "".join(str(block.get("text") or "") for block in content if isinstance(block, dict))
+
+
 class OpenAICompatibleClient:
     """Shared request path: auth header, optional fields, retries and one error type."""
 
@@ -63,7 +74,7 @@ class OpenAICompatibleClient:
 
     # Learned across all clients of the same endpoint+model: a fresh provider is built per turn
     # (`routing/router.py`), so instance state would re-pay the refusals every turn.
-    _learned: dict[tuple[str, str], tuple[bool, bool]] = {}
+    _learned: dict[tuple[str, str], tuple[bool, bool, bool]] = {}
     # ...and across processes: a new container paid the two refused round trips (~700 ms) on its
     # first turn, because the learning lived only in this process.
     _learned_loaded = False
@@ -80,7 +91,11 @@ class OpenAICompatibleClient:
         for entry in entries if isinstance(entries, list) else []:
             try:
                 key = (str(entry["endpoint"]), str(entry["model"]))
-                cls._learned[key] = (bool(entry.get("completion_tokens")), bool(entry.get("no_temperature")))
+                cls._learned[key] = (
+                    bool(entry.get("completion_tokens")),
+                    bool(entry.get("no_temperature")),
+                    bool(entry.get("prompt_cache")),
+                )
             except (KeyError, TypeError):
                 continue
 
@@ -90,8 +105,14 @@ class OpenAICompatibleClient:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             payload = [
-                {"endpoint": endpoint, "model": model, "completion_tokens": pair[0], "no_temperature": pair[1]}
-                for (endpoint, model), pair in cls._learned.items()
+                {
+                    "endpoint": endpoint,
+                    "model": model,
+                    "completion_tokens": flags[0],
+                    "no_temperature": flags[1],
+                    "prompt_cache": flags[2],
+                }
+                for (endpoint, model), flags in cls._learned.items()
             ]
             part = path.with_suffix(path.suffix + ".part")
             part.write_text(json.dumps(payload), encoding="utf-8")
@@ -123,7 +144,9 @@ class OpenAICompatibleClient:
         self.reasoning_effort = self._default_effort() if reasoning_effort is None else (reasoning_effort or None)
         self._learned_key = (self.base_url, self.model)
         self._load_learned()
-        self._completion_tokens, self._no_temperature = self._learned.get(self._learned_key, (False, False))
+        self._completion_tokens, self._no_temperature, self._no_cache = self._learned.get(
+            self._learned_key, (False, False, False)
+        )
         # Azure authenticates with `api-key`; Cerebras and everyone else with a bearer token.
         self.auth_headers = (
             {"api-key": api_key} if api_key_header.lower() == "api-key" else {"Authorization": f"Bearer {api_key}"}
@@ -131,6 +154,21 @@ class OpenAICompatibleClient:
         # (prompt_tokens, completion_tokens) of the last answered call, for the usage ledger —
         # the router prefers this over its len//4 estimate.
         self.last_usage: tuple[int, int] | None = None
+
+    def _remember(self) -> None:
+        """Keep what this model refused, for the next provider built against it and the next process."""
+        self._learned[self._learned_key] = (self._completion_tokens, self._no_temperature, self._no_cache)
+        self._save_learned()
+
+    def _system_content(self, text: str) -> Any:
+        """The system message, breakpointed at its end unless this model refused the field.
+
+        Everything volatile — the shop facts, the skills in play — travels in the owner's message,
+        after this prefix, so it can change without costing the cached 15k tokens.
+        """
+        if self._no_cache:
+            return text
+        return [{"type": "text", "text": text, "prompt_cache_breakpoint": {"mode": "explicit"}}]
 
     def _default_effort(self) -> str | None:
         """This client's configured effort, so a factory that does not know the field still gets one."""
@@ -150,18 +188,20 @@ class OpenAICompatibleClient:
             body["max_completion_tokens"] = body.pop("max_tokens")
         if self._no_temperature:
             body.pop("temperature", None)
-        for _ in range(len(OPTIONAL_FIELDS) + 3):
+        if self._no_cache:
+            body.pop("prompt_cache_options", None)
+            body.pop("prompt_cache_key", None)
+        for _ in range(len(OPTIONAL_FIELDS) + 4):
             try:
-                with new_client(timeout=self.timeout) as client:
-                    return request_json(
-                        client,
-                        "POST",
-                        f"{self.base_url}/chat/completions",
-                        provider=self.name,
-                        attempts=self.attempts,
-                        headers=self.auth_headers,
-                        json=body,
-                    )
+                return request_json(
+                    shared_client(timeout=self.timeout),
+                    "POST",
+                    f"{self.base_url}/chat/completions",
+                    provider=self.name,
+                    attempts=self.attempts,
+                    headers=self.auth_headers,
+                    json=body,
+                )
             except ProviderError as exc:
                 message = str(exc)
                 # Newer Foundry models (gpt-6-luna) renamed the token cap and only answer at the
@@ -170,16 +210,28 @@ class OpenAICompatibleClient:
                 if "max_tokens" in body and "max_completion_tokens" in message:
                     body["max_completion_tokens"] = body.pop("max_tokens")
                     self._completion_tokens = True
-                    self._learned[self._learned_key] = (self._completion_tokens, self._no_temperature)
-                    self._save_learned()
+                    self._remember()
                     logger.info("%s wants max_completion_tokens; retrying with it", self.name)
                     continue
                 if "temperature" in body and "'temperature' does not support" in message:
                     body.pop("temperature")
                     self._no_temperature = True
-                    self._learned[self._learned_key] = (self._completion_tokens, self._no_temperature)
-                    self._save_learned()
+                    self._remember()
                     logger.info("%s refuses a sampling temperature; retrying without it", self.name)
+                    continue
+                if not self._no_cache and "prompt_cache" in message and "(HTTP 400)" in message:
+                    # An open-weight model (gpt-oss-120b) has no explicit cache: send the same bytes
+                    # as one plain system message, which still caches where the provider supports it.
+                    self._no_cache = True
+                    self._remember()
+                    body.pop("prompt_cache_options", None)
+                    body.pop("prompt_cache_key", None)
+                    if "messages" in body:
+                        body["messages"] = [
+                            dict(message_out, content=_plain_content(message_out.get("content")))
+                            for message_out in body["messages"]
+                        ]
+                    logger.info("%s does not take cache breakpoints; sending a plain system message", self.name)
                     continue
                 rejected = next(
                     (field for field in OPTIONAL_FIELDS if field in body and "(HTTP 400)" in message),
@@ -210,8 +262,23 @@ class OpenAICompatibleClient:
     def _tokens(self, body: dict[str, Any]) -> tuple[int, int]:
         usage = body.get("usage") or {}
         completion = int(usage.get("completion_tokens") or 0)
+        prompt = int(usage.get("prompt_tokens") or 0)
         details = usage.get("completion_tokens_details") or {}
         reasoning = int(details.get("reasoning_tokens") or 0)
+        prompt_details = usage.get("prompt_tokens_details") or {}
+        cached = int(prompt_details.get("cached_tokens") or 0)
+        written = int(prompt_details.get("cache_write_tokens") or 0)
+        if prompt:
+            # The one number that says whether the cache is doing its job in production: a prompt edit
+            # that changes the system message shows up here as reused falling to 0%.
+            logger.info(
+                "%s prompt %s tokens, %s cached, %s written (%.0f%% reused)",
+                self.name,
+                prompt,
+                cached,
+                written,
+                100 * cached / prompt,
+            )
         if reasoning:
             # Reasoning is decoded before the first word, so this number is silence in a voice turn.
             logger.info(
@@ -221,7 +288,7 @@ class OpenAICompatibleClient:
                 completion,
                 self.reasoning_effort or "default",
             )
-        return int(usage.get("prompt_tokens") or 0), completion
+        return prompt, completion
 
 
 class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
@@ -240,16 +307,11 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
         active_skills: list[str] | None = None,
         reasoning_effort: str | None = None,
     ) -> Plan:
-        messages = [
-            {
-                "role": "system",
-                "content": build_system_prompt(
-                    language=language, tools=tools, shop_context=shop_context, active_skills=active_skills
-                ),
-            }
-        ]
+        stable = stable_system(language, tools)
+        volatile = turn_block(language, shop_context, active_skills)
+        messages = [{"role": "system", "content": self._system_content(stable)}]
         messages.extend({"role": turn.role, "content": turn.text} for turn in history)
-        messages.append({"role": "user", "content": transcript})
+        messages.append({"role": "user", "content": f"{volatile}\n\nOWNER SAID THIS TURN\n{transcript}"})
         payload = {
             "model": self.model,
             "messages": messages,
@@ -257,6 +319,9 @@ class OpenAICompatibleReasoningProvider(OpenAICompatibleClient):
             "max_tokens": self.max_tokens,
             "response_format": {"type": "json_object"},
         }
+        if not self._no_cache:
+            payload["prompt_cache_options"] = {"mode": "explicit", "ttl": CACHE_TTL}
+            payload["prompt_cache_key"] = cache_key(language)
         effort = reasoning_effort if reasoning_effort is not None else self.reasoning_effort
         if effort:
             payload["reasoning_effort"] = effort

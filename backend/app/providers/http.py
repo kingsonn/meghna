@@ -8,6 +8,7 @@ in the worker's language — the app never shows a stack trace to a shopkeeper.
 
 import logging
 import os
+import threading
 import time
 from typing import Any
 
@@ -136,3 +137,32 @@ def new_client(timeout: float, **kwargs: Any) -> httpx.Client:
         if "transport" in kwargs:
             return httpx.Client(timeout=timeout, trust_env=False, **kwargs)
         return httpx.Client(timeout=timeout, proxy=proxy, trust_env=False, **kwargs)
+
+
+_shared_clients: dict[float, httpx.Client] = {}
+_shared_lock = threading.Lock()
+
+
+def shared_client(timeout: float) -> httpx.Client:
+    """One kept-alive client per timeout for the whole process.
+
+    A client made per call pays a TCP and TLS handshake before every model call — 430 ms to the Azure
+    endpoint from this machine. The client is never closed: it lives as long as the process does.
+    """
+    client = _shared_clients.get(timeout)
+    if client is not None:
+        return client
+    with _shared_lock:
+        client = _shared_clients.get(timeout)
+        if client is None:
+            client = new_client(
+                timeout, limits=httpx.Limits(max_keepalive_connections=16, keepalive_expiry=60.0)
+            )
+            _shared_clients[timeout] = client
+    return client
+
+
+def forget_shared_clients() -> None:
+    """Drop the kept-alive clients, so a test that patches the client class gets its own."""
+    with _shared_lock:
+        _shared_clients.clear()

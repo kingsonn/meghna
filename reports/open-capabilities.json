@@ -6,73 +6,29 @@
    "title": "Unattributed multi-item batch sale, explicit cash",
    "ok": true,
    "problems": [],
-   "ms": 5138,
+   "ms": 3218,
    "turns": [
     {
      "text": "Record a sale of 3 kg potatoes and 2 kg tomatoes, cash.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "2 items added. Bill so far 170 rupees. Anything else? Here is the entry: three kg Potatoes ₹90, two kg Tomatoes ₹80. Total ₹170, cash. Shall I save it? Say yes.",
-     "ms": 5071
+     "reply": "2 items added. Bill so far 170 rupees. Anything else? Here is the entry: three kg Potatoes ₹90, two kg Tomatoes ₹80. Total ₹170, cash. Shall I save it?",
+     "ms": 3173
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹170 in all.",
-     "ms": 66
+     "ms": 45
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 22
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 18
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
      },
      "Onions": {
       "price_paise": 3000,
@@ -97,6 +53,50 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 18
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [
@@ -123,63 +123,35 @@
    "title": "Sale without cash or UPI: the mode is asked, never assumed",
    "ok": true,
    "problems": [],
-   "ms": 8839,
+   "ms": 2294,
    "turns": [
     {
      "text": "Record a sale of 2 packets of milk and 1 bread loaf.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 items added. Bill so far 109 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 2910
+     "ms": 2242
     },
     {
      "text": "UPI.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: two packet Milk 500ml ₹68, one piece Bread ₹41. Total ₹109, UPI. Shall I save it? Say yes.",
-     "ms": 5887
+     "reply": "Here is the entry: two packet Milk 500ml ₹68, one piece Bread ₹41. Total ₹109, UPI. Shall I save it?",
+     "ms": 14
     },
     {
      "text": "Haan.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹109 in all.",
-     "ms": 41
+     "ms": 37
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
      "Tomatoes": {
       "price_paise": 4000,
-      "stock": 20
-     },
-     "Onions": {
-      "price_paise": 3000,
       "stock": 20
      },
      "Rice": {
@@ -201,6 +173,34 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
      },
      "Toor Dal": {
       "price_paise": 14500,
@@ -247,40 +247,88 @@
    "title": "Payment lock: an unrelated question waits behind cash or UPI",
    "ok": true,
    "problems": [],
-   "ms": 22841,
+   "ms": 3750,
    "turns": [
     {
      "text": "Bill 1 kg sugar and 2 packets of biscuits.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 items added. Bill so far 64 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 3466
+     "ms": 1860
     },
     {
      "text": "Wait, how much khata does Suresh have?",
      "status": "answer",
      "tool": "read_balance",
      "reply": "Suresh owes ₹850. How was this paid — cash or UPI?",
-     "ms": 2663
+     "ms": 1833
     },
     {
      "text": "Cash.",
-     "status": "answer",
-     "tool": "read_total",
-     "reply": "one kg Sugar ₹44, two packet Parle-G Biscuits ₹20. Total 64 rupees. How is it being paid?",
-     "ms": 7648
+     "status": "needs_confirmation",
+     "tool": "take_payment",
+     "reply": "Here is the entry: one kg Sugar ₹44, two packet Parle-G Biscuits ₹20. Total ₹64, cash. Shall I save it?",
+     "ms": 17
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹64 in all.",
-     "ms": 9062
+     "ms": 39
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 34
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 39
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -304,54 +352,6 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 39
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 34
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
      }
     },
     "sales": [
@@ -380,66 +380,26 @@
    "title": "Payment lock: an explicit cancel discards the draft",
    "ok": true,
    "problems": [],
-   "ms": 5468,
+   "ms": 3814,
    "turns": [
     {
      "text": "3 kg rice.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "Added three Rice. Bill so far 156 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 2660
+     "ms": 1981
     },
     {
      "text": "Cancel the transaction.",
      "status": "cancelled",
      "tool": "cancel_sale",
      "reply": "Fine, that entry was not saved.",
-     "ms": 2807
+     "ms": 1832
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -464,13 +424,53 @@
       "price_paise": 2000,
       "stock": 4
      },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
      "Tea Leaves": {
       "price_paise": 12500,
       "stock": 9
      },
-     "Salt": {
-      "price_paise": 2500,
+     "Onions": {
+      "price_paise": 3000,
       "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      }
     },
     "sales": [],
@@ -485,48 +485,42 @@
    "id": 5,
    "group": "A",
    "title": "Compound turn: an unattributed sale plus a named khata entry",
-   "ok": false,
-   "problems": [
-    "khata Ramesh: 0 != 50000"
-   ],
-   "ms": 22914,
+   "ok": true,
+   "problems": [],
+   "ms": 9169,
    "turns": [
     {
      "text": "Add sales of 2 kg potatoes and 1 kg tomatoes, and add 500 in Ramesh's khata.",
      "status": "needs_confirmation",
      "tool": "add_credit",
      "reply": "Put 500 rupees on Ramesh's khata? That makes 500 rupees owed. 2 items added. Bill so far 100 rupees. Anything else?",
-     "ms": 5166
+     "ms": 3266
     },
     {
      "text": "Cash.",
-     "status": "needs_confirmation",
-     "tool": "take_payment",
-     "reply": "Here is the entry: two kg Potatoes ₹60, one kg Tomatoes ₹40. Total ₹100, cash. Shall I save it? Say yes.",
-     "ms": 12647
+     "status": "saved",
+     "tool": "add_credit",
+     "reply": "Put 500 rupees on Ramesh's khata. They owe 500 rupees.",
+     "ms": 1548
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹100 in all.",
-     "ms": 29
+     "ms": 1920
     },
     {
      "text": "Haan.",
      "status": "answer",
      "tool": null,
-     "reply": "Okay, noted.",
-     "ms": 5071
+     "reply": "What should I apply that yes to?",
+     "ms": 2433
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 23
@@ -539,6 +533,10 @@
       "price_paise": 15500,
       "stock": 14
      },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
      "Tea Leaves": {
       "price_paise": 12500,
       "stock": 9
@@ -546,30 +544,6 @@
      "Salt": {
       "price_paise": 2500,
       "stock": 20
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -594,6 +568,30 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      }
     },
     "sales": [
@@ -607,7 +605,9 @@
       }
      }
     ],
-    "khata": {},
+    "khata": {
+     "Ramesh": 50000
+    },
     "suppliers": {},
     "orders": [],
     "notes": []
@@ -620,61 +620,33 @@
    "title": "An open order is attributed to a customer on khata mid-draft",
    "ok": true,
    "problems": [],
-   "ms": 9803,
+   "ms": 7395,
    "turns": [
     {
      "text": "2 packets of milk and 1 bread loaf.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 items added. Bill so far 109 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 3061
+     "ms": 2255
     },
     {
      "text": "Add Ramesh as the customer to this order and put it on his khata.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: two packet Milk 500ml ₹68, one piece Bread ₹41. Total ₹109, credit. On Ramesh's khata. Shall I save it? Say yes.",
-     "ms": 6698
+     "reply": "Here is the entry: two packet Milk 500ml ₹68, one piece Bread ₹41. Total ₹109, credit. On Ramesh's khata. Shall I save it?",
+     "ms": 5107
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹109 in all.",
-     "ms": 44
+     "ms": 32
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
      "Toor Dal": {
       "price_paise": 14500,
       "stock": 12
@@ -691,17 +663,37 @@
       "price_paise": 1400,
       "stock": 24
      },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
      },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
      },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -718,13 +710,21 @@
      "Chips": {
       "price_paise": 2000,
       "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [
      {
       "mode": "credit",
       "paise": 10900,
-      "customer": 3906,
+      "customer": 4734,
       "items": {
        "Milk 500ml": 2,
        "Bread": 1
@@ -746,73 +746,29 @@
    "title": "Customer order and full khata attribution in one breath",
    "ok": true,
    "problems": [],
-   "ms": 4088,
+   "ms": 1988,
    "turns": [
     {
      "text": "Customer Ramesh ke order ka likho: 2 kg tomato aur 3 kg onion, aur uske khate mein poora order likh do.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "2 सामान जोड़ दिए। अब बिल 170 रुपये का है। और कुछ? Ramesh के खाते में। सुन लीजिए: दो किलो Tomatoes ₹80, तीन किलो Onions ₹90. कुल 170 रुपये, उधार. Ramesh के खाते में। सही है? 'हाँ' कहिए।",
-     "ms": 4049
+     "reply": "2 सामान जोड़ दिए। अब बिल 170 रुपये का है। और कुछ? Ramesh के खाते में। सुन लीजिए: दो किलो Tomatoes ₹80, तीन किलो Onions ₹90. कुल 170 रुपये, उधार. Ramesh के खाते में। सही है?",
+     "ms": 1946
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "लिख दिया गया। दो चीज़ें, कुल ₹170।",
-     "ms": 38
+     "ms": 41
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 17
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 18
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
+     "Salt": {
+      "price_paise": 2500,
       "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
      },
      "Potatoes": {
       "price_paise": 3000,
@@ -834,16 +790,60 @@
       "price_paise": 12500,
       "stock": 9
      },
-     "Salt": {
-      "price_paise": 2500,
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 18
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
       "stock": 20
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 17
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      }
     },
     "sales": [
      {
       "mode": "credit",
       "paise": 17000,
-      "customer": 3907,
+      "customer": 4735,
       "items": {
        "Tomatoes": 2,
        "Onions": 3
@@ -865,76 +865,28 @@
    "title": "Khata first, sale second: a receipt is not mixed into the sale",
    "ok": false,
    "problems": [
-    "khata Ramesh: 0 != 50000"
+    "turn 1 said 'Ramesh के खाते में 500 रुपये उधार लिखूँ? अब कुल 500 रुपये बाकी होगा।': none of ['tamatar', 'tomato', 'किलो', 'kilo', 'kg', 'kitne', 'how many', 'kitna']"
    ],
-   "ms": 17260,
+   "ms": 2620,
    "turns": [
     {
      "text": "Ramesh ke khate mein 500 likho aur ek sale likho 50 tamatar ka.",
-     "status": "answer",
-     "tool": null,
-     "reply": "रमेश के खाते में ₹500 जोड़ना है। टमाटर की बिक्री में आपका मतलब 50 किलो है या ₹50 के टमाटर?",
-     "ms": 12417
-    },
-    {
-     "text": "Haan, khate mein likh do.",
      "status": "needs_confirmation",
      "tool": "add_credit",
      "reply": "Ramesh के खाते में 500 रुपये उधार लिखूँ? अब कुल 500 रुपये बाकी होगा।",
-     "ms": 4842
+     "ms": 2590
+    },
+    {
+     "text": "Haan, khate mein likh do.",
+     "status": "saved",
+     "tool": "start_sale",
+     "reply": "Ramesh के खाते में 500 रुपये लिख दिया। अब 500 रुपये बाकी है। स्टॉक कम है। Tomatoes सिर्फ़ 20 kg बचा है, 50 kg नहीं निकाल सकती।",
+     "ms": 29
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -958,10 +910,60 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [],
-    "khata": {},
+    "khata": {
+     "Ramesh": 50000
+    },
     "suppliers": {},
     "orders": [],
     "notes": []
@@ -974,69 +976,33 @@
    "title": "Clearing a whole khata in cash",
    "ok": true,
    "problems": [],
-   "ms": 2928,
+   "ms": 2132,
    "turns": [
     {
      "text": "Ramesh ka khata clear kar do, usne poora cash de diya.",
      "status": "needs_confirmation",
      "tool": "record_payment",
-     "reply": "Ramesh से ₹779 जमा कर दूं? बाकी ₹0 रह जाएगा। 'हाँ' कहिए।",
-     "ms": 2898
+     "reply": "Ramesh से ₹779 जमा कर दूं? बाकी ₹0 रह जाएगा।",
+     "ms": 2098
     },
     {
      "text": "Haan.",
      "status": "saved",
      "tool": "record_payment",
      "reply": "जमा लिख दिया। Ramesh का अब ₹0 बाकी है।",
-     "ms": 30
+     "ms": 34
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
      "Rice": {
       "price_paise": 5200,
       "stock": 50
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
      },
      "Milk 500ml": {
       "price_paise": 3400,
@@ -1058,6 +1024,18 @@
       "price_paise": 2000,
       "stock": 12
      },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
      "Maggi Noodles": {
       "price_paise": 1400,
       "stock": 24
@@ -1065,6 +1043,30 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [],
@@ -1083,50 +1085,26 @@
    "title": "Partial khata repayment by UPI",
    "ok": true,
    "problems": [],
-   "ms": 3192,
+   "ms": 2004,
    "turns": [
     {
      "text": "Suresh ne 300 rupaye UPI se khate ke jama kiye hain.",
      "status": "needs_confirmation",
      "tool": "record_payment",
-     "reply": "Suresh से ₹300 जमा कर दूं? बाकी ₹550 रह जाएगा। 'हाँ' कहिए।",
-     "ms": 3167
+     "reply": "Suresh से ₹300 जमा कर दूं? बाकी ₹550 रह जाएगा।",
+     "ms": 1969
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "record_payment",
      "reply": "जमा लिख दिया। Suresh का अब ₹550 बाकी है।",
-     "ms": 24
+     "ms": 34
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -1142,14 +1120,6 @@
      "Chips": {
       "price_paise": 2000,
       "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
      },
      "Onions": {
       "price_paise": 3000,
@@ -1174,6 +1144,38 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [],
@@ -1192,19 +1194,43 @@
    "title": "An unlisted item is refused, and no payment mode is asked for it",
    "ok": true,
    "problems": [],
-   "ms": 6976,
+   "ms": 2481,
    "turns": [
     {
      "text": "Sell 2 packets of Saffron to a customer.",
      "status": "error",
      "tool": "start_sale",
      "reply": "I could not find 'that item' in the shop list. Please say the name again.",
-     "ms": 6976
+     "ms": 2481
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
@@ -1229,14 +1255,6 @@
       "price_paise": 2500,
       "stock": 20
      },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
      "Milk 500ml": {
       "price_paise": 3400,
       "stock": 18
@@ -1253,29 +1271,13 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Onions": {
-      "price_paise": 3000,
+     "Tomatoes": {
+      "price_paise": 4000,
       "stock": 20
      },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
      }
     },
     "sales": [],
@@ -1294,45 +1296,33 @@
    "title": "Mixed basket: the missing item is flagged, the rest is billed",
    "ok": true,
    "problems": [],
-   "ms": 10862,
+   "ms": 2123,
    "turns": [
     {
      "text": "Bill 2 kg sugar and 1 bottle of olive oil.",
      "status": "answer",
      "tool": "start_sale",
-     "reply": "1 items added. Bill so far 88 rupees. Anything else? Olive oil is not in the catalogue, so it is not on the bill. How was this paid — cash or UPI?",
-     "ms": 2515
+     "reply": "1 items added. Bill so far 88 rupees. Anything else? olive oil is not in the catalogue, so it is not on the bill. How was this paid — cash or UPI?",
+     "ms": 2062
     },
     {
      "text": "Cash.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: two kg Sugar ₹88. Total ₹88, cash. Shall I save it? Say yes.",
-     "ms": 8320
+     "reply": "Here is the entry: two kg Sugar ₹88. Total ₹88, cash. Shall I save it?",
+     "ms": 18
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
-     "reply": "Saved. 1 items, ₹88 in all.",
-     "ms": 27
+     "reply": "Saved. 1 item, ₹88 in all.",
+     "ms": 43
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 38
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
      "Butter": {
       "price_paise": 5600,
       "stock": 10
@@ -1345,29 +1335,17 @@
       "price_paise": 2500,
       "stock": 20
      },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
      },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 38
      },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
      },
      "Onions": {
       "price_paise": 3000,
@@ -1392,6 +1370,30 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [
@@ -1417,14 +1419,14 @@
    "title": "The shelf does not change while the shop is open",
    "ok": true,
    "problems": [],
-   "ms": 3653,
+   "ms": 1956,
    "turns": [
     {
      "text": "Add 20 packets of biscuits at 14 rupees to my stock.",
      "status": "answer",
      "tool": "receive_delivery",
      "reply": "The shelf does not change while the shop is open. Close the shop first and I will change it.",
-     "ms": 3653
+     "ms": 1956
     }
    ],
    "state": {
@@ -1433,50 +1435,6 @@
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
      },
      "Sugar": {
       "price_paise": 4400,
@@ -1498,9 +1456,53 @@
       "price_paise": 2500,
       "stock": 20
      },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [],
@@ -1517,59 +1519,47 @@
    "title": "Quantity edited mid-draft, then the payment gate still applies",
    "ok": true,
    "problems": [],
-   "ms": 11780,
+   "ms": 3941,
    "turns": [
     {
      "text": "5 packets of chips and 2 cola bottles.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 items added. Bill so far 140 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 2971
+     "ms": 2009
     },
     {
      "text": "Make it 3 chips instead of 5.",
      "status": "answer",
      "tool": "set_quantity",
      "reply": "Done, three Chips. The bill is 100 rupees now. How was this paid — cash or UPI?",
-     "ms": 2796
+     "ms": 1879
     },
     {
      "text": "UPI.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: three packet Chips ₹60, two bottle Cola ₹40. Total ₹100, UPI. Shall I save it? Say yes.",
-     "ms": 5984
+     "reply": "Here is the entry: three packet Chips ₹60, two bottle Cola ₹40. Total ₹100, UPI. Shall I save it?",
+     "ms": 19
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹100 in all.",
-     "ms": 28
+     "ms": 34
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Onions": {
       "price_paise": 3000,
@@ -1586,14 +1576,6 @@
      "Cola": {
       "price_paise": 2000,
       "stock": 10
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -1618,6 +1600,26 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
      },
      "Salt": {
       "price_paise": 2500,
@@ -1648,14 +1650,14 @@
    "title": "Selling more than the shelf holds is refused",
    "ok": true,
    "problems": [],
-   "ms": 3298,
+   "ms": 1970,
    "turns": [
     {
      "text": "Sell 50 kg sugar, cash.",
      "status": "error",
      "tool": "start_sale",
      "reply": "Not enough stock. Only 15 kg of Sugar is left, so I cannot take 50 kg.",
-     "ms": 3298
+     "ms": 1970
     }
    ],
    "state": {
@@ -1685,13 +1687,13 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
      "Sugar": {
       "price_paise": 4400,
       "stock": 15
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
      },
      "Sunflower Oil": {
       "price_paise": 15500,
@@ -1750,21 +1752,21 @@
    "title": "A new khata customer created during the sale",
    "ok": true,
    "problems": [],
-   "ms": 6621,
+   "ms": 2066,
    "turns": [
     {
      "text": "Give 1 kg dal and 1 litre oil to new customer Meena on khata.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "2 items added. Bill so far 300 rupees. Anything else? On Meena's khata. Here is the entry: one kg Toor Dal ₹145, one litre Sunflower Oil ₹155. Total ₹300, credit. On Meena's khata. Shall I save it? Say yes.",
-     "ms": 6582
+     "reply": "2 items added. Bill so far 300 rupees. Anything else? On Meena's khata. Here is the entry: one kg Toor Dal ₹145, one litre Sunflower Oil ₹155. Total ₹300, credit. On Meena's khata. Shall I save it?",
+     "ms": 2027
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹300 in all.",
-     "ms": 39
+     "ms": 38
     }
    ],
    "state": {
@@ -1794,9 +1796,29 @@
       "price_paise": 2000,
       "stock": 4
      },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 13
+     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      },
      "Onions": {
       "price_paise": 3000,
@@ -1821,33 +1843,13 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 13
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
      }
     },
     "sales": [
      {
       "mode": "credit",
       "paise": 30000,
-      "customer": 3911,
+      "customer": 4739,
       "items": {
        "Toor Dal": 1,
        "Sunflower Oil": 1
@@ -1869,30 +1871,30 @@
    "title": "Loose weight, half a kilo and a quarter, no mode given",
    "ok": false,
    "problems": [
-    "0 sale(s) written, 1 expected"
+    "sale total 28400 != 8200"
    ],
-   "ms": 14463,
+   "ms": 1992,
    "turns": [
     {
      "text": "Half kg sugar and 250 grams tea powder.",
      "status": "answer",
-     "tool": null,
-     "reply": "The bill only takes whole-kilo quantities for sugar and tea powder. Should I enter 1 kg of each, or leave them off for now?",
-     "ms": 5104
+     "tool": "start_sale",
+     "reply": "2 items added. Bill so far 284 rupees. Anything else? How was this paid — cash or UPI?",
+     "ms": 1946
     },
     {
      "text": "Cash.",
-     "status": "answer",
-     "tool": null,
-     "reply": "Got it, cash. I can enter only whole kilos here—should I make it 1 kg sugar and 1 kg tea powder, or leave those items off?",
-     "ms": 5025
+     "status": "needs_confirmation",
+     "tool": "take_payment",
+     "reply": "Here is the entry: one kg Sugar ₹44, one kg Tea Powder ₹240. Total ₹284, cash. Shall I save it?",
+     "ms": 15
     },
     {
      "text": "Yes.",
-     "status": "answer",
-     "tool": "start_sale",
-     "reply": "2 items added. Bill so far 284 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 4334
+     "status": "saved",
+     "tool": "take_payment",
+     "reply": "Saved. 2 items, ₹284 in all.",
+     "ms": 30
     }
    ],
    "state": {
@@ -1902,29 +1904,29 @@
       "price_paise": 3000,
       "stock": 25
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
+     "Onions": {
+      "price_paise": 3000,
       "stock": 20
      },
-     "Tea Powder": {
-      "price_paise": 24000,
-      "stock": 5
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -1950,32 +1952,42 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 39
      },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
      },
-     "Bread": {
-      "price_paise": 4100,
+     "Butter": {
+      "price_paise": 5600,
       "stock": 10
      },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
      },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
+     "Tea Powder": {
+      "price_paise": 24000,
+      "stock": 4
      }
     },
-    "sales": [],
+    "sales": [
+     {
+      "mode": "cash",
+      "paise": 28400,
+      "customer": null,
+      "items": {
+       "Sugar": 1,
+       "Tea Powder": 1
+      }
+     }
+    ],
     "khata": {},
     "suppliers": {},
     "orders": [],
@@ -1989,28 +2001,28 @@
    "title": "Payment mode switched mid-draft before the yes",
    "ok": true,
    "problems": [],
-   "ms": 2869,
+   "ms": 2263,
    "turns": [
     {
      "text": "2 packets of butter, cash.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Added two Butter. Bill so far 112 rupees. Anything else? Here is the entry: two packet Butter ₹112. Total ₹112, cash. Shall I save it? Say yes.",
-     "ms": 2800
+     "reply": "Added two Butter. Bill so far 112 rupees. Anything else? Here is the entry: two packet Butter ₹112. Total ₹112, cash. Shall I save it?",
+     "ms": 2184
     },
     {
      "text": "Customer is paying by UPI instead.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: two packet Butter ₹112. Total ₹112, UPI. Shall I save it? Say yes.",
-     "ms": 22
+     "reply": "Here is the entry: two packet Butter ₹112. Total ₹112, UPI. Shall I save it?",
+     "ms": 31
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
-     "reply": "Saved. 1 items, ₹112 in all.",
-     "ms": 46
+     "reply": "Saved. 1 item, ₹112 in all.",
+     "ms": 47
     }
    ],
    "state": {
@@ -2112,19 +2124,71 @@
    "title": "Low stock list is capped at five",
    "ok": true,
    "problems": [],
-   "ms": 2598,
+   "ms": 1930,
    "turns": [
     {
      "text": "What items are we running low on in the inventory?",
      "status": "answer",
      "tool": "low_stock",
      "reply": "Running low: Milk 500ml 2 packet, Bread 3 pc, Sugar 3 kg, Eggs 4 pc, Salt 4 kg.",
-     "ms": 2598
+     "ms": 1930
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 3
+     },
+     "Eggs": {
+      "price_paise": 700,
+      "stock": 4
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 7
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 3
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 4
+     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -2148,58 +2212,6 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 5
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 3
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 3
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 7
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Eggs": {
-      "price_paise": 700,
-      "stock": 4
      }
     },
     "sales": [],
@@ -2216,67 +2228,19 @@
    "title": "Total khata and the five largest debtors",
    "ok": true,
    "problems": [],
-   "ms": 4278,
+   "ms": 2114,
    "turns": [
     {
      "text": "How much total khata is left in the table, and who all have khata left?",
      "status": "answer",
      "tool": "read_balance",
      "reply": "Total credit outstanding ₹4,850. Largest: Mahesh ₹1,200; Suresh ₹850; Anita ₹700.",
-     "ms": 4278
+     "ms": 2114
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -2300,6 +2264,54 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [],
@@ -2325,42 +2337,34 @@
    "title": "One item's stock, read only",
    "ok": true,
    "problems": [],
-   "ms": 2746,
+   "ms": 1641,
    "turns": [
     {
      "text": "How much inventory of sugar is left?",
      "status": "answer",
      "tool": "check_stock",
      "reply": "Sugar: 13 kg in stock.",
-     "ms": 2746
+     "ms": 1641
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Tomatoes": {
-      "price_paise": 4000,
+     "Onions": {
+      "price_paise": 3000,
       "stock": 20
      },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
      },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
      },
-     "Chips": {
+     "Cola": {
       "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
+      "stock": 12
      },
      "Sunflower Oil": {
       "price_paise": 15500,
@@ -2386,61 +2390,9 @@
       "price_paise": 2500,
       "stock": 20
      },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     }
-    },
-    "sales": [],
-    "khata": {},
-    "suppliers": {},
-    "orders": [],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
-   "id": 22,
-   "group": "B",
-   "title": "How much of one item was sold today",
-   "ok": true,
-   "problems": [],
-   "ms": 2589,
-   "turns": [
-    {
-     "text": "How much tomato was sold today?",
-     "status": "answer",
-     "tool": "sales_by_item",
-     "reply": "Today: 8 kg of Tomatoes, 320 rupees.",
-     "ms": 2589
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
      "Tomatoes": {
       "price_paise": 4000,
-      "stock": 12
+      "stock": 20
      },
      "Rice": {
       "price_paise": 5200,
@@ -2462,13 +2414,49 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
      },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     }
+    },
+    "sales": [],
+    "khata": {},
+    "suppliers": {},
+    "orders": [],
+    "notes": []
+   },
+   "errors": []
+  },
+  {
+   "id": 22,
+   "group": "B",
+   "title": "How much of one item was sold today",
+   "ok": true,
+   "problems": [],
+   "ms": 1715,
+   "turns": [
+    {
+     "text": "How much tomato was sold today?",
+     "status": "answer",
+     "tool": "sales_by_item",
+     "reply": "Today: 8 kg of Tomatoes, 320 rupees.",
+     "ms": 1715
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
      },
      "Sunflower Oil": {
       "price_paise": 15500,
@@ -2484,6 +2472,30 @@
      },
      "Salt": {
       "price_paise": 2500,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 12
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
       "stock": 20
      },
      "Onions": {
@@ -2534,72 +2546,40 @@
    "title": "Back-to-back lookups: stock, sold today, top debtor, collections",
    "ok": true,
    "problems": [],
-   "ms": 10574,
+   "ms": 7255,
    "turns": [
     {
      "text": "How much milk is left?",
      "status": "answer",
      "tool": "check_stock",
      "reply": "Milk 500ml: 6 packet in stock.",
-     "ms": 2541
+     "ms": 1823
     },
     {
      "text": "How many milk packets were sold today?",
      "status": "answer",
      "tool": "sales_by_item",
      "reply": "Today: 14 packet of Milk 500ml, 476 rupees.",
-     "ms": 2649
+     "ms": 1851
     },
     {
      "text": "Who has the highest khata due?",
      "status": "answer",
      "tool": "read_balance",
      "reply": "Total credit outstanding ₹2,050. Largest: Mahesh ₹1,200; Suresh ₹850.",
-     "ms": 2859
+     "ms": 1812
     },
     {
      "text": "How much cash and UPI have we collected today?",
      "status": "answer",
      "tool": "get_shop_info",
-     "reply": "Meghna Kirana Store. Today: 2 sales totalling ₹636 — ₹476 cash, ₹160 UPI, ₹0 on credit. 18 products on the list, 1 low on stock. Customer credit outstanding ₹2,050.",
-     "ms": 2523
+     "reply": "Meghna Kirana Store. Today: 2 sales totalling ₹636. That is ₹476 cash, ₹160 UPI and ₹2,050 given on credit. 18 products on the list, 1 low on stock. Customer credit outstanding ₹2,050.",
+     "ms": 1767
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 16
@@ -2615,6 +2595,38 @@
      "Chips": {
       "price_paise": 2000,
       "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Potatoes": {
       "price_paise": 3000,
@@ -2675,63 +2687,43 @@
    "title": "A lookup followed straight by a sale",
    "ok": true,
    "problems": [],
-   "ms": 14018,
+   "ms": 4073,
    "turns": [
     {
      "text": "What items are running low?",
      "status": "answer",
      "tool": "low_stock",
      "reply": "Running low: Milk 500ml 2 packet, Bread 3 pc, Sugar 3 kg, Namkeen Mix 4 packet, Salt 4 kg.",
-     "ms": 2498
+     "ms": 1961
     },
     {
      "text": "Okay, bill 1 kg potatoes and 1 kg onions.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 items added. Bill so far 60 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 3464
+     "ms": 2055
     },
     {
      "text": "Cash.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "Here is the entry: one kg Potatoes ₹30, one kg Onions ₹30. Total ₹60, cash. Shall I save it? Say yes.",
-     "ms": 8028
+     "reply": "Here is the entry: one kg Potatoes ₹30, one kg Onions ₹30. Total ₹60, cash. Shall I save it?",
+     "ms": 15
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "Saved. 2 items, ₹60 in all.",
-     "ms": 26
+     "ms": 41
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 24
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 3
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 4
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
      },
      "Onions": {
       "price_paise": 3000,
@@ -2757,9 +2749,29 @@
       "price_paise": 4500,
       "stock": 30
      },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 24
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 3
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 4
      },
      "Rice": {
       "price_paise": 5200,
@@ -2806,19 +2818,47 @@
    "title": "A customer whose khata is empty",
    "ok": true,
    "problems": [],
-   "ms": 2637,
+   "ms": 1646,
    "turns": [
     {
      "text": "How much khata is left for Kavita?",
      "status": "answer",
      "tool": "read_balance",
      "reply": "Kavita has nothing outstanding.",
-     "ms": 2637
+     "ms": 1646
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
@@ -2838,10 +2878,6 @@
      "Tea Leaves": {
       "price_paise": 12500,
       "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -2866,30 +2902,6 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
      }
     },
     "sales": [],
@@ -2906,19 +2918,43 @@
    "title": "Today's best sellers are capped at five",
    "ok": true,
    "problems": [],
-   "ms": 2660,
+   "ms": 1980,
    "turns": [
     {
      "text": "Which items sold the most today?",
      "status": "answer",
      "tool": "sales_by_item",
      "reply": "Best sellers today: Milk 500ml 14 packet, Potatoes 11 kg, Tomatoes 8 kg, Bread 7 pc, Sugar 6 kg.",
-     "ms": 2660
+     "ms": 1980
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 3
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 14
@@ -2966,30 +3002,6 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 3
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
      }
     },
     "sales": [
@@ -3055,19 +3067,47 @@
    "title": "Listing saved suppliers",
    "ok": true,
    "problems": [],
-   "ms": 2679,
+   "ms": 1915,
    "turns": [
     {
      "text": "Which suppliers do I have saved?",
      "status": "answer",
      "tool": "list_suppliers",
      "reply": "Your suppliers: Green Valley Agro 9876543210, Patel Wholesale 9123456789.",
-     "ms": 2679
+     "ms": 1915
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -3079,6 +3119,14 @@
      "Bread": {
       "price_paise": 4100,
       "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
      },
      "Potatoes": {
       "price_paise": 3000,
@@ -3103,49 +3151,13 @@
      "Salt": {
       "price_paise": 2500,
       "stock": 20
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
      }
     },
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3852": "Green Valley Agro",
-     "3853": "Patel Wholesale"
+     "4515": "Green Valley Agro",
+     "4516": "Patel Wholesale"
     },
     "orders": [],
     "notes": []
@@ -3160,64 +3172,40 @@
    "problems": [
     "0 order(s) written, 1 expected"
    ],
-   "ms": 18439,
+   "ms": 6608,
    "turns": [
     {
      "text": "Order 20 kg tomatoes from a supplier.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "The order reads: Tomatoes 20. The rate comes with the bill. Send it?",
-     "ms": 3456
+     "ms": 1821
     },
     {
      "text": "[card-green-valley]",
      "status": "needs_confirmation",
      "tool": "add_supplier",
      "reply": "GREEN VALLEY AGRO, 9876543210 — add this supplier?",
-     "ms": 5484
+     "ms": 2566
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "add_supplier",
      "reply": "Added GREEN VALLEY AGRO to your suppliers.",
-     "ms": 30
+     "ms": 29
     },
     {
      "text": "Yes.",
      "status": "answer",
-     "tool": null,
-     "reply": "I did not catch that. Say it once more. How was this paid — cash or UPI?",
-     "ms": 9467
+     "tool": "back_to_idle",
+     "reply": "All right, the shop. How was this paid — cash or UPI?",
+     "ms": 2191
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -3242,13 +3230,37 @@
       "price_paise": 4500,
       "stock": 30
      },
-     "Tomatoes": {
-      "price_paise": 4000,
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
       "stock": 20
      },
      "Rice": {
       "price_paise": 5200,
       "stock": 50
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
      },
      "Milk 500ml": {
       "price_paise": 3400,
@@ -3270,7 +3282,7 @@
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3854": "GREEN VALLEY AGRO"
+     "4517": "GREEN VALLEY AGRO"
     },
     "orders": [],
     "notes": []
@@ -3283,26 +3295,42 @@
    "title": "A supplier added by voice alone",
    "ok": true,
    "problems": [],
-   "ms": 6058,
+   "ms": 4051,
    "turns": [
     {
      "text": "Add a new supplier named Verma Distributors, number 9820112345.",
      "status": "saved",
      "tool": "add_supplier",
      "reply": "Added Verma Distributors to your suppliers.",
-     "ms": 2678
+     "ms": 1889
     },
     {
      "text": "Yes.",
-     "status": "answer",
-     "tool": null,
-     "reply": "What should I apply that yes to?",
-     "ms": 3380
+     "status": "saved",
+     "tool": "add_supplier",
+     "reply": "Verma Distributors's details are updated.",
+     "ms": 2161
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -3327,30 +3355,6 @@
       "price_paise": 4500,
       "stock": 30
      },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -3374,12 +3378,20 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3855": "Verma Distributors"
+     "4518": "Verma Distributors"
     },
     "orders": [],
     "notes": []
@@ -3393,37 +3405,524 @@
    "ok": false,
    "problems": [
     "supplier 'Sharma Traders' not saved ([])",
-    "turn 2 said 'That number seems incomplete. Please tell me the full 10-digit mobile number.': none of ['5 digits', 'remaining', 'पांच']"
+    "turn 2 said \"Is this a supplier's phone number? Please tell me the supplier's name too.\": none of ['5 digits', 'remaining', 'पांच']"
    ],
-   "ms": 17534,
+   "ms": 7524,
    "turns": [
     {
      "text": "Add a supplier from this slip.",
      "status": "answer",
      "tool": null,
      "reply": "Tell me Sharma Traders's 10-digit mobile number; that is the number kept for orders.",
-     "ms": 6307
+     "ms": 1733
     },
     {
      "text": "98201",
      "status": "answer",
      "tool": null,
-     "reply": "That number seems incomplete. Please tell me the full 10-digit mobile number.",
-     "ms": 2514
+     "reply": "Is this a supplier's phone number? Please tell me the supplier's name too.",
+     "ms": 1792
     },
     {
      "text": "12345.",
      "status": "answer",
      "tool": null,
-     "reply": "That number is still incomplete. Please tell me the full 10-digit mobile number.",
-     "ms": 6087
+     "reply": "That number is too short for a mobile number. Please send the full 10-digit number.",
+     "ms": 2099
+    },
+    {
+     "text": "Yes.",
+     "status": "answer",
+     "tool": "add_supplier",
+     "reply": "Tell me Sharma Traders's 10-digit mobile number; that is the number kept for orders.",
+     "ms": 1898
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     }
+    },
+    "sales": [],
+    "khata": {},
+    "suppliers": {},
+    "orders": [],
+    "notes": []
+   },
+   "errors": []
+  },
+  {
+   "id": 31,
+   "group": "C",
+   "title": "A slip with only a number: the name is asked before saving",
+   "ok": false,
+   "problems": [
+    "turn 1 said 'Patel, 9123456789 — add this supplier?': none of ['name']"
+   ],
+   "ms": 2163,
+   "turns": [
+    {
+     "text": "Scan this supplier number.",
+     "status": "needs_confirmation",
+     "tool": "add_supplier",
+     "reply": "Patel, 9123456789 — add this supplier?",
+     "ms": 2130
+    },
+    {
+     "text": "Patel Wholesale.",
+     "status": "needs_confirmation",
+     "tool": "add_supplier",
+     "reply": "Patel Wholesale, 9123456789 — add this supplier?",
+     "ms": 10
+    },
+    {
+     "text": "Yes.",
+     "status": "saved",
+     "tool": "add_supplier",
+     "reply": "Added Patel Wholesale to your suppliers.",
+     "ms": 21
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     }
+    },
+    "sales": [],
+    "khata": {},
+    "suppliers": {
+     "4519": "Patel Wholesale"
+    },
+    "orders": [],
+    "notes": []
+   },
+   "errors": []
+  },
+  {
+   "id": 32,
+   "group": "C",
+   "title": "Ordering items the shop does not stock yet",
+   "ok": true,
+   "problems": [],
+   "ms": 2061,
+   "turns": [
+    {
+     "text": "Send an order to Patel Wholesale for 15 boxes of mangoes and 10 packs of saffron.",
+     "status": "needs_confirmation",
+     "tool": "send_order",
+     "reply": "Order to Patel Wholesale: mangoes 15, saffron ten. The rate comes with the bill. Send it?",
+     "ms": 2024
+    },
+    {
+     "text": "Yes.",
+     "status": "saved",
+     "tool": "send_order",
+     "reply": "Sent the order to Patel Wholesale by email.",
+     "ms": 37
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     }
+    },
+    "sales": [],
+    "khata": {},
+    "suppliers": {
+     "4520": "Patel Wholesale"
+    },
+    "orders": [
+     {
+      "id": 109,
+      "supplier": "Patel Wholesale",
+      "status": "logged",
+      "items": {
+       "mangoes": 15,
+       "saffron": 10
+      }
+     }
+    ],
+    "notes": []
+   },
+   "errors": []
+  },
+  {
+   "id": 33,
+   "group": "C",
+   "title": "A quantity edited before the email goes out",
+   "ok": true,
+   "problems": [],
+   "ms": 5923,
+   "turns": [
+    {
+     "text": "Order 10 bags of sugar and 20 packets of tea from Verma Distributors.",
+     "status": "needs_confirmation",
+     "tool": "send_order",
+     "reply": "Order to Verma Distributors: Sugar ten, Tea Leaves 20. The rate comes with the bill. Send it?",
+     "ms": 1929
+    },
+    {
+     "text": "Make it 15 bags of sugar instead.",
+     "status": "needs_confirmation",
+     "tool": "send_order",
+     "reply": "Sugar set to 15.",
+     "ms": 3959
+    },
+    {
+     "text": "Yes.",
+     "status": "saved",
+     "tool": "send_order",
+     "reply": "Sent the order to Verma Distributors by email.",
+     "ms": 34
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     }
+    },
+    "sales": [],
+    "khata": {},
+    "suppliers": {
+     "4521": "Verma Distributors"
+    },
+    "orders": [
+     {
+      "id": 110,
+      "supplier": "Verma Distributors",
+      "status": "logged",
+      "items": {
+       "Sugar": 15,
+       "Tea Leaves": 20
+      }
+     }
+    ],
+    "notes": []
+   },
+   "errors": []
+  },
+  {
+   "id": 34,
+   "group": "C",
+   "title": "Ordering from a name that is not saved yet",
+   "ok": false,
+   "problems": [
+    "supplier 'Gupta Mandi' not saved ([])",
+    "0 order(s) written, 1 expected"
+   ],
+   "ms": 7416,
+   "turns": [
+    {
+     "text": "Order 50 kg onions from Gupta Mandi.",
+     "status": "answer",
+     "tool": "draft_order",
+     "reply": "I could not find Gupta Mandi.",
+     "ms": 1858
+    },
+    {
+     "text": "9811122233.",
+     "status": "answer",
+     "tool": "back_to_idle",
+     "reply": "All right, the shop.",
+     "ms": 2101
+    },
+    {
+     "text": "Yes.",
+     "status": "answer",
+     "tool": "approve",
+     "reply": "The inbox is empty.",
+     "ms": 1875
     },
     {
      "text": "Yes.",
      "status": "answer",
      "tool": null,
-     "reply": "Please send the full 10-digit mobile number for Sharma Traders.",
-     "ms": 2625
+     "reply": "I did not catch that. Say it once more.",
+     "ms": 1580
     }
    ],
    "state": {
@@ -3511,501 +4010,6 @@
    "errors": []
   },
   {
-   "id": 31,
-   "group": "C",
-   "title": "A slip with only a number: the name is asked before saving",
-   "ok": false,
-   "problems": [
-    "turn 1 said 'Patel, 9123456789 — add this supplier?': none of ['name']"
-   ],
-   "ms": 5860,
-   "turns": [
-    {
-     "text": "Scan this supplier number.",
-     "status": "needs_confirmation",
-     "tool": "add_supplier",
-     "reply": "Patel, 9123456789 — add this supplier?",
-     "ms": 5831
-    },
-    {
-     "text": "Patel Wholesale.",
-     "status": "needs_confirmation",
-     "tool": "add_supplier",
-     "reply": "Patel Wholesale, 9123456789 — add this supplier?",
-     "ms": 9
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "add_supplier",
-     "reply": "Added Patel Wholesale to your suppliers.",
-     "ms": 20
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     }
-    },
-    "sales": [],
-    "khata": {},
-    "suppliers": {
-     "3856": "Patel Wholesale"
-    },
-    "orders": [],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
-   "id": 32,
-   "group": "C",
-   "title": "Ordering items the shop does not stock yet",
-   "ok": true,
-   "problems": [],
-   "ms": 4653,
-   "turns": [
-    {
-     "text": "Send an order to Patel Wholesale for 15 boxes of mangoes and 10 packs of saffron.",
-     "status": "needs_confirmation",
-     "tool": "send_order",
-     "reply": "Order to Patel Wholesale: mangoes 15, saffron ten. The rate comes with the bill. Send it?",
-     "ms": 4622
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "send_order",
-     "reply": "Sent the order to Patel Wholesale by email.",
-     "ms": 31
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     }
-    },
-    "sales": [],
-    "khata": {},
-    "suppliers": {
-     "3857": "Patel Wholesale"
-    },
-    "orders": [
-     {
-      "id": 77,
-      "supplier": "Patel Wholesale",
-      "status": "logged",
-      "items": {
-       "mangoes": 15,
-       "saffron": 10
-      }
-     }
-    ],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
-   "id": 33,
-   "group": "C",
-   "title": "A quantity edited before the email goes out",
-   "ok": true,
-   "problems": [],
-   "ms": 12064,
-   "turns": [
-    {
-     "text": "Order 10 bags of sugar and 20 packets of tea from Verma Distributors.",
-     "status": "needs_confirmation",
-     "tool": "send_order",
-     "reply": "Order to Verma Distributors: Sugar ten, Tea Leaves 20. The rate comes with the bill. Send it?",
-     "ms": 4542
-    },
-    {
-     "text": "Make it 15 bags of sugar instead.",
-     "status": "needs_confirmation",
-     "tool": "send_order",
-     "reply": "Sugar set to 15.",
-     "ms": 7491
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "send_order",
-     "reply": "Sent the order to Verma Distributors by email.",
-     "ms": 30
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     }
-    },
-    "sales": [],
-    "khata": {},
-    "suppliers": {
-     "3858": "Verma Distributors"
-    },
-    "orders": [
-     {
-      "id": 78,
-      "supplier": "Verma Distributors",
-      "status": "logged",
-      "items": {
-       "Sugar": 15,
-       "Tea Leaves": 20
-      }
-     }
-    ],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
-   "id": 34,
-   "group": "C",
-   "title": "Ordering from a name that is not saved yet",
-   "ok": true,
-   "problems": [],
-   "ms": 13307,
-   "turns": [
-    {
-     "text": "Order 50 kg onions from Gupta Mandi.",
-     "status": "answer",
-     "tool": "draft_order",
-     "reply": "I could not find Gupta Mandi.",
-     "ms": 3944
-    },
-    {
-     "text": "9811122233.",
-     "status": "needs_confirmation",
-     "tool": "send_order",
-     "reply": "Order to Gupta Mandi: Onions 50. The rate comes with the bill. Send it?",
-     "ms": 5817
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "send_order",
-     "reply": "Sent the order to Gupta Mandi by email.",
-     "ms": 39
-    },
-    {
-     "text": "Yes.",
-     "status": "answer",
-     "tool": null,
-     "reply": "What would you like me to confirm?",
-     "ms": 3505
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     }
-    },
-    "sales": [],
-    "khata": {},
-    "suppliers": {
-     "3859": "Gupta Mandi"
-    },
-    "orders": [
-     {
-      "id": 79,
-      "supplier": "Gupta Mandi",
-      "status": "logged",
-      "items": {
-       "Onions": 50
-      }
-     }
-    ],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
    "id": 35,
    "group": "C",
    "title": "Ramesh Distributors is not Ramesh the customer",
@@ -4013,40 +4017,64 @@
    "problems": [
     "0 order(s) written, 1 expected"
    ],
-   "ms": 15761,
+   "ms": 7428,
    "turns": [
     {
      "text": "Send an order to Ramesh Distributors for 10 packets of salt.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "Order to Ramesh Distributors: Salt ten. The rate comes with the bill. Send it?",
-     "ms": 4528
+     "ms": 1998
     },
     {
      "text": "Now add 200 to customer Ramesh's khata.",
      "status": "needs_confirmation",
      "tool": "add_credit",
      "reply": "Put 200 rupees on Ramesh's khata? That makes 200 rupees owed.",
-     "ms": 6774
+     "ms": 3272
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "add_credit",
      "reply": "Put 200 rupees on Ramesh's khata. They owe 200 rupees.",
-     "ms": 67
+     "ms": 23
     },
     {
      "text": "Yes.",
-     "status": "needs_confirmation",
-     "tool": "add_credit",
-     "reply": "Put 200 rupees on Ramesh's khata? That makes 400 rupees owed.",
-     "ms": 4390
+     "status": "answer",
+     "tool": null,
+     "reply": "What should I confirm—the supplier order or the khata entry?",
+     "ms": 2134
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -4094,30 +4122,6 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
      }
     },
     "sales": [],
@@ -4125,7 +4129,7 @@
      "Ramesh": 20000
     },
     "suppliers": {
-     "3860": "Ramesh Distributors"
+     "4522": "Ramesh Distributors"
     },
     "orders": [],
     "notes": []
@@ -4138,14 +4142,14 @@
    "title": "Onboarding holds the floor until the supplier is saved",
    "ok": true,
    "problems": [],
-   "ms": 2635,
+   "ms": 1883,
    "turns": [
     {
      "text": "Wait, how much sugar is left in stock?",
      "status": "answer",
      "tool": "check_stock",
      "reply": "Sugar: 40 kg in stock. Tell me Sharma Traders's 10-digit mobile number; that is the number kept for orders.",
-     "ms": 2560
+     "ms": 1828
     },
     {
      "text": "98201",
@@ -4159,42 +4163,42 @@
      "status": "needs_confirmation",
      "tool": "add_supplier",
      "reply": "Sharma Traders, 9820112345 — add this supplier?",
-     "ms": 16
+     "ms": 12
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "add_supplier",
      "reply": "Added Sharma Traders to your suppliers.",
-     "ms": 44
+     "ms": 28
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
+     "Onions": {
       "price_paise": 3000,
-      "stock": 25
+      "stock": 20
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
      },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
+     "Bread": {
+      "price_paise": 4100,
       "stock": 10
      },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
      },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -4220,35 +4224,35 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Onions": {
+     "Potatoes": {
       "price_paise": 3000,
-      "stock": 20
+      "stock": 25
      },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
      },
-     "Bread": {
-      "price_paise": 4100,
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
       "stock": 10
      },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
      },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      }
     },
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3861": "Sharma Traders"
+     "4523": "Sharma Traders"
     },
     "orders": [],
     "notes": []
@@ -4262,43 +4266,90 @@
    "ok": false,
    "problems": [
     "0 sale(s) written, 1 expected",
-    "0 order(s) written, 1 expected",
     "turn 1 said 'Order to Green Valley Agro: Onions 30. The rate comes with the bill. Send it?': none of ['cash', 'UPI']"
    ],
-   "ms": 26068,
+   "ms": 7341,
    "turns": [
     {
      "text": "Record a sale of 2 kg onions, and also order 30 kg onions from Green Valley Agro.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "Order to Green Valley Agro: Onions 30. The rate comes with the bill. Send it?",
-     "ms": 4745
+     "ms": 2187
     },
     {
      "text": "Cash.",
-     "status": "needs_confirmation",
-     "tool": "take_payment",
-     "reply": "Here is the entry: 30 kg Onions ₹900. Total ₹900, cash. Shall I save it? Say yes.",
-     "ms": 14320
-    },
-    {
-     "text": "Yes.",
-     "status": "error",
-     "tool": "take_payment",
-     "reply": "Sorry, I could not read that. Say the item, the quantity and the price again.",
-     "ms": 24
-    },
-    {
-     "text": "Yes.",
-     "status": "needs_confirmation",
+     "status": "saved",
      "tool": "send_order",
-     "reply": "Order to Green Valley Agro: Onions 30. The rate comes with the bill. Send it?",
-     "ms": 6978
+     "reply": "Sent the order to Green Valley Agro by email.",
+     "ms": 1388
+    },
+    {
+     "text": "Yes.",
+     "status": "answer",
+     "tool": "back_to_idle",
+     "reply": "All right, the shop.",
+     "ms": 1760
+    },
+    {
+     "text": "Yes.",
+     "status": "answer",
+     "tool": "back_to_idle",
+     "reply": "All right, the shop.",
+     "ms": 2004
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -4322,67 +4373,26 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
      }
     },
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3862": "Green Valley Agro"
+     "4524": "Green Valley Agro"
     },
-    "orders": [],
+    "orders": [
+     {
+      "id": 111,
+      "supplier": "Green Valley Agro",
+      "status": "logged",
+      "items": {
+       "Onions": 30
+      }
+     }
+    ],
     "notes": []
    },
-   "errors": [
-    "Sorry, I could not read that. Say the item, the quantity and the price again."
-   ]
+   "errors": []
   },
   {
    "id": 38,
@@ -4390,33 +4400,49 @@
    "title": "A supplier order cancelled mid-draft sends no email",
    "ok": true,
    "problems": [],
-   "ms": 4098,
+   "ms": 1806,
    "turns": [
     {
      "text": "Order 10 boxes of biscuits from Patel Wholesale.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "Order to Patel Wholesale: Parle-G Biscuits ten. The rate comes with the bill. Send it?",
-     "ms": 4086
+     "ms": 1790
     },
     {
      "text": "Cancel that order, don't send it.",
      "status": "cancelled",
      "tool": "send_order",
      "reply": "Fine, that entry was not saved.",
-     "ms": 12
+     "ms": 15
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
+     "Onions": {
       "price_paise": 3000,
-      "stock": 25
+      "stock": 20
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -4442,29 +4468,13 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Onions": {
+     "Potatoes": {
       "price_paise": 3000,
-      "stock": 20
+      "stock": 25
      },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
      },
      "Sunflower Oil": {
       "price_paise": 15500,
@@ -4486,7 +4496,7 @@
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3863": "Patel Wholesale"
+     "4525": "Patel Wholesale"
     },
     "orders": [],
     "notes": []
@@ -4499,50 +4509,26 @@
    "title": "One remembered place, one targeted answer",
    "ok": true,
    "problems": [],
-   "ms": 11945,
+   "ms": 8948,
    "turns": [
     {
      "text": "Remember that I kept the Parle-G packets 3 steps right and 5 stacks up.",
      "status": "saved",
      "tool": "remember_note",
-     "reply": "Noted: Parle-G packets are kept 3 steps to the right and 5 stacks up.",
-     "ms": 7328
+     "reply": "Noted: Parle-G packets are kept 3 steps right and 5 stacks up..",
+     "ms": 5945
     },
     {
      "text": "Where did I keep the Parle-G packets?",
      "status": "answer",
      "tool": "recall_notes",
-     "reply": "You told me: Parle-G packets are kept 3 steps to the right and 5 stacks up. Also: the tea kettle is kept behind the counter.",
-     "ms": 4617
+     "reply": "You told me: Parle-G packets are kept 3 steps right and 5 stacks up.. Also: the tea kettle is kept behind the counter.",
+     "ms": 3003
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
@@ -4566,6 +4552,30 @@
      "Salt": {
       "price_paise": 2500,
       "stock": 20
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -4597,6 +4607,26 @@
     "suppliers": {},
     "orders": [],
     "notes": [
+     {
+      "content": "the gas cylinder booking number is on the wall",
+      "status": "active"
+     },
+     {
+      "content": "biscuits are counted every Sunday",
+      "status": "active"
+     },
+     {
+      "content": "the weighing scale needs new batteries",
+      "status": "active"
+     },
+     {
+      "content": "the electricity meter is outside the back door",
+      "status": "active"
+     },
+     {
+      "content": "the morning milk crate arrives at 5",
+      "status": "active"
+     },
      {
       "content": "the shutter key stays with the neighbour",
       "status": "active"
@@ -4638,27 +4668,7 @@
       "status": "active"
      },
      {
-      "content": "Parle-G packets are kept 3 steps to the right and 5 stacks up",
-      "status": "active"
-     },
-     {
-      "content": "the gas cylinder booking number is on the wall",
-      "status": "active"
-     },
-     {
-      "content": "biscuits are counted every Sunday",
-      "status": "active"
-     },
-     {
-      "content": "the weighing scale needs new batteries",
-      "status": "active"
-     },
-     {
-      "content": "the electricity meter is outside the back door",
-      "status": "active"
-     },
-     {
-      "content": "the morning milk crate arrives at 5",
+      "content": "Parle-G packets are kept 3 steps right and 5 stacks up.",
       "status": "active"
      }
     ]
@@ -4673,57 +4683,33 @@
    "problems": [
     "no active note carries 'left shelf'"
    ],
-   "ms": 13452,
+   "ms": 9170,
    "turns": [
     {
      "text": "Put the Parle-G packets on the left shelf now, remember that.",
      "status": "saved",
      "tool": "remember_note",
      "reply": "Noted: Parle-G packets are kept on the left shelf..",
-     "ms": 4241
+     "ms": 3033
     },
     {
      "text": "Where are the Parle-G packets?",
      "status": "answer",
      "tool": "recall_notes",
      "reply": "You told me: Parle-G packets are kept on the left shelf..",
-     "ms": 4211
+     "ms": 3269
     },
     {
      "text": "They aren't 3 steps right anymore, remove that one.",
      "status": "saved",
      "tool": "forget_note",
      "reply": "Forgotten: Parle-G packets are kept on the left shelf..",
-     "ms": 4998
+     "ms": 2867
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
      "Onions": {
       "price_paise": 3000,
       "stock": 20
@@ -4771,6 +4757,30 @@
      "Salt": {
       "price_paise": 2500,
       "stock": 20
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [],
@@ -4779,20 +4789,20 @@
     "orders": [],
     "notes": [
      {
-      "content": "the gas cylinder number is on the wall",
+      "content": "the shutter key stays with the neighbour",
       "status": "active"
-     },
-     {
-      "content": "Parle-G packets are kept on the left shelf.",
-      "status": "deleted"
      },
      {
       "content": "the Parle-G packets are 3 steps right and 5 stacks up",
       "status": "active"
      },
      {
-      "content": "the shutter key stays with the neighbour",
+      "content": "the gas cylinder number is on the wall",
       "status": "active"
+     },
+     {
+      "content": "Parle-G packets are kept on the left shelf.",
+      "status": "deleted"
      }
     ]
    },
@@ -4804,21 +4814,21 @@
    "title": "A date remembered, then asked for",
    "ok": true,
    "problems": [],
-   "ms": 7160,
+   "ms": 13937,
    "turns": [
     {
      "text": "Remember that GST filing documents need to be submitted on the 18th of this month.",
      "status": "saved",
      "tool": "remember_note",
-     "reply": "Noted: GST filing documents need to be submitted on the 18th of this month.",
-     "ms": 3534
+     "reply": "Noted: GST filing documents need to be submitted on the 18th of this month..",
+     "ms": 3363
     },
     {
      "text": "What date did I say to submit the GST papers?",
      "status": "answer",
      "tool": "recall_notes",
-     "reply": "You told me: GST filing documents need to be submitted on the 18th of this month.",
-     "ms": 3626
+     "reply": "You told me: GST filing documents need to be submitted on the 18th of this month..",
+     "ms": 10573
     }
    ],
    "state": {
@@ -4827,6 +4837,10 @@
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
      },
      "Sugar": {
       "price_paise": 4400,
@@ -4848,8 +4862,8 @@
       "price_paise": 2500,
       "stock": 20
      },
-     "Tomatoes": {
-      "price_paise": 4000,
+     "Onions": {
+      "price_paise": 3000,
       "stock": 20
      },
      "Rice": {
@@ -4867,14 +4881,6 @@
      "Parle-G Biscuits": {
       "price_paise": 1000,
       "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
      },
      "Toor Dal": {
       "price_paise": 14500,
@@ -4895,6 +4901,10 @@
      "Bath Soap": {
       "price_paise": 4500,
       "stock": 30
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      }
     },
     "sales": [],
@@ -4915,11 +4925,11 @@
       "status": "active"
      },
      {
-      "content": "the painter is Rakesh",
+      "content": "the ledger is in the second drawer",
       "status": "active"
      },
      {
-      "content": "the delivery boy's number is on a bill",
+      "content": "the fridge is set to 4",
       "status": "active"
      },
      {
@@ -4935,11 +4945,11 @@
       "status": "active"
      },
      {
-      "content": "the wholesaler calls on Tuesday",
+      "content": "the newspaper boy comes at 6",
       "status": "active"
      },
      {
-      "content": "the floor is mopped at 9",
+      "content": "the hoarding man is Sunil",
       "status": "active"
      },
      {
@@ -4955,11 +4965,11 @@
       "status": "active"
      },
      {
-      "content": "the ledger is in the second drawer",
+      "content": "the painter is Rakesh",
       "status": "active"
      },
      {
-      "content": "the fridge is set to 4",
+      "content": "the delivery boy's number is on a bill",
       "status": "active"
      },
      {
@@ -4975,11 +4985,15 @@
       "status": "active"
      },
      {
-      "content": "the newspaper boy comes at 6",
+      "content": "the wholesaler calls on Tuesday",
       "status": "active"
      },
      {
-      "content": "the hoarding man is Sunil",
+      "content": "the floor is mopped at 9",
+      "status": "active"
+     },
+     {
+      "content": "GST filing documents need to be submitted on the 18th of this month.",
       "status": "active"
      },
      {
@@ -5021,10 +5035,6 @@
      {
       "content": "the rent receipt is in the box",
       "status": "active"
-     },
-     {
-      "content": "GST filing documents need to be submitted on the 18th of this month",
-      "status": "active"
      }
     ]
    },
@@ -5036,26 +5046,26 @@
    "title": "Nothing was ever saved about it, and the shop says so",
    "ok": true,
    "problems": [],
-   "ms": 3678,
+   "ms": 6400,
    "turns": [
     {
      "text": "Where did I keep the spare padlock keys?",
      "status": "answer",
      "tool": "recall_notes",
      "reply": "I don't have anything remembered about that. Tell me and I will keep it.",
-     "ms": 3678
+     "ms": 6400
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
+     "Onions": {
       "price_paise": 3000,
-      "stock": 25
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
       "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
      },
      "Bread": {
       "price_paise": 4100,
@@ -5073,21 +5083,13 @@
       "price_paise": 4500,
       "stock": 30
      },
-     "Onions": {
+     "Potatoes": {
       "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
+      "stock": 25
      },
      "Sugar": {
       "price_paise": 4400,
       "stock": 40
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
      },
      "Sunflower Oil": {
       "price_paise": 15500,
@@ -5100,6 +5102,14 @@
      "Tea Leaves": {
       "price_paise": 12500,
       "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
      },
      "Rice": {
       "price_paise": 5200,
@@ -5136,10 +5146,6 @@
       "status": "active"
      },
      {
-      "content": "the scale needs batteries",
-      "status": "active"
-     },
-     {
       "content": "the shutter key stays with the neighbour",
       "status": "active"
      },
@@ -5149,6 +5155,10 @@
      },
      {
       "content": "the fan switch is near the door",
+      "status": "active"
+     },
+     {
+      "content": "the scale needs batteries",
       "status": "active"
      }
     ]
@@ -5161,21 +5171,21 @@
    "title": "A promise is a note, not a rupee in the khata",
    "ok": true,
    "problems": [],
-   "ms": 7885,
+   "ms": 7578,
    "turns": [
     {
      "text": "Remember that Ramesh promised to pay his khata on Friday.",
      "status": "saved",
      "tool": "remember_note",
      "reply": "Noted: Ramesh promised to pay his khata on Friday.",
-     "ms": 4067
+     "ms": 3371
     },
     {
      "text": "When did Ramesh say he will pay?",
      "status": "answer",
      "tool": "recall_notes",
      "reply": "You told me: Ramesh promised to pay his khata on Friday.",
-     "ms": 3818
+     "ms": 4207
     }
    ],
    "state": {
@@ -5275,207 +5285,63 @@
    "title": "Sale, khata, supplier order and a note in one breath",
    "ok": false,
    "problems": [
-    "0 sale(s) written, 1 expected",
-    "0 note(s), 1 expected",
-    "no active note carries 'blue crate'",
-    "turn 1 said \"Put 400 rupees on Vikram's khata? That makes 400 rupees owed. Added two Sugar. Bill so far 88 rupees. Anything else? Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it?\": none of ['cash', 'UPI']"
+    "sale total 110000 != 8800",
+    "0 order(s) written, 1 expected",
+    "turn 1 said \"Put 400 rupees on Vikram's khata? That makes 400 rupees owed. Added two Sugar. Bill so far 88 rupees. Anything else? On Vikram's khata. Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it? Noted: The blue crate is behind the counter..\": none of ['cash', 'UPI']"
    ],
-   "ms": 39771,
+   "ms": 12338,
    "turns": [
     {
      "text": "Bill 2 kg sugar, add 400 to Vikram's khata, order 25 kg sugar from Verma Distributors, and remember the blue crate is behind the counter.",
      "status": "needs_confirmation",
      "tool": "add_credit",
-     "reply": "Put 400 rupees on Vikram's khata? That makes 400 rupees owed. Added two Sugar. Bill so far 88 rupees. Anything else? Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it?",
-     "ms": 21271
+     "reply": "Put 400 rupees on Vikram's khata? That makes 400 rupees owed. Added two Sugar. Bill so far 88 rupees. Anything else? On Vikram's khata. Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it? Noted: The blue crate is behind the counter..",
+     "ms": 4106
     },
     {
      "text": "UPI.",
-     "status": "needs_confirmation",
-     "tool": null,
-     "reply": "I did not catch that. Say it once more. Put 400 rupees on Vikram's khata? That makes 400 rupees owed.",
-     "ms": 12979
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "draft_order",
-     "reply": "Put 400 rupees on Vikram's khata. They owe 400 rupees. Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it?",
-     "ms": 28
-    },
-    {
-     "text": "Yes.",
-     "status": "needs_confirmation",
-     "tool": "send_order",
-     "reply": "Order to Verma Distributors: Sugar 25. The rate comes with the bill. Send it?",
-     "ms": 5465
-    },
-    {
-     "text": "Yes.",
-     "status": "saved",
-     "tool": "send_order",
-     "reply": "Sent the order to Verma Distributors by email.",
-     "ms": 26
-    }
-   ],
-   "state": {
-    "shop_open": true,
-    "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
-     "Tomatoes": {
-      "price_paise": 4000,
-      "stock": 20
-     },
-     "Rice": {
-      "price_paise": 5200,
-      "stock": 50
-     },
-     "Milk 500ml": {
-      "price_paise": 3400,
-      "stock": 18
-     },
-     "Chips": {
-      "price_paise": 2000,
-      "stock": 20
-     },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     }
-    },
-    "sales": [],
-    "khata": {
-     "Vikram": 40000
-    },
-    "suppliers": {
-     "3864": "Verma Distributors"
-    },
-    "orders": [
-     {
-      "id": 80,
-      "supplier": "Verma Distributors",
-      "status": "logged",
-      "items": {
-       "Sugar": 25
-      }
-     }
-    ],
-    "notes": []
-   },
-   "errors": []
-  },
-  {
-   "id": 45,
-   "group": "D",
-   "title": "Rapid switching with no confirmation leaking into the next task",
-   "ok": true,
-   "problems": [],
-   "ms": 22013,
-   "turns": [
-    {
-     "text": "How much khata does Deepak have?",
-     "status": "answer",
-     "tool": "read_balance",
-     "reply": "Deepak owes ₹500.",
-     "ms": 2698
-    },
-    {
-     "text": "Remember Deepak's shop is next to the temple.",
      "status": "saved",
      "tool": "remember_note",
-     "reply": "Noted: Deepak's shop is next to the temple.",
-     "ms": 3842
-    },
-    {
-     "text": "Clear Deepak's khata, he paid cash.",
-     "status": "needs_confirmation",
-     "tool": "record_payment",
-     "reply": "Record a payment of ₹500 from Deepak, leaving ₹0 outstanding? Say yes to confirm.",
-     "ms": 3179
+     "reply": "Put 400 rupees on Vikram's khata. They owe 400 rupees. Noted: The blue crate is behind the counter..",
+     "ms": 1670
     },
     {
      "text": "Yes.",
      "status": "saved",
-     "tool": "record_payment",
-     "reply": "Payment recorded. Deepak now owes ₹0.",
-     "ms": 40
+     "tool": "take_payment",
+     "reply": "Saved. 1 item, ₹1,100 in all.",
+     "ms": 2307
     },
     {
-     "text": "Sell 1 kg sugar.",
+     "text": "Yes.",
      "status": "answer",
-     "tool": "start_sale",
-     "reply": "Added one Sugar. Bill so far 44 rupees. Anything else? How was this paid — cash or UPI?",
-     "ms": 3482
-    },
-    {
-     "text": "Cash.",
-     "status": "needs_confirmation",
-     "tool": "take_payment",
-     "reply": "Here is the entry: one kg Sugar ₹44. Total ₹44, cash. Shall I save it? Say yes.",
-     "ms": 8731
+     "tool": null,
+     "reply": "What should I confirm?",
+     "ms": 2180
     },
     {
      "text": "Yes.",
-     "status": "saved",
-     "tool": "take_payment",
-     "reply": "Saved. 1 items, ₹44 in all.",
-     "ms": 38
+     "status": "answer",
+     "tool": "back_to_idle",
+     "reply": "All right, the shop.",
+     "ms": 2074
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 15
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
      "Butter": {
       "price_paise": 5600,
       "stock": 10
@@ -5483,18 +5349,6 @@
      "Tea Leaves": {
       "price_paise": 12500,
       "stock": 9
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 39
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
      },
      "Salt": {
       "price_paise": 2500,
@@ -5551,6 +5405,166 @@
     },
     "sales": [
      {
+      "mode": "upi",
+      "paise": 110000,
+      "customer": 4753,
+      "items": {
+       "Sugar": 25
+      }
+     }
+    ],
+    "khata": {
+     "Vikram": 40000
+    },
+    "suppliers": {
+     "4526": "Verma Distributors"
+    },
+    "orders": [],
+    "notes": [
+     {
+      "content": "The blue crate is behind the counter.",
+      "status": "active"
+     }
+    ]
+   },
+   "errors": []
+  },
+  {
+   "id": 45,
+   "group": "D",
+   "title": "Rapid switching with no confirmation leaking into the next task",
+   "ok": true,
+   "problems": [],
+   "ms": 8919,
+   "turns": [
+    {
+     "text": "How much khata does Deepak have?",
+     "status": "answer",
+     "tool": "read_balance",
+     "reply": "Deepak owes ₹500.",
+     "ms": 2001
+    },
+    {
+     "text": "Remember Deepak's shop is next to the temple.",
+     "status": "saved",
+     "tool": "remember_note",
+     "reply": "Noted: Deepak's shop is next to the temple..",
+     "ms": 2836
+    },
+    {
+     "text": "Clear Deepak's khata, he paid cash.",
+     "status": "needs_confirmation",
+     "tool": "record_payment",
+     "reply": "Record a payment of ₹500 from Deepak, leaving ₹0 outstanding?",
+     "ms": 2136
+    },
+    {
+     "text": "Yes.",
+     "status": "saved",
+     "tool": "record_payment",
+     "reply": "Payment recorded. Deepak now owes ₹0.",
+     "ms": 31
+    },
+    {
+     "text": "Sell 1 kg sugar.",
+     "status": "answer",
+     "tool": "start_sale",
+     "reply": "Added one Sugar. Bill so far 44 rupees. Anything else? How was this paid — cash or UPI?",
+     "ms": 1873
+    },
+    {
+     "text": "Cash.",
+     "status": "needs_confirmation",
+     "tool": "take_payment",
+     "reply": "Here is the entry: one kg Sugar ₹44. Total ₹44, cash. Shall I save it?",
+     "ms": 12
+    },
+    {
+     "text": "Yes.",
+     "status": "saved",
+     "tool": "take_payment",
+     "reply": "Saved. 1 item, ₹44 in all.",
+     "ms": 26
+    }
+   ],
+   "state": {
+    "shop_open": true,
+    "products": {
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
+     "Tomatoes": {
+      "price_paise": 4000,
+      "stock": 20
+     },
+     "Rice": {
+      "price_paise": 5200,
+      "stock": 50
+     },
+     "Milk 500ml": {
+      "price_paise": 3400,
+      "stock": 18
+     },
+     "Chips": {
+      "price_paise": 2000,
+      "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 39
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
+     }
+    },
+    "sales": [
+     {
       "mode": "cash",
       "paise": 4400,
       "customer": null,
@@ -5566,7 +5580,7 @@
     "orders": [],
     "notes": [
      {
-      "content": "Deepak's shop is next to the temple",
+      "content": "Deepak's shop is next to the temple.",
       "status": "active"
      }
     ]
@@ -5579,42 +5593,42 @@
    "title": "Chaos: a blocked shelf edit, an unlisted item, a memory and an order",
    "ok": true,
    "problems": [],
-   "ms": 18677,
+   "ms": 11432,
    "turns": [
     {
      "text": "Add 50 packets of soap to inventory.",
      "status": "answer",
      "tool": "receive_delivery",
      "reply": "The shelf does not change while the shop is open. Close the shop first and I will change it.",
-     "ms": 3218
+     "ms": 3869
     },
     {
      "text": "Okay leave it, sell 2 packets of saffron.",
      "status": "error",
      "tool": "start_sale",
      "reply": "I could not find 'that item' in the shop list. Please say the name again.",
-     "ms": 8227
+     "ms": 2152
     },
     {
      "text": "Where did I keep the blue crate?",
      "status": "answer",
      "tool": "recall_notes",
      "reply": "You told me: the blue crate is behind the counter.",
-     "ms": 4290
+     "ms": 3149
     },
     {
      "text": "Send an order to Patel Wholesale for 20 packets of soap.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "Order to Patel Wholesale: Bath Soap 20. The rate comes with the bill. Send it?",
-     "ms": 2901
+     "ms": 2226
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "send_order",
      "reply": "Sent the order to Patel Wholesale by email.",
-     "ms": 40
+     "ms": 35
     }
    ],
    "state": {
@@ -5644,14 +5658,6 @@
       "price_paise": 2500,
       "stock": 20
      },
-     "Parle-G Biscuits": {
-      "price_paise": 1000,
-      "stock": 36
-     },
-     "Namkeen Mix": {
-      "price_paise": 2000,
-      "stock": 4
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -5667,6 +5673,14 @@
      "Chips": {
       "price_paise": 2000,
       "stock": 20
+     },
+     "Parle-G Biscuits": {
+      "price_paise": 1000,
+      "stock": 36
+     },
+     "Namkeen Mix": {
+      "price_paise": 2000,
+      "stock": 4
      },
      "Onions": {
       "price_paise": 3000,
@@ -5696,11 +5710,11 @@
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3865": "Patel Wholesale"
+     "4527": "Patel Wholesale"
     },
     "orders": [
      {
-      "id": 81,
+      "id": 112,
       "supplier": "Patel Wholesale",
       "status": "logged",
       "items": {
@@ -5727,72 +5741,98 @@
    "id": 47,
    "group": "D",
    "title": "Morning rush: lookup, a blocked question, a sale, a khata order, a note",
-   "ok": false,
-   "problems": [
-    "0 note(s), 1 expected"
-   ],
-   "ms": 32328,
+   "ok": true,
+   "problems": [],
+   "ms": 13097,
    "turns": [
     {
      "text": "Good morning! What items are running low right now?",
      "status": "answer",
      "tool": "low_stock",
      "reply": "कम स्टॉक: Bread 3 pc, Sugar 3 kg, Salt 4 kg, Namkeen Mix 5 packet।",
-     "ms": 2952
+     "ms": 1720
     },
     {
      "text": "Okay, bill 3 milk packets and 2 bread loaves.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "2 सामान जोड़ दिए। अब बिल 184 रुपये का है। और कुछ? पैसे कैसे मिले — नकद या UPI?",
-     "ms": 3318
+     "ms": 4412
     },
     {
      "text": "Wait, how much sugar is left?",
      "status": "answer",
      "tool": "check_stock",
      "reply": "Sugar का स्टॉक 3 किलो है। पैसे कैसे मिले — नकद या UPI?",
-     "ms": 3059
+     "ms": 1915
     },
     {
      "text": "UPI.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "सुन लीजिए: तीन पैकेट Milk 500ml ₹102, दो नग Bread ₹82. कुल 184 रुपये, यूपीआई. सही है? 'हाँ' कहिए।",
-     "ms": 6287
+     "reply": "सुन लीजिए: तीन पैकेट Milk 500ml ₹102, दो नग Bread ₹82. कुल 184 रुपये, यूपीआई. सही है?",
+     "ms": 15
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "लिख दिया गया। दो चीज़ें, कुल ₹184।",
-     "ms": 32
+     "ms": 36
     },
     {
      "text": "Now customer Anita ke order ka 5 kg rice aur 2 kg dal, poore order ko uske khate mein likh do.",
      "status": "needs_confirmation",
      "tool": "take_payment",
-     "reply": "2 सामान जोड़ दिए। अब बिल 550 रुपये का है। और कुछ? Anita के खाते में। सुन लीजिए: पांच किलो Rice ₹260, दो किलो Toor Dal ₹290. कुल 550 रुपये, उधार. Anita के खाते में। सही है? 'हाँ' कहिए।",
-     "ms": 3861
+     "reply": "2 सामान जोड़ दिए। अब बिल 550 रुपये का है। और कुछ? Anita के खाते में। सुन लीजिए: पांच किलो Rice ₹260, दो किलो Toor Dal ₹290. कुल 550 रुपये, उधार. Anita के खाते में। सही है?",
+     "ms": 2129
     },
     {
      "text": "Haan.",
      "status": "saved",
      "tool": "take_payment",
      "reply": "लिख दिया गया। दो चीज़ें, कुल ₹550।",
-     "ms": 40
+     "ms": 39
     },
     {
      "text": "Remember that the milk crates arrived 2 packets short today.",
-     "status": "answer",
-     "tool": null,
-     "reply": "दूध के कितने पैकेट आने थे और वास्तव में कितने आए?",
-     "ms": 12776
+     "status": "saved",
+     "tool": "remember_note",
+     "reply": "याद रख लिया: आज दूध की क्रेट में 2 पैकेट कम आए।।",
+     "ms": 2828
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 1
+     },
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -5816,34 +5856,6 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 5
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 10
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 1
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
      },
      "Sugar": {
       "price_paise": 4400,
@@ -5879,7 +5891,7 @@
      {
       "mode": "credit",
       "paise": 55000,
-      "customer": 3927,
+      "customer": 4755,
       "items": {
        "Rice": 5,
        "Toor Dal": 2
@@ -5891,7 +5903,12 @@
     },
     "suppliers": {},
     "orders": [],
-    "notes": []
+    "notes": [
+     {
+      "content": "आज दूध की क्रेट में 2 पैकेट कम आए।",
+      "status": "active"
+     }
+    ]
    },
    "errors": []
   },
@@ -5903,61 +5920,85 @@
    "problems": [
     "0 order(s) written, 1 expected"
    ],
-   "ms": 30515,
+   "ms": 15484,
    "turns": [
     {
      "text": "Order 40 kg potatoes and 30 kg onions from a supplier.",
      "status": "needs_confirmation",
      "tool": "send_order",
      "reply": "The order reads: Potatoes 40, Onions 30. The rate comes with the bill. Send it?",
-     "ms": 4231
+     "ms": 1818
     },
     {
      "text": "[card-kisan-mandi]",
      "status": "needs_confirmation",
      "tool": "add_supplier",
      "reply": "KISAN MANDI FRESH, 9876500011 — add this supplier?",
-     "ms": 5757
+     "ms": 2230
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "add_supplier",
      "reply": "Added KISAN MANDI FRESH to your suppliers.",
-     "ms": 25
+     "ms": 28
     },
     {
      "text": "Make it 50 kg potatoes instead.",
      "status": "error",
      "tool": "set_quantity",
      "reply": "Not enough stock. Only 25 kg of Potatoes is left, so I cannot take 50 kg.",
-     "ms": 4572
+     "ms": 2119
     },
     {
      "text": "Yes.",
-     "status": "answer",
-     "tool": null,
-     "reply": "What would you like me to confirm? How was this paid — cash or UPI?",
-     "ms": 7167
+     "status": "error",
+     "tool": "set_quantity",
+     "reply": "Not enough stock. Only 25 kg of Potatoes is left, so I cannot take 50 kg.",
+     "ms": 1692
     },
     {
      "text": "Remember that Kisan Mandi truck arrives at 5 PM.",
      "status": "saved",
      "tool": "remember_note",
-     "reply": "Noted: Kisan Mandi's truck arrives at 5 PM.",
-     "ms": 5113
+     "reply": "Noted: Kisan Mandi truck arrives at 5 PM.",
+     "ms": 4669
     },
     {
      "text": "What time does the Kisan Mandi truck arrive?",
      "status": "answer",
      "tool": "recall_notes",
-     "reply": "You told me: Kisan Mandi's truck arrives at 5 PM. How was this paid — cash or UPI?",
-     "ms": 3648
+     "reply": "You told me: Kisan Mandi truck arrives at 5 PM. How was this paid — cash or UPI?",
+     "ms": 2926
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 20
+     },
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
+     },
+     "Bread": {
+      "price_paise": 4100,
+      "stock": 10
+     },
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
+     },
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
+     },
      "Potatoes": {
       "price_paise": 3000,
       "stock": 25
@@ -5981,30 +6022,6 @@
      "Salt": {
       "price_paise": 2500,
       "stock": 20
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
-     },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 20
-     },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
-     },
-     "Bread": {
-      "price_paise": 4100,
-      "stock": 10
-     },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
-     },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -6034,17 +6051,18 @@
     "sales": [],
     "khata": {},
     "suppliers": {
-     "3866": "KISAN MANDI FRESH"
+     "4528": "KISAN MANDI FRESH"
     },
     "orders": [],
     "notes": [
      {
-      "content": "Kisan Mandi's truck arrives at 5 PM",
+      "content": "Kisan Mandi truck arrives at 5 PM",
       "status": "active"
      }
     ]
    },
    "errors": [
+    "Not enough stock. Only 25 kg of Potatoes is left, so I cannot take 50 kg.",
     "Not enough stock. Only 25 kg of Potatoes is left, so I cannot take 50 kg."
    ]
   },
@@ -6052,72 +6070,74 @@
    "id": 49,
    "group": "D",
    "title": "Busy afternoon: gate, khata, a full repayment, a cancelled sale, collections",
-   "ok": true,
-   "problems": [],
-   "ms": 42526,
+   "ok": false,
+   "problems": [
+    "turn 1 said 'Suresh के खाते में 350 रुपये उधार लिखूँ? अब कुल 900 रुपये बाकी होगा। 2 सामान जोड़ दिए। अब बिल 110 रुपये का है। और कुछ?': none of ['cash', 'UPI']"
+   ],
+   "ms": 18064,
    "turns": [
     {
      "text": "Add sales of 2 kg tomatoes and 1 kg onions, and add 350 in Suresh's khata.",
-     "status": "answer",
-     "tool": null,
-     "reply": "क्या टमाटर-प्याज़ की बिक्री नकद/यूपीआई होगी या उधार? और 350 रुपये सuresh के पुराने उधार में अलग से जोड़ने हैं?",
-     "ms": 8452
-    },
-    {
-     "text": "Cash.",
      "status": "needs_confirmation",
      "tool": "add_credit",
      "reply": "Suresh के खाते में 350 रुपये उधार लिखूँ? अब कुल 900 रुपये बाकी होगा। 2 सामान जोड़ दिए। अब बिल 110 रुपये का है। और कुछ?",
-     "ms": 4832
+     "ms": 2247
+    },
+    {
+     "text": "Cash.",
+     "status": "saved",
+     "tool": "add_credit",
+     "reply": "Suresh के खाते में 350 रुपये लिख दिया। अब 900 रुपये बाकी है।",
+     "ms": 1599
     },
     {
      "text": "Yes.",
      "status": "saved",
-     "tool": "add_credit",
-     "reply": "Suresh के खाते में 350 रुपये लिख दिया। अब 900 रुपये बाकी है।",
-     "ms": 25
+     "tool": "take_payment",
+     "reply": "लिख दिया गया। दो चीज़ें, कुल ₹110।",
+     "ms": 2054
     },
     {
      "text": "Yes.",
-     "status": "needs_confirmation",
-     "tool": "add_credit",
-     "reply": "Suresh के खाते में 350 रुपये उधार लिखूँ? अब कुल 1250 रुपये बाकी होगा। लिख दिया गया। दो चीज़ें, कुल ₹110।",
-     "ms": 7774
+     "status": "answer",
+     "tool": "back_to_idle",
+     "reply": "ठीक, दुकान चालू।",
+     "ms": 2106
     },
     {
      "text": "Suresh just paid 900 UPI to clear his full khata.",
      "status": "needs_confirmation",
      "tool": "record_payment",
-     "reply": "Suresh से ₹900 जमा कर दूं? बाकी ₹0 रह जाएगा। 'हाँ' कहिए।",
-     "ms": 12019
+     "reply": "Suresh से ₹900 जमा कर दूं? बाकी ₹0 रह जाएगा।",
+     "ms": 2162
     },
     {
      "text": "Haan.",
      "status": "saved",
      "tool": "record_payment",
      "reply": "जमा लिख दिया। Suresh का अब ₹0 बाकी है।",
-     "ms": 28
+     "ms": 38
     },
     {
      "text": "Sell 4 packets of Maggi.",
      "status": "answer",
      "tool": "start_sale",
      "reply": "Maggi Noodles चार जोड़ दिया। अब बिल 56 रुपये का है। और कुछ? पैसे कैसे मिले — नकद या UPI?",
-     "ms": 3745
+     "ms": 2414
     },
     {
      "text": "Cancel the transaction.",
      "status": "cancelled",
      "tool": "cancel_sale",
      "reply": "ठीक है, यह प्रविष्टि नहीं लिखी गई।",
-     "ms": 2757
+     "ms": 2747
     },
     {
      "text": "How much cash and UPI have we collected today?",
      "status": "answer",
      "tool": "get_shop_info",
-     "reply": "Meghna Kirana Store। आज 2 बिक्री, कुल ₹110। इसमें ₹110 नकद, ₹0 यूपीआई, ₹0 उधार। 18 सामान सूची में, 1 का स्टॉक कम है। उधार बाकी ₹0।",
-     "ms": 2890
+     "reply": "Meghna Kirana Store। आज 1 बिक्री, कुल ₹110। इसमें ₹110 नकद और ₹900 उधार में दिया। 18 सामान सूची में, 1 का स्टॉक कम है। उधार बाकी कुछ नहीं।",
+     "ms": 2694
     }
    ],
    "state": {
@@ -6127,29 +6147,25 @@
       "price_paise": 3000,
       "stock": 25
      },
-     "Onions": {
-      "price_paise": 3000,
-      "stock": 19
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
      },
-     "Toor Dal": {
-      "price_paise": 14500,
-      "stock": 12
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
      },
-     "Bread": {
-      "price_paise": 4100,
+     "Butter": {
+      "price_paise": 5600,
       "stock": 10
      },
-     "Cola": {
-      "price_paise": 2000,
-      "stock": 12
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
      },
-     "Maggi Noodles": {
-      "price_paise": 1400,
-      "stock": 24
-     },
-     "Bath Soap": {
-      "price_paise": 4500,
-      "stock": 30
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      },
      "Tomatoes": {
       "price_paise": 4000,
@@ -6175,25 +6191,29 @@
       "price_paise": 2000,
       "stock": 4
      },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
+     "Onions": {
+      "price_paise": 3000,
+      "stock": 19
      },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
+     "Toor Dal": {
+      "price_paise": 14500,
+      "stock": 12
      },
-     "Butter": {
-      "price_paise": 5600,
+     "Bread": {
+      "price_paise": 4100,
       "stock": 10
      },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
+     "Cola": {
+      "price_paise": 2000,
+      "stock": 12
      },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
+     "Maggi Noodles": {
+      "price_paise": 1400,
+      "stock": 24
+     },
+     "Bath Soap": {
+      "price_paise": 4500,
+      "stock": 30
      }
     },
     "sales": [
@@ -6225,106 +6245,82 @@
     "0 sale(s) written, 1 expected",
     "product 'biscuits' was never created ([])"
    ],
-   "ms": 41949,
+   "ms": 22890,
    "turns": [
     {
      "text": "How much total khata is left across all customers, and who owes the most?",
      "status": "answer",
      "tool": "read_balance",
      "reply": "कुल उधार ₹4,850 बाकी है। सबसे ज़्यादा: Mahesh ₹1,200; Suresh ₹850; Anita ₹700।",
-     "ms": 3042
+     "ms": 1963
     },
     {
      "text": "Remember that the green cash box key is in the top drawer.",
      "status": "saved",
      "tool": "remember_note",
-     "reply": "याद रख लिया: हरी नकदी पेटी की चाबी ऊपर वाले दराज़ में है।।",
-     "ms": 4158
+     "reply": "याद रख लिया: हरे कैश बॉक्स की चाबी ऊपर वाली दराज़ में है।।",
+     "ms": 2891
     },
     {
      "text": "Actually, I moved the green cash box key to my pocket, remember that and remove the top drawer note.",
      "status": "saved",
      "tool": "forget_note",
-     "reply": "यह याद से हटा दिया: हरी नकदी पेटी की चाबी ऊपर वाले दराज़ में है।।",
-     "ms": 6230
+     "reply": "यह याद से हटा दिया: हरे कैश बॉक्स की चाबी ऊपर वाली दराज़ में है।।",
+     "ms": 4508
     },
     {
      "text": "Where is the green cash box key?",
      "status": "answer",
      "tool": "recall_notes",
-     "reply": "याद है: हरी नकदी पेटी की चाबी मेरी जेब में है।।",
-     "ms": 4288
+     "reply": "याद है: हरे कैश बॉक्स की चाबी अब मेरी जेब में है।।",
+     "ms": 3241
     },
     {
      "text": "Add 25 boxes of biscuits at 30 rupees to inventory.",
      "status": "answer",
      "tool": "receive_delivery",
      "reply": "दुकान खुली है, तब सामान की सूची या भाव नहीं बदलते। पहले दुकान बंद कीजिए, फिर बदल दूँगी।",
-     "ms": 4694
+     "ms": 1862
     },
     {
      "text": "Close the shop.",
      "status": "needs_confirmation",
      "tool": "close_shop",
-     "reply": "दुकान बंद कर दूँ? 'हाँ' कहिए।",
-     "ms": 3728
+     "reply": "दुकान बंद कर दूँ?",
+     "ms": 1737
     },
     {
      "text": "Now add 25 boxes of biscuits at 30 rupees.",
      "status": "needs_confirmation",
-     "tool": "add_product",
-     "reply": "दुकान खुली है, तब सामान की सूची या भाव नहीं बदलते। पहले दुकान बंद कीजिए, फिर बदल दूँगी। दुकान बंद कर दूँ? 'हाँ' कहिए।",
-     "ms": 7327
+     "tool": "receive_delivery",
+     "reply": "दुकान खुली है, तब सामान की सूची या भाव नहीं बदलते। पहले दुकान बंद कीजिए, फिर बदल दूँगी। दुकान बंद कर दूँ?",
+     "ms": 4605
     },
     {
      "text": "Yes, and open the shop again.",
      "status": "saved",
      "tool": "close_shop",
      "reply": "आज कोई बिक्री दर्ज नहीं हुई। दुकान बंद कर दी, खाता सुरक्षित है।",
-     "ms": 20
+     "ms": 30
     },
     {
      "text": "Sell 1 box of biscuits, cash.",
      "status": "needs_confirmation",
      "tool": "open_shop",
-     "reply": "दुकान अभी बंद है। दुकान खोल दूँ? 'हाँ' कहिए, फिर बिक्री करेंगे।",
-     "ms": 8432
+     "reply": "दुकान अभी बंद है। दुकान खोल दूँ?",
+     "ms": 2023
     },
     {
      "text": "Yes.",
      "status": "saved",
      "tool": "open_shop",
      "reply": "दुकान खुल गई। बोलिए, क्या चाहिए?",
-     "ms": 26
+     "ms": 25
     }
    ],
    "state": {
     "shop_open": true,
     "products": {
-     "Potatoes": {
-      "price_paise": 3000,
-      "stock": 25
-     },
-     "Sugar": {
-      "price_paise": 4400,
-      "stock": 40
-     },
-     "Sunflower Oil": {
-      "price_paise": 15500,
-      "stock": 14
-     },
-     "Butter": {
-      "price_paise": 5600,
-      "stock": 10
-     },
-     "Tea Leaves": {
-      "price_paise": 12500,
-      "stock": 9
-     },
-     "Salt": {
-      "price_paise": 2500,
-      "stock": 20
-     },
      "Tomatoes": {
       "price_paise": 4000,
       "stock": 20
@@ -6348,6 +6344,30 @@
      "Namkeen Mix": {
       "price_paise": 2000,
       "stock": 4
+     },
+     "Potatoes": {
+      "price_paise": 3000,
+      "stock": 25
+     },
+     "Sugar": {
+      "price_paise": 4400,
+      "stock": 40
+     },
+     "Sunflower Oil": {
+      "price_paise": 15500,
+      "stock": 14
+     },
+     "Butter": {
+      "price_paise": 5600,
+      "stock": 10
+     },
+     "Tea Leaves": {
+      "price_paise": 12500,
+      "stock": 9
+     },
+     "Salt": {
+      "price_paise": 2500,
+      "stock": 20
      },
      "Onions": {
       "price_paise": 3000,
@@ -6389,12 +6409,12 @@
     "orders": [],
     "notes": [
      {
-      "content": "हरी नकदी पेटी की चाबी ऊपर वाले दराज़ में है।",
-      "status": "deleted"
+      "content": "हरे कैश बॉक्स की चाबी अब मेरी जेब में है।",
+      "status": "active"
      },
      {
-      "content": "हरी नकदी पेटी की चाबी मेरी जेब में है।",
-      "status": "active"
+      "content": "हरे कैश बॉक्स की चाबी ऊपर वाली दराज़ में है।",
+      "status": "deleted"
      }
     ]
    },

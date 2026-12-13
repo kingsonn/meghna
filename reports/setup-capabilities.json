@@ -9,12 +9,12 @@
       {
         "index": 1,
         "said": "Good morning!",
-        "reply": "Good morning! Tell me a few items to stock—name, quantity, and price per unit. You can also show them with the camera.",
+        "reply": "Good morning! Tell me a few items for the shelf—their names, quantities and prices. You can also show them with the camera.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 4291,
+        "ms": 2941,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -29,7 +29,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2400,
+        "ms": 2376,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -39,22 +39,22 @@
       {
         "index": 3,
         "said": "[photo: shelf]",
-        "reply": "I can see two items in the photo. 1/2 What is the price of HIGH IN FIBRE Poha? For example 'twenty rupees'.",
+        "reply": "I can see two items in the photo. 1/2 What is the price of Sampann HIGH IN FIBRE Poha? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 21037,
+        "ms": 3527,
         "queue": [
           {
-            "name": "HIGH IN FIBRE Poha",
+            "name": "Sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -72,22 +72,22 @@
       {
         "index": 4,
         "said": "45 rupees",
-        "reply": "2/2 What is the price of SANDWICH SUPREME? For example 'twenty rupees'.",
+        "reply": "2/2 What is the price of moody SANDWICH SUPREME Soft & Tasty? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 21,
+        "ms": 34,
         "queue": [
           {
-            "name": "HIGH IN FIBRE Poha",
+            "name": "Sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4500,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -105,22 +105,22 @@
       {
         "index": 5,
         "said": "40 rupees",
-        "reply": "Shall I add: HIGH IN FIBRE Poha one packet ₹45, SANDWICH SUPREME one packet ₹40? Say yes.",
+        "reply": "Shall I add: Sampann HIGH IN FIBRE Poha one packet ₹45, moody SANDWICH SUPREME Soft & Tasty one packet ₹40?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 23,
+        "ms": 32,
         "queue": [
           {
-            "name": "HIGH IN FIBRE Poha",
+            "name": "Sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4500,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4000,
@@ -140,7 +140,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 63,
+        "ms": 93,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -150,12 +150,12 @@
       {
         "index": 7,
         "said": "Open the shop now.",
-        "reply": "The list has two items. Shall I open the shop? Say yes and we start selling.",
+        "reply": "The list has two items. Shall I open the shop?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2283,
+        "ms": 1846,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -170,7 +170,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 36,
+        "ms": 50,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -181,13 +181,13 @@
     "final": {
       "products": [
         {
-          "name": "HIGH IN FIBRE Poha",
+          "name": "Sampann HIGH IN FIBRE Poha",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 4500
         },
         {
-          "name": "SANDWICH SUPREME",
+          "name": "moody SANDWICH SUPREME Soft & Tasty",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 4000
@@ -207,12 +207,12 @@
       {
         "index": 1,
         "said": "नमस्ते, दुकान सेट करनी है।",
-        "reply": "नमस्ते! दुकान शुरू करने के लिए पहले सामान बताइए—क्या है, कितनी मात्रा है और प्रति इकाई दाम क्या है।",
+        "reply": "नमस्ते! पहले दुकान का सामान बताइए—क्या है, कितनी मात्रा में है और प्रति यूनिट दाम क्या है। सामान बोलकर बता सकते हैं या कैमरे से दिखा सकते हैं।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 2599,
+        "ms": 2921,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -227,7 +227,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2317,
+        "ms": 1712,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -237,22 +237,22 @@
       {
         "index": 3,
         "said": "[photo: shelf]",
-        "reply": "फोटो में दो सामान दिखा। 1/2 TATA Sampann Poha का दाम क्या है? जैसे 'बीस रुपये'।",
+        "reply": "फोटो में दो सामान दिखा। 1/2 sampann HIGH IN FIBRE Poha का दाम क्या है? जैसे 'बीस रुपये'।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 11299,
+        "ms": 2802,
         "queue": [
           {
-            "name": "TATA Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "mo… SANDWICH SUPRE… Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -270,22 +270,22 @@
       {
         "index": 4,
         "said": "पैंतालीस रुपये",
-        "reply": "2/2 modern SANDWICH SUPREME का दाम क्या है? जैसे 'बीस रुपये'।",
+        "reply": "2/2 mo… SANDWICH SUPRE… Soft & Tasty का दाम क्या है? जैसे 'बीस रुपये'।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 18,
+        "ms": 33,
         "queue": [
           {
-            "name": "TATA Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4500,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "mo… SANDWICH SUPRE… Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -303,22 +303,22 @@
       {
         "index": 5,
         "said": "चालीस रुपये",
-        "reply": "ये जोड़ दूं: TATA Sampann Poha एक packet ₹45, modern SANDWICH SUPREME एक packet ₹40? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: sampann HIGH IN FIBRE Poha एक packet ₹45, mo… SANDWICH SUPRE… Soft & Tasty एक packet ₹40?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 21,
+        "ms": 25,
         "queue": [
           {
-            "name": "TATA Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4500,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "mo… SANDWICH SUPRE… Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4000,
@@ -338,7 +338,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 38,
+        "ms": 54,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -348,12 +348,12 @@
       {
         "index": 7,
         "said": "दुकान खोल दो।",
-        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2313,
+        "ms": 3064,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -368,7 +368,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 31,
+        "ms": 32,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -379,13 +379,13 @@
     "final": {
       "products": [
         {
-          "name": "TATA Sampann Poha",
+          "name": "sampann HIGH IN FIBRE Poha",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 4500
         },
         {
-          "name": "modern SANDWICH SUPREME",
+          "name": "mo… SANDWICH SUPRE… Soft & Tasty",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 4000
@@ -410,7 +410,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2722,
+        "ms": 2197,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -420,22 +420,22 @@
       {
         "index": 2,
         "said": "[photo: shelf]",
-        "reply": "फोटोत दोन वस्तू दिसल्या. 1/2 Sampann Poha चा भाव काय? जसं 'वीस रुपये'.",
+        "reply": "फोटोत दोन वस्तू दिसल्या. 1/2 sampann HIGH IN FIBRE Poha चा भाव काय? जसं 'वीस रुपये'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 9848,
+        "ms": 3449,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "mojo SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -453,22 +453,22 @@
       {
         "index": 3,
         "said": "एक पुडी वाचता नाही, ती काय आहे मला माहीत नाही.",
-        "reply": "2/3 modern SANDWICH SUPREME चा भाव काय? जसं 'वीस रुपये'.",
+        "reply": "2/3 mojo SANDWICH SUPREME Soft & Tasty चा भाव काय? जसं 'वीस रुपये'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 4076,
+        "ms": 2401,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 100,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "mojo SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -493,15 +493,15 @@
       {
         "index": 4,
         "said": "ती काढून टाका.",
-        "reply": "modern SANDWICH SUPREME काढले. 2/2 पुडी वाचता नाही चा भाव काय? जसं 'वीस रुपये'.",
+        "reply": "mojo SANDWICH SUPREME Soft & Tasty काढले. 2/2 पुडी वाचता नाही चा भाव काय? जसं 'वीस रुपये'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 18,
+        "ms": 25,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 100,
@@ -526,15 +526,15 @@
       {
         "index": 5,
         "said": "पन्नास रुपये",
-        "reply": "हे जोडू का: Sampann Poha एक packet ₹1, पुडी वाचता नाही एक pc ₹50? 'हो' म्हणा.",
+        "reply": "हे जोडू का: sampann HIGH IN FIBRE Poha एक packet ₹1, पुडी वाचता नाही एक pc ₹50?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 25,
+        "ms": 26,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 100,
@@ -556,15 +556,15 @@
       {
         "index": 6,
         "said": "चाळीस रुपये",
-        "reply": "भाव कळला; पण पुडीचं नाव माहीत नसल्याने ती नोंदवू शकत नाही. तिचं नाव सांगा किंवा ती यादीतून काढू का?",
+        "reply": "यादीत आत्ता दोन वस्तू आहेत.",
         "status": "answer",
-        "tool": null,
+        "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 12099,
+        "ms": 3804,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 100,
@@ -591,7 +591,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 45,
+        "ms": 40,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -601,12 +601,12 @@
       {
         "index": 8,
         "said": "हो, दुकान उघडा.",
-        "reply": "यादीत दोन वस्तू आहेत. दुकान सुरू करू का? 'हो' म्हणा म्हणजे विक्री सुरू करू.",
+        "reply": "यादीत दोन वस्तू आहेत. दुकान सुरू करू का?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2495,
+        "ms": 1471,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -621,7 +621,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 28,
+        "ms": 39,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -632,7 +632,7 @@
     "final": {
       "products": [
         {
-          "name": "Sampann Poha",
+          "name": "sampann HIGH IN FIBRE Poha",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 100
@@ -663,7 +663,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3574,
+        "ms": 3224,
         "queue": [
           {
             "name": "milk packet",
@@ -682,7 +682,7 @@
           {
             "name": "egg tray",
             "quantity": 20,
-            "unit": "tray",
+            "unit": "pc",
             "price_paise": 0,
             "pack": null
           },
@@ -710,7 +710,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 22,
+        "ms": 21,
         "queue": [
           {
             "name": "milk packet",
@@ -729,7 +729,7 @@
           {
             "name": "egg tray",
             "quantity": 20,
-            "unit": "tray",
+            "unit": "pc",
             "price_paise": 0,
             "pack": null
           },
@@ -757,7 +757,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 23,
+        "ms": 18,
         "queue": [
           {
             "name": "milk packet",
@@ -776,7 +776,7 @@
           {
             "name": "egg tray",
             "quantity": 20,
-            "unit": "tray",
+            "unit": "pc",
             "price_paise": 0,
             "pack": null
           },
@@ -804,7 +804,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 20,
+        "ms": 18,
         "queue": [
           {
             "name": "milk packet",
@@ -823,7 +823,7 @@
           {
             "name": "egg tray",
             "quantity": 20,
-            "unit": "tray",
+            "unit": "pc",
             "price_paise": 9000,
             "pack": null
           },
@@ -846,7 +846,7 @@
       {
         "index": 5,
         "said": "250 rupees",
-        "reply": "ये जोड़ दूं: milk packet दस packet ₹60, bread 15 pc ₹45, egg tray 20 tray ₹90, butter पांच pc ₹250? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: milk packet दस packet ₹60, bread 15 pc ₹45, egg tray 20 pc ₹90, butter पांच pc ₹250?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
@@ -870,7 +870,7 @@
           {
             "name": "egg tray",
             "quantity": 20,
-            "unit": "tray",
+            "unit": "pc",
             "price_paise": 9000,
             "pack": null
           },
@@ -895,7 +895,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 51,
+        "ms": 60,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -905,12 +905,12 @@
       {
         "index": 7,
         "said": "Haan",
-        "reply": "बताइए, किसको क्या बेचना है?",
-        "status": "answer",
-        "tool": null,
+        "reply": "दुकान खोल दूँ?",
+        "status": "needs_confirmation",
+        "tool": "open_shop",
         "code": null,
         "camera": null,
-        "ms": 3862,
+        "ms": 4429,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -935,7 +935,7 @@
         {
           "name": "egg tray",
           "quantity": 20,
-          "unit": "tray",
+          "unit": "pc",
           "price_paise": 9000
         },
         {
@@ -964,7 +964,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 4252,
+        "ms": 4593,
         "queue": [
           {
             "name": "sugar",
@@ -1004,7 +1004,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 22,
+        "ms": 21,
         "queue": [
           {
             "name": "sugar",
@@ -1044,7 +1044,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 6581,
+        "ms": 1848,
         "queue": [
           {
             "name": "sugar",
@@ -1084,7 +1084,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 26,
+        "ms": 25,
         "queue": [
           {
             "name": "sugar",
@@ -1124,7 +1124,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 6691,
+        "ms": 2182,
         "queue": [
           {
             "name": "sugar",
@@ -1164,7 +1164,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 20,
+        "ms": 26,
         "queue": [
           {
             "name": "sugar",
@@ -1199,12 +1199,12 @@
       {
         "index": 7,
         "said": "160 rupees a litre",
-        "reply": "Shall I add: sugar ten pc ₹45, tea powder two pc ₹400, cooking oil five litre ₹160? Say yes.",
+        "reply": "Shall I add: sugar ten pc ₹45, tea powder two pc ₹400, cooking oil five litre ₹160?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 6938,
+        "ms": 2341,
         "queue": [
           {
             "name": "sugar",
@@ -1241,7 +1241,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 74,
+        "ms": 51,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1251,12 +1251,12 @@
       {
         "index": 9,
         "said": "Yes",
-        "reply": "What would you like to sell?",
+        "reply": "What should I apply your yes to?",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 4226,
+        "ms": 2003,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1304,7 +1304,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2450,
+        "ms": 1615,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -1314,22 +1314,22 @@
       {
         "index": 2,
         "said": "[photo: shelf]",
-        "reply": "फोटो में दो सामान दिखा। 1/2 Poha का दाम क्या है? जैसे 'बीस रुपये'।",
+        "reply": "फोटो में दो सामान दिखा। 1/2 Sampann Poha का दाम क्या है? जैसे 'बीस रुपये'।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 8156,
+        "ms": 2792,
         "queue": [
           {
-            "name": "Poha",
+            "name": "Sampann Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "Modern Sandwich Supreme",
+            "name": "moore SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -1347,15 +1347,15 @@
       {
         "index": 3,
         "said": "मेरा चश्मा भी आ गया है उसमें, उसे हटा दो।",
-        "reply": "Poha हटा दिया। Modern Sandwich Supreme का दाम क्या है? जैसे 'बीस रुपये'।",
+        "reply": "Sampann Poha हटा दिया। moore SANDWICH SUPREME Soft & Tasty का दाम क्या है? जैसे 'बीस रुपये'।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 17,
+        "ms": 21,
         "queue": [
           {
-            "name": "Modern Sandwich Supreme",
+            "name": "moore SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -1373,15 +1373,15 @@
       {
         "index": 4,
         "said": "पचास रुपये",
-        "reply": "ये जोड़ दूं: Modern Sandwich Supreme एक packet ₹50? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: moore SANDWICH SUPREME Soft & Tasty एक packet ₹50?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 19,
+        "ms": 21,
         "queue": [
           {
-            "name": "Modern Sandwich Supreme",
+            "name": "moore SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 5000,
@@ -1396,15 +1396,15 @@
       {
         "index": 5,
         "said": "अरे नहीं, पोहा का रेट 60 रुपये कर दो।",
-        "reply": "Modern Sandwich Supreme का दाम ₹60 कर दिया। ये जोड़ दूं: Modern Sandwich Supreme एक packet ₹60? 'हाँ' कहिए।",
+        "reply": "moore SANDWICH SUPREME Soft & Tasty का दाम ₹60 कर दिया। ये जोड़ दूं: moore SANDWICH SUPREME Soft & Tasty एक packet ₹60?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 23,
+        "ms": 29,
         "queue": [
           {
-            "name": "Modern Sandwich Supreme",
+            "name": "moore SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 6000,
@@ -1419,15 +1419,15 @@
       {
         "index": 6,
         "said": "बस, सेव कर दो और दुकान खोल दो।",
-        "reply": "सूची में एक सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में एक सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 20,
+        "ms": 26,
         "queue": [
           {
-            "name": "Modern Sandwich Supreme",
+            "name": "moore SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 6000,
@@ -1447,7 +1447,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 35,
+        "ms": 40,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1458,7 +1458,7 @@
     "final": {
       "products": [
         {
-          "name": "Modern Sandwich Supreme",
+          "name": "moore SANDWICH SUPREME Soft & Tasty",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 6000
@@ -1472,18 +1472,20 @@
     "id": "c07_pack_unit_conversion",
     "capability": "Dozen, box of 24 and kg are converted before they go on the shelf",
     "language": "hinglish",
-    "ok": true,
-    "problems": [],
+    "ok": false,
+    "problems": [
+      "final: quantities [48, 15] != [48, 48, 15]"
+    ],
     "turns": [
       {
         "index": 1,
         "said": "Stock set karo. 4 dozen banana 5 rupees each, 2 box juice jisme 24 pack per box hai 10 rupees each, aur 15 kilo atta 40 rupees kilo.",
-        "reply": "ये जोड़ दूं: banana 48 pc ₹5, juice 48 packet ₹10, atta 15 kg ₹40? 'हाँ' कहिए।",
-        "status": "needs_confirmation",
+        "reply": "2/3 एक box में कितने हैं? जैसे 'बारह बोतल'।",
+        "status": "answer",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 4625,
+        "ms": 2129,
         "queue": [
           {
             "name": "banana",
@@ -1494,10 +1496,10 @@
           },
           {
             "name": "juice",
-            "quantity": 48,
-            "unit": "packet",
+            "quantity": 2,
+            "unit": "pc",
             "price_paise": 1000,
-            "pack": null
+            "pack": "box"
           },
           {
             "name": "atta",
@@ -1507,7 +1509,10 @@
             "pack": null
           }
         ],
-        "ask": null,
+        "ask": {
+          "item": 1,
+          "field": "pack"
+        },
         "shop_open": false,
         "products": 0,
         "problems": []
@@ -1515,12 +1520,12 @@
       {
         "index": 2,
         "said": "Bas save karo aur dukaan khol do.",
-        "reply": "सूची में तीन सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 21,
+        "ms": 23,
         "queue": [
           {
             "name": "banana",
@@ -1531,10 +1536,10 @@
           },
           {
             "name": "juice",
-            "quantity": 48,
-            "unit": "packet",
+            "quantity": 2,
+            "unit": "pc",
             "price_paise": 1000,
-            "pack": null
+            "pack": "box"
           },
           {
             "name": "atta",
@@ -1544,7 +1549,10 @@
             "pack": null
           }
         ],
-        "ask": null,
+        "ask": {
+          "item": 1,
+          "field": "pack"
+        },
         "shop_open": false,
         "products": 0,
         "problems": []
@@ -1552,16 +1560,16 @@
       {
         "index": 3,
         "said": "Haan",
-        "reply": "दुकान तैयार है — तीन सामान स्टॉक में। अब बोलिए, किसको क्या बेचना है?",
+        "reply": "दुकान तैयार है — दो सामान स्टॉक में। अब बोलिए, किसको क्या बेचना है?",
         "status": "saved",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 50,
+        "ms": 51,
         "queue": [],
         "ask": null,
         "shop_open": true,
-        "products": 3,
+        "products": 2,
         "problems": []
       }
     ],
@@ -1572,12 +1580,6 @@
           "quantity": 48,
           "unit": "pc",
           "price_paise": 500
-        },
-        {
-          "name": "juice",
-          "quantity": 48,
-          "unit": "packet",
-          "price_paise": 1000
         },
         {
           "name": "atta",
@@ -1600,12 +1602,12 @@
       {
         "index": 1,
         "said": "Good morning! My shop is called Sai Krupa General Store. Add 20 cola bottles at 20 rupees, 15 lemon soda bottles at 20 rupees, and 10 chips packets at 30 rupees.",
-        "reply": "Shall I add: cola 20 bottle ₹20, lemon soda 15 bottle ₹20, chips ten packet ₹30? Say yes. The shop is now called Sai Krupa General Store.",
+        "reply": "Shall I add: cola 20 bottle ₹20, lemon soda 15 bottle ₹20, chips ten packet ₹30? The shop is now called Sai Krupa General Store.",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 4816,
+        "ms": 2446,
         "queue": [
           {
             "name": "cola",
@@ -1637,12 +1639,12 @@
       {
         "index": 2,
         "said": "Remove the chips.",
-        "reply": "Removed chips. Shall I add: cola 20 bottle ₹20, lemon soda 15 bottle ₹20? Say yes.",
+        "reply": "Removed chips. Shall I add: cola 20 bottle ₹20, lemon soda 15 bottle ₹20?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 24,
+        "ms": 28,
         "queue": [
           {
             "name": "cola",
@@ -1672,7 +1674,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 55,
+        "ms": 64,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1682,12 +1684,12 @@
       {
         "index": 4,
         "said": "Yes",
-        "reply": "What would you like me to do next?",
+        "reply": "What should I apply that yes to?",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 6063,
+        "ms": 2030,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1729,7 +1731,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 2363,
+        "ms": 2109,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -1739,12 +1741,12 @@
       {
         "index": 2,
         "said": "अभी सामान लगाते हैं। 10 बिस्किट पैकेट 20 रुपये, 5 नमकीन पैकेट 30 रुपये डाल दो।",
-        "reply": "ये जोड़ दूं: बिस्किट दस packet ₹20, नमकीन पांच packet ₹30? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: बिस्किट दस packet ₹20, नमकीन पांच packet ₹30?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3286,
+        "ms": 2568,
         "queue": [
           {
             "name": "बिस्किट",
@@ -1769,12 +1771,12 @@
       {
         "index": 3,
         "said": "सब सेव कर दो और दुकान खोल दो।",
-        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 32,
+        "ms": 22,
         "queue": [
           {
             "name": "बिस्किट",
@@ -1804,7 +1806,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 51,
+        "ms": 37,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1846,7 +1848,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2273,
+        "ms": 1760,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -1856,12 +1858,12 @@
       {
         "index": 2,
         "said": "ठीक आहे, बोलून सांगतो. 20 साबण 35 रुपये, 10 शॅम्पू 65 रुपये.",
-        "reply": "हे जोडू का: साबण 20 pc ₹35, शॅम्पू दहा pc ₹65? 'हो' म्हणा.",
+        "reply": "हे जोडू का: साबण 20 pc ₹35, शॅम्पू दहा pc ₹65?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3390,
+        "ms": 1878,
         "queue": [
           {
             "name": "साबण",
@@ -1891,7 +1893,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 59,
+        "ms": 81,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1901,12 +1903,12 @@
       {
         "index": 4,
         "said": "हो",
-        "reply": "काय विकायचं आहे आणि कोणासाठी?",
+        "reply": "कशासाठी हो म्हणताय? दुकान आधीच उघडं आहे.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 5375,
+        "ms": 2237,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -1948,7 +1950,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 3043,
+        "ms": 1642,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -1958,22 +1960,22 @@
       {
         "index": 2,
         "said": "[photo: shelf]",
-        "reply": "I can see two items in the photo. 1/2 What is the price of Sampann Poha? For example 'twenty rupees'.",
+        "reply": "I can see two items in the photo. 1/2 What is the price of sampann HIGH IN FIBRE Poha? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 7797,
+        "ms": 2763,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "modern SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -1991,22 +1993,22 @@
       {
         "index": 3,
         "said": "60 rupees",
-        "reply": "2/2 What is the price of modern SANDWICH SUPREME? For example 'twenty rupees'.",
+        "reply": "2/2 What is the price of modern SANDWICH SUPREME Soft & Tasty? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 20,
+        "ms": 31,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 6000,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "modern SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -2024,22 +2026,22 @@
       {
         "index": 4,
         "said": "45 rupees",
-        "reply": "Shall I add: Sampann Poha one packet ₹60, modern SANDWICH SUPREME one packet ₹45? Say yes.",
+        "reply": "Shall I add: sampann HIGH IN FIBRE Poha one packet ₹60, modern SANDWICH SUPREME Soft & Tasty one packet ₹45?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 18,
+        "ms": 27,
         "queue": [
           {
-            "name": "Sampann Poha",
+            "name": "sampann HIGH IN FIBRE Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 6000,
             "pack": null
           },
           {
-            "name": "modern SANDWICH SUPREME",
+            "name": "modern SANDWICH SUPREME Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 4500,
@@ -2059,7 +2061,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 42,
+        "ms": 57,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2069,12 +2071,12 @@
       {
         "index": 6,
         "said": "Open the shop now.",
-        "reply": "The list has two items. Shall I open the shop? Say yes and we start selling.",
+        "reply": "The list has two items. Shall I open the shop?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2273,
+        "ms": 1756,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2089,7 +2091,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 33,
+        "ms": 43,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2100,13 +2102,13 @@
     "final": {
       "products": [
         {
-          "name": "Sampann Poha",
+          "name": "sampann HIGH IN FIBRE Poha",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 6000
         },
         {
-          "name": "modern SANDWICH SUPREME",
+          "name": "modern SANDWICH SUPREME Soft & Tasty",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 4500
@@ -2126,12 +2128,12 @@
       {
         "index": 1,
         "said": "गुड मॉर्निंग, 15 साबुन 35 रुपये डाल दो।",
-        "reply": "ये जोड़ दूं: साबुन 15 pc ₹35? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: साबुन 15 pc ₹35?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 2936,
+        "ms": 1916,
         "queue": [
           {
             "name": "साबुन",
@@ -2151,10 +2153,10 @@
         "said": "अभी कितने आइटम हैं मेरे पास?",
         "reply": "सूची में अभी एक सामान हैं।",
         "status": "answer",
-        "tool": "setup_add_stock",
+        "tool": "setup_status",
         "code": null,
         "camera": null,
-        "ms": 8553,
+        "ms": 3213,
         "queue": [
           {
             "name": "साबुन",
@@ -2172,12 +2174,12 @@
       {
         "index": 3,
         "said": "5 शैम्पू 120 रुपये भी डाल दो।",
-        "reply": "ये जोड़ दूं: साबुन 15 pc ₹35, शैम्पू पांच pc ₹120? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: साबुन 15 pc ₹35, शैम्पू पांच pc ₹120?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 4025,
+        "ms": 3502,
         "queue": [
           {
             "name": "साबुन",
@@ -2202,12 +2204,12 @@
       {
         "index": 4,
         "said": "अब ऐसे 20 आइटम और चाहिए, बाद में डालूंगा। सेव कर दो।",
-        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 20,
+        "ms": 37,
         "queue": [
           {
             "name": "साबुन",
@@ -2237,7 +2239,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 37,
+        "ms": 58,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2247,12 +2249,12 @@
       {
         "index": 6,
         "said": "दुकान खोल दो।",
-        "reply": "दुकान खोल दूँ? 'हाँ' कहिए।",
+        "reply": "दुकान खोल दूँ?",
         "status": "needs_confirmation",
         "tool": "open_shop",
         "code": null,
         "camera": null,
-        "ms": 2684,
+        "ms": 3228,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2267,7 +2269,7 @@
         "tool": "open_shop",
         "code": null,
         "camera": null,
-        "ms": 16,
+        "ms": 17,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2304,12 +2306,12 @@
       {
         "index": 1,
         "said": "10 jam jar 65 rupees add karo.",
-        "reply": "ये जोड़ दूं: jam jar दस pc ₹65? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: jam jar दस pc ₹65?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3153,
+        "ms": 1789,
         "queue": [
           {
             "name": "jam jar",
@@ -2327,12 +2329,12 @@
       {
         "index": 2,
         "said": "Photo mein 6 aur jam jar nikle, woh bhi add karo.",
-        "reply": "ये जोड़ दूं: jam jar 16 pc ₹65? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: jam jar 16 pc ₹65?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 6790,
+        "ms": 5706,
         "queue": [
           {
             "name": "jam jar",
@@ -2355,7 +2357,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 43,
+        "ms": 44,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2365,12 +2367,12 @@
       {
         "index": 4,
         "said": "Haan",
-        "reply": "सूची में एक सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में एक सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 11679,
+        "ms": 1769,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2385,7 +2387,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 4196,
+        "ms": 1755,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2400,7 +2402,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 38,
+        "ms": 34,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2431,12 +2433,12 @@
       {
         "index": 1,
         "said": "Hello! Add 20 kg Sabudana at 75 rupees per kg, and note that customers also call it Sago. Also add 15 kg Groundnuts at 120 rupees per kg.",
-        "reply": "Shall I add: Sabudana 20 kg ₹75, Groundnuts 15 kg ₹120? Say yes.",
+        "reply": "Shall I add: Sabudana 20 kg ₹75, Groundnuts 15 kg ₹120?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 2904,
+        "ms": 2113,
         "queue": [
           {
             "name": "Sabudana",
@@ -2466,7 +2468,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 69,
+        "ms": 63,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2476,12 +2478,12 @@
       {
         "index": 3,
         "said": "Yes",
-        "reply": "What should I add or sell?",
+        "reply": "What should I apply that yes to?",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 2874,
+        "ms": 3287,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2518,12 +2520,12 @@
       {
         "index": 1,
         "said": "30 ग्रीन टी पैकेट 140 रुपये और 20 ब्लैक टी पैकेट 180 रुपये डाल दो।",
-        "reply": "ये जोड़ दूं: ग्रीन टी 30 packet ₹140, ब्लैक टी 20 packet ₹180? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: ग्रीन टी 30 packet ₹140, ब्लैक टी 20 packet ₹180?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3234,
+        "ms": 2276,
         "queue": [
           {
             "name": "ग्रीन टी",
@@ -2553,7 +2555,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 17,
+        "ms": 18,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2563,12 +2565,12 @@
       {
         "index": 3,
         "said": "ठीक है, 25 ग्रीन टी 150 रुपये और 10 ब्लैक टी 200 रुपये डाल दो।",
-        "reply": "ये जोड़ दूं: ग्रीन टी 25 packet ₹150, ब्लैक टी दस packet ₹200? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: ग्रीन टी 25 packet ₹150, ब्लैक टी दस packet ₹200?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3742,
+        "ms": 2141,
         "queue": [
           {
             "name": "ग्रीन टी",
@@ -2593,12 +2595,12 @@
       {
         "index": 4,
         "said": "सेव कर दो और दुकान खोल दो।",
-        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं? 'हाँ' कहिए तो बिक्री शुरू करें।",
+        "reply": "सूची में दो सामान हैं। दुकान शुरू कर दूं?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 33,
+        "ms": 25,
         "queue": [
           {
             "name": "ग्रीन टी",
@@ -2628,7 +2630,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 58,
+        "ms": 48,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2665,18 +2667,18 @@
       {
         "index": 1,
         "said": "गुड मॉर्निंग, अॅड ... 25 रुपये, आणि 10 बाटली मध.",
-        "reply": "1/2 मध चा भाव काय? जसं 'वीस रुपये'.",
+        "reply": "2/2 अॅड किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'.",
         "status": "answer",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 5371,
+        "ms": 2376,
         "queue": [
           {
             "name": "मध",
             "quantity": 10,
             "unit": "बाटली",
-            "price_paise": 0,
+            "price_paise": 2500,
             "pack": null
           },
           {
@@ -2688,8 +2690,8 @@
           }
         ],
         "ask": {
-          "item": 0,
-          "field": "price"
+          "item": 1,
+          "field": "quantity"
         },
         "shop_open": false,
         "products": 0,
@@ -2698,17 +2700,17 @@
       {
         "index": 2,
         "said": "मध 200 रुपये बाटली.",
-        "reply": "हे जोडू का: मध दहा bottle ₹200, अॅड 200 bottle ₹25? 'हो' म्हणा.",
+        "reply": "हे जोडू का: मध दहा बाटली ₹200, अॅड 200 bottle ₹25?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3673,
+        "ms": 1899,
         "queue": [
           {
             "name": "मध",
             "quantity": 10,
-            "unit": "bottle",
+            "unit": "बाटली",
             "price_paise": 20000,
             "pack": null
           },
@@ -2733,7 +2735,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 34,
+        "ms": 38,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2743,12 +2745,12 @@
       {
         "index": 4,
         "said": "हो",
-        "reply": "आणखी माल सांगायचा आहे का, की शेल्फ तयार आहे?",
-        "status": "answer",
-        "tool": null,
+        "reply": "यादीत दोन वस्तू आहेत. दुकान सुरू करू का?",
+        "status": "needs_confirmation",
+        "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 5169,
+        "ms": 2267,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2758,12 +2760,12 @@
       {
         "index": 5,
         "said": "आता दुकान उघडा.",
-        "reply": "यादीत दोन वस्तू आहेत. दुकान सुरू करू का? 'हो' म्हणा म्हणजे विक्री सुरू करू.",
-        "status": "needs_confirmation",
-        "tool": "setup_finish",
+        "reply": "समजले नाही. असे म्हणा: 'दोन किलो साखर विकली', किंवा 'आजचा हिशोब सांगा'.",
+        "status": "answer",
+        "tool": null,
         "code": null,
         "camera": null,
-        "ms": 4273,
+        "ms": 1991,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2778,7 +2780,7 @@
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 26,
+        "ms": 28,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2791,7 +2793,7 @@
         {
           "name": "मध",
           "quantity": 10,
-          "unit": "bottle",
+          "unit": "बाटली",
           "price_paise": 20000
         },
         {
@@ -2820,7 +2822,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2328,
+        "ms": 1748,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2830,22 +2832,22 @@
       {
         "index": 2,
         "said": "[photo: shelf]",
-        "reply": "I can see two items in the photo. 1/2 What is the price of Tata Sampann Poha? For example 'twenty rupees'.",
+        "reply": "I can see two items in the photo. 1/2 What is the price of sampann Poha? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 10065,
+        "ms": 2544,
         "queue": [
           {
-            "name": "Tata Sampann Poha",
+            "name": "sampann Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moore SANDWICH SPREAD Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -2863,22 +2865,22 @@
       {
         "index": 3,
         "said": "210 rupees",
-        "reply": "2/2 What is the price of SANDWICH SUPREME? For example 'twenty rupees'.",
+        "reply": "2/2 What is the price of moore SANDWICH SPREAD Soft & Tasty? For example 'twenty rupees'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 24,
+        "ms": 31,
         "queue": [
           {
-            "name": "Tata Sampann Poha",
+            "name": "sampann Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 21000,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moore SANDWICH SPREAD Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -2896,22 +2898,22 @@
       {
         "index": 4,
         "said": "230 rupees",
-        "reply": "Shall I add: Tata Sampann Poha one packet ₹210, SANDWICH SUPREME one packet ₹230? Say yes.",
+        "reply": "Shall I add: sampann Poha one packet ₹210, moore SANDWICH SPREAD Soft & Tasty one packet ₹230?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 21,
+        "ms": 22,
         "queue": [
           {
-            "name": "Tata Sampann Poha",
+            "name": "sampann Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 21000,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moore SANDWICH SPREAD Soft & Tasty",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 23000,
@@ -2931,7 +2933,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 36,
+        "ms": 41,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -2941,12 +2943,12 @@
       {
         "index": 6,
         "said": "By voice, also add 25 cream biscuit packets at 30 rupees.",
-        "reply": "Shall I add: cream biscuit 25 packet ₹30? Say yes.",
+        "reply": "Shall I add: cream biscuit 25 packet ₹30?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3001,
+        "ms": 2014,
         "queue": [
           {
             "name": "cream biscuit",
@@ -2969,7 +2971,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 38,
+        "ms": 56,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2979,12 +2981,12 @@
       {
         "index": 8,
         "said": "Yes",
-        "reply": "Alright, the shop is open. What would you like to sell?",
+        "reply": "I did not catch that. Say it once more.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 5414,
+        "ms": 4837,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -2995,13 +2997,13 @@
     "final": {
       "products": [
         {
-          "name": "Tata Sampann Poha",
+          "name": "sampann Poha",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 21000
         },
         {
-          "name": "SANDWICH SUPREME",
+          "name": "moore SANDWICH SPREAD Soft & Tasty",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 23000
@@ -3027,12 +3029,12 @@
       {
         "index": 1,
         "said": "Namaste, dukaan shuru karni hai.",
-        "reply": "नमस्ते! दुकान शुरू करने के लिए पहले सामान बताइए—क्या है, कितनी मात्रा है और प्रति इकाई दाम क्या है?",
+        "reply": "पहले कुछ सामान बताइए — नाम, मात्रा और दाम। तभी दुकान शुरू कर सकती हूँ।",
         "status": "answer",
-        "tool": null,
+        "tool": "setup_status",
         "code": null,
         "camera": null,
-        "ms": 2288,
+        "ms": 8731,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3042,12 +3044,12 @@
       {
         "index": 2,
         "said": "Bolkar likhwata hoon. 12 sabun 40 rupaye, aur 15 shampoo bottle add karo.",
-        "reply": "2/2 shampoo bottle का दाम क्या है? जैसे 'बीस रुपये'।",
+        "reply": "2/2 shampoo का दाम क्या है? जैसे 'बीस रुपये'।",
         "status": "answer",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 4013,
+        "ms": 3409,
         "queue": [
           {
             "name": "sabun",
@@ -3057,7 +3059,7 @@
             "pack": null
           },
           {
-            "name": "shampoo bottle",
+            "name": "shampoo",
             "quantity": 15,
             "unit": "bottle",
             "price_paise": 0,
@@ -3075,12 +3077,12 @@
       {
         "index": 3,
         "said": "65 rupees.",
-        "reply": "ये जोड़ दूं: sabun 12 pc ₹40, shampoo bottle 15 bottle ₹65? 'हाँ' कहिए।",
+        "reply": "ये जोड़ दूं: sabun 12 pc ₹40, shampoo 15 bottle ₹65?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3512,
+        "ms": 1843,
         "queue": [
           {
             "name": "sabun",
@@ -3090,7 +3092,7 @@
             "pack": null
           },
           {
-            "name": "shampoo bottle",
+            "name": "shampoo",
             "quantity": 15,
             "unit": "bottle",
             "price_paise": 6500,
@@ -3110,7 +3112,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 42,
+        "ms": 63,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -3120,12 +3122,12 @@
       {
         "index": 5,
         "said": "हाँ",
-        "reply": "हाँ किस बात के लिए? बताइए, अब क्या करना है?",
+        "reply": "हाँ किस बात के लिए? अभी कोई बात पढ़कर पुष्टि के लिए नहीं रखी है।",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 3564,
+        "ms": 2807,
         "queue": [],
         "ask": null,
         "shop_open": true,
@@ -3142,7 +3144,7 @@
           "price_paise": 4000
         },
         {
-          "name": "shampoo bottle",
+          "name": "shampoo",
           "quantity": 15,
           "unit": "bottle",
           "price_paise": 6500
@@ -3167,7 +3169,7 @@
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 2553,
+        "ms": 2819,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3177,22 +3179,22 @@
       {
         "index": 2,
         "said": "[photo: shelf]",
-        "reply": "फोटोत दोन वस्तू दिसल्या. 1/2 Poha चा भाव काय? जसं 'वीस रुपये'.",
+        "reply": "फोटोत दोन वस्तू दिसल्या. 1/2 sampann Poha चा भाव काय? जसं 'वीस रुपये'.",
         "status": "answer",
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 9498,
+        "ms": 2665,
         "queue": [
           {
-            "name": "Poha",
+            "name": "sampann Poha",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 0,
@@ -3210,29 +3212,39 @@
       {
         "index": 3,
         "said": "55 रुपये, आणि पोहा 6 पॅकेट आहेत, 3 नाही.",
-        "reply": "हे जोडू का: Poha सहा packet ₹55, SANDWICH SUPREME एक packet ₹55? 'हो' म्हणा.",
-        "status": "needs_confirmation",
-        "tool": "setup_add_stock",
+        "reply": "3/3 सँडविच सुप्रीम चा भाव काय? जसं 'वीस रुपये'.",
+        "status": "answer",
+        "tool": null,
         "code": null,
         "camera": null,
-        "ms": 2946,
+        "ms": 2573,
         "queue": [
           {
-            "name": "Poha",
+            "name": "sampann Poha",
             "quantity": 6,
             "unit": "packet",
             "price_paise": 5500,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 5500,
             "pack": null
+          },
+          {
+            "name": "सँडविच सुप्रीम",
+            "quantity": 1,
+            "unit": "packet",
+            "price_paise": 0,
+            "pack": null
           }
         ],
-        "ask": null,
+        "ask": {
+          "item": 2,
+          "field": "price"
+        },
         "shop_open": false,
         "products": 0,
         "problems": []
@@ -3240,25 +3252,32 @@
       {
         "index": 4,
         "said": "20 रुपये",
-        "reply": "काहीतरी चूक झाली, नोंद झाली नाही. पुन्हा सांगा.",
-        "status": "error",
+        "reply": "हे जोडू का: sampann Poha सहा packet ₹55, moody SANDWICH SUPREME एक packet ₹55, सँडविच सुप्रीम एक packet ₹20?",
+        "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 2792,
+        "ms": 24,
         "queue": [
           {
-            "name": "Poha",
+            "name": "sampann Poha",
             "quantity": 6,
             "unit": "packet",
             "price_paise": 5500,
             "pack": null
           },
           {
-            "name": "SANDWICH SUPREME",
+            "name": "moody SANDWICH SUPREME",
             "quantity": 1,
             "unit": "packet",
             "price_paise": 5500,
+            "pack": null
+          },
+          {
+            "name": "सँडविच सुप्रीम",
+            "quantity": 1,
+            "unit": "packet",
+            "price_paise": 2000,
             "pack": null
           }
         ],
@@ -3270,62 +3289,53 @@
       {
         "index": 5,
         "said": "हो, सेव्ह करा आणि उघडा.",
-        "reply": "यादीत दोन वस्तू आहेत. दुकान सुरू करू का? 'हो' म्हणा म्हणजे विक्री सुरू करू.",
-        "status": "needs_confirmation",
-        "tool": "setup_finish",
+        "reply": "जोडले — तीन वस्तू. आता एकूण तीन वस्तू यादीत आहेत. अजून माल सांगा, आणि सगळं झालं की म्हणा 'बस, सुरू कर'. दुकान तयार आहे — तीन वस्तू साठ्यात. आता सांगा, कोणाला काय विकायचं आहे?",
+        "status": "saved",
+        "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 30,
-        "queue": [
-          {
-            "name": "Poha",
-            "quantity": 6,
-            "unit": "packet",
-            "price_paise": 5500,
-            "pack": null
-          },
-          {
-            "name": "SANDWICH SUPREME",
-            "quantity": 1,
-            "unit": "packet",
-            "price_paise": 5500,
-            "pack": null
-          }
-        ],
+        "ms": 74,
+        "queue": [],
         "ask": null,
-        "shop_open": false,
-        "products": 0,
+        "shop_open": true,
+        "products": 3,
         "problems": []
       },
       {
         "index": 6,
         "said": "हो",
-        "reply": "दुकान तयार आहे — दोन वस्तू साठ्यात. आता सांगा, कोणाला काय विकायचं आहे?",
-        "status": "saved",
-        "tool": "setup_finish",
+        "reply": "आत्ता आपण दुकान तयार होत आहे मध्ये आहोत. आधी हे पूर्ण करू, मग ते करू.",
+        "status": "answer",
+        "tool": "add_catalog_batch",
         "code": null,
         "camera": null,
-        "ms": 90,
+        "ms": 2503,
         "queue": [],
         "ask": null,
         "shop_open": true,
-        "products": 2,
+        "products": 3,
         "problems": []
       }
     ],
     "final": {
       "products": [
         {
-          "name": "Poha",
+          "name": "sampann Poha",
           "quantity": 6,
           "unit": "packet",
           "price_paise": 5500
         },
         {
-          "name": "SANDWICH SUPREME",
+          "name": "moody SANDWICH SUPREME",
           "quantity": 1,
           "unit": "packet",
           "price_paise": 5500
+        },
+        {
+          "name": "सँडविच सुप्रीम",
+          "quantity": 1,
+          "unit": "packet",
+          "price_paise": 2000
         }
       ],
       "shop_open": true,
@@ -3342,12 +3352,12 @@
       {
         "index": 1,
         "said": "Good morning! Scan this.",
-        "reply": "Good morning!",
+        "reply": "Show me the shelf or the carton on the camera — I will read the names and counts.",
         "status": "answer",
         "tool": "scan_catalog",
         "code": null,
         "camera": "catalog",
-        "ms": 3877,
+        "ms": 1741,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3362,7 +3372,7 @@
         "tool": null,
         "code": null,
         "camera": null,
-        "ms": 15,
+        "ms": 18,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3372,17 +3382,17 @@
       {
         "index": 3,
         "said": "I'll just tell you by voice. Add 10 coffee jars at 160 rupees and 20 coffee pouches at 10 rupees.",
-        "reply": "Shall I add: coffee jars ten pc ₹160, coffee pouches 20 packet ₹10? Say yes.",
+        "reply": "Shall I add: coffee jars ten jar ₹160, coffee pouches 20 packet ₹10?",
         "status": "needs_confirmation",
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 3093,
+        "ms": 2452,
         "queue": [
           {
             "name": "coffee jars",
             "quantity": 10,
-            "unit": "pc",
+            "unit": "jar",
             "price_paise": 16000,
             "pack": null
           },
@@ -3407,7 +3417,7 @@
         "tool": "setup_add_stock",
         "code": null,
         "camera": null,
-        "ms": 60,
+        "ms": 35,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3417,12 +3427,12 @@
       {
         "index": 5,
         "said": "Yes, open the shop.",
-        "reply": "The list has two items. Shall I open the shop? Say yes and we start selling.",
+        "reply": "The list has two items. Shall I open the shop?",
         "status": "needs_confirmation",
         "tool": "setup_finish",
         "code": null,
         "camera": null,
-        "ms": 2927,
+        "ms": 2555,
         "queue": [],
         "ask": null,
         "shop_open": false,
@@ -3450,7 +3460,7 @@
         {
           "name": "coffee jars",
           "quantity": 10,
-          "unit": "pc",
+          "unit": "jar",
           "price_paise": 16000
         },
         {

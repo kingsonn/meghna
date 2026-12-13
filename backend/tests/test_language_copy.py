@@ -207,7 +207,7 @@ def test_the_secondary_language_reaches_the_model_without_changing_the_reply_lan
     )
     context = shop.model_dump()
     prompt = build_system_prompt(language="en", tools=[], shop_context=context)
-    assert '"secondary_language": "mr"' in prompt
+    assert '"secondary_language":"mr"' in prompt
     assert "Write the reply in plain Indian English" in prompt
 
 

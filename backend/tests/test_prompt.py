@@ -1,4 +1,4 @@
-"""The prompt's two blocks: a cacheable static prefix, and per-skill examples that stay valid."""
+"""The prompt's two blocks: a byte-stable system message a provider can cache, and a per-turn block."""
 
 import re
 
@@ -6,7 +6,15 @@ import pytest
 
 from app.orchestrator.tools import TOOLS
 from app.providers.base import ToolDoc
-from app.providers.prompt import SKILL_EXAMPLES, build_system_prompt, static_block
+from app.providers.prompt import (
+    PROMPT_VERSION,
+    SKILL_EXAMPLES,
+    build_system_prompt,
+    cache_key,
+    stable_system,
+    static_block,
+    turn_block,
+)
 
 LANGUAGES = ("hi", "mr", "en")
 
@@ -16,6 +24,46 @@ def _tools() -> list[ToolDoc]:
         ToolDoc(name=name, description=spec.description, arguments_schema={})
         for name, spec in list(TOOLS.items())[:3]
     ]
+
+
+def test_the_system_message_carries_nothing_that_changes_between_turns():
+    """Azure credits a cache read only for an identical system message: a shop fact in it costs 15k tokens."""
+    for language in LANGUAGES:
+        system = stable_system(language, _tools())
+        assert system == stable_system(language, _tools())
+        assert system.startswith(static_block(language))
+        assert "TOOLS" in system
+        assert "SKILLS ACTIVE THIS TURN" not in system, "the skill marks change every turn"
+        assert '"products"' not in system, "the shop snapshot changes after every sale"
+
+        first = turn_block(language, {"name": "Gupta Kirana", "products": []}, ["sale"])
+        second = turn_block(language, {"name": "Gupta Kirana", "products": [{"name": "cheeni"}]}, ["sale"])
+        assert first != second, "the shop snapshot has to reach the model, just after the cacheable prefix"
+        assert '"products"' in first and "SKILLS ACTIVE THIS TURN" in first
+
+
+def test_a_customer_order_on_khata_is_a_sale_not_a_supplier_order():
+    """c07 passed 1/8 without this rule; the broad wording fixed it and broke c05 (see the eval report)."""
+    for language in LANGUAGES:
+        block = static_block(language)
+        assert "customer's order" in block
+        assert "is not place_order" in block
+
+
+def test_the_cache_key_moves_with_the_prompt_version_and_the_language():
+    assert cache_key("hi") != cache_key("en")
+    assert cache_key("hi").endswith(f":v{PROMPT_VERSION}")
+    assert cache_key("hi") == cache_key("hi")
+
+
+def test_build_system_prompt_keeps_every_section_in_one_string():
+    """Callers that want one string (token estimates, a provider without a cache) still get it all."""
+    tools = _tools()
+    joined = build_system_prompt(
+        language="en", tools=tools, shop_context={"name": "G"}, active_skills=["sale"]
+    )
+    assert joined.startswith(stable_system("en", tools))
+    assert "SHOP" in joined and "TOOLS" in joined
 
 
 def test_every_example_argument_validates_against_its_tool():

@@ -105,11 +105,12 @@ class Settings(BaseSettings):
     # tokens plus the JSON.
     plan_max_tokens: int = 700
     # Reasoning tokens are decoded before the first word, so in a voice turn they are silence the
-    # owner hears. `none` is what Microsoft documents for latency-critical work such as voice; the
-    # planner keeps `low`, because that is where the tool and the slots are chosen. One value per
-    # task, so the camera and a "haan" stop thinking without touching the planner.
+    # owner hears. `none` is what Microsoft documents for latency-critical work such as voice, and it
+    # is what the planner now uses too: on the 50-case suite `none` cut p90 from 7.0 s to 4.1 s and
+    # p99 from 22.4 s to 6.0 s for one conversation out of 46. One value per task, so a provider that
+    # refuses the field is adapted per model rather than by name.
     reasoning_effort_quick: str = "none"
-    reasoning_effort_plan: str = "low"
+    reasoning_effort_plan: str = "none"
     reasoning_effort_vision: str = "none"
     # A camera read is one image and one object; a shelf photo can be a longer list than a plan.
     # A shelf read returns ~360 tokens of JSON; 900 let a confused model ramble for seconds longer.

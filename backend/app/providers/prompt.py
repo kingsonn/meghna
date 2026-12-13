@@ -1,8 +1,14 @@
 """Shared prompt construction for model-backed reasoning providers.
 
-The prompt is two blocks. The static block — who Meghna is, the rules, the language guide — is the
-same bytes on every turn of a language, so it comes first and a provider can cache it. Everything
-that moves (skills, examples, setup state, shop facts, tools) comes after it.
+The prompt is two blocks, and which message carries them is what makes the cache work.
+
+`stable_system` — who Meghna is, the rules, the language guide and the tool docs — is the same bytes
+on every turn of a language, so it is the whole system message and a provider caches it.
+
+`turn_block` — the skills in play, their examples, the setup state and the shop snapshot — changes
+between turns, so it rides in the owner's own message, after the cacheable prefix. Azure credits a
+cache read only when the system message repeats exactly; with the shop facts in the system message
+every sale invalidated the 15k-token prefix and every turn paid for it again.
 """
 
 import json
@@ -305,6 +311,10 @@ RULES
   old hand-out with no goods now; it is not how a shop sale on credit is written. If the turn names
   goods at all — even only their money — it is a sale: two maggi on Fatima's khata is a sale of two
   maggi with payment_mode credit, not 28 rupees added to her account.
+- "Ramesh ka order likho", "customer ka order" is not place_order: place_order keeps the goods on the
+  shelf for a pickup and carries no khata money, while a customer's order whose money goes on his
+  khata leaves the counter now — one start_sale, payment_mode "credit", that name. place_order needs
+  the owner to say the goods are only being kept.
 - A customer's own balance is read_balance with their name; get_shop_info is the shop-wide picture.
   "how much does she owe" is read_balance, never a guess from the shop total.
 - Two jobs in one breath are both done, in the order they were said: a sale and a khata entry, a sale
@@ -407,10 +417,11 @@ SETUP
 
 SHOP
 {shop}
-
-TOOLS
-{tools}
 """
+
+# Bumped whenever the static block or the tool docs change: the provider's cache key has to move with
+# them, or a prefix that no longer exists keeps being reused.
+PROMPT_VERSION = "3"
 
 SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shelf has to be filled first.
 - Ask for stock, one short question at a time: what the item is, how much, and the price per unit.
@@ -489,16 +500,25 @@ def examples_for(language: Language, active_skills: list[str] | None) -> list[tu
     return pairs
 
 
-def build_system_prompt(
-    *,
-    language: Language,
-    tools: list[ToolDoc],
-    shop_context: dict[str, Any],
-    active_skills: list[str] | None = None,
-) -> str:
+def stable_system(language: Language, tools: list[ToolDoc]) -> str:
+    """The system message: the rules and the tool docs, the same bytes on every turn of a language.
+
+    Nothing that changes between turns belongs here. Azure credits a cache read only when the system
+    message it receives is byte-identical to the one it cached, so a shop snapshot or a skill mark in
+    this string costs the whole prefix on every turn: `turn_block` carries those instead.
+    """
     tool_docs = [
         {"name": tool.name, "description": tool.description, "arguments": tool.arguments_schema} for tool in tools
     ]
+    return static_block(language) + "\n\nTOOLS\n" + json.dumps(
+        tool_docs, ensure_ascii=False, separators=(",", ":")
+    )
+
+
+def turn_block(
+    language: Language, shop_context: dict[str, Any], active_skills: list[str] | None = None
+) -> str:
+    """What changes between turns: the skills in play, their examples, the setup state and the shop."""
     examples = "\n".join(f"  {text}  ->  {plan}" for text, plan in examples_for(language, active_skills))
 
     from app.agent.skills import ALL
@@ -512,10 +532,29 @@ def build_system_prompt(
             skill_lines.append(f"    {skill.body}")
     skills_section = "\n".join(skill_lines) or "(none)"
 
-    return static_block(language) + TURN_TEMPLATE.format(
+    return TURN_TEMPLATE.format(
         skills=skills_section,
         examples=examples,
         setup=_setup_section(shop_context),
-        shop=json.dumps(shop_context, ensure_ascii=False, indent=2),
-        tools=json.dumps(tool_docs, ensure_ascii=False, indent=2),
-    )
+        shop=json.dumps(shop_context, ensure_ascii=False, separators=(",", ":")),
+    ).strip()
+
+
+def cache_key(language: Language) -> str:
+    """The provider's routing key for this prefix: one per language and prompt version, never per shop.
+
+    Azure serves fewer cache reads when one prefix is asked for under many keys, so every shop of a
+    language shares one key; the version keeps a prompt edit from reusing a prefix that is gone.
+    """
+    return f"meghna:plan:{language}:v{PROMPT_VERSION}"
+
+
+def build_system_prompt(
+    *,
+    language: Language,
+    tools: list[ToolDoc],
+    shop_context: dict[str, Any],
+    active_skills: list[str] | None = None,
+) -> str:
+    """Everything one turn sends, as one string: for token estimates and any caller without a cache."""
+    return stable_system(language, tools) + "\n\n" + turn_block(language, shop_context, active_skills)
