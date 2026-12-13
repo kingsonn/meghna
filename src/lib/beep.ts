@@ -1,7 +1,7 @@
 /**
- * The three sounds the assistant makes, synthesised in the browser so they cost nothing and never
+ * The short sounds the assistant makes, synthesised in the browser so they cost nothing and never
  * wait on the network. They are deliberately short (under half a second): the beep is what tells a
- * shopkeeper who cannot look at the screen that Meghna is awake.
+ * shopkeeper who cannot look at the screen that Meghna is awake, or that she has taken the line.
  */
 
 type AudioCtor = typeof AudioContext;
@@ -88,6 +88,19 @@ export function playNudge(): void {
   const target = audio();
   if (!target) return;
   glide(target, target.currentTime + 0.01, 1180, 880, 0.1, 0.07, 'sine');
+}
+
+/**
+ * A soft, low two-note "tup-ting": "I have taken what you said". Played the moment a line reaches
+ * the assistant and she starts thinking — quiet enough under the room, and gone before she talks,
+ * so it never colours the answer.
+ */
+export function playHeard(): void {
+  const target = audio();
+  if (!target) return;
+  const at = target.currentTime + 0.005;
+  glide(target, at, 520, 585, 0.09, 0.075, 'triangle');
+  glide(target, at + 0.055, 780, 760, 0.13, 0.05, 'sine');
 }
 
 /**

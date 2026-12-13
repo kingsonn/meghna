@@ -157,6 +157,14 @@ def test_finished_job_asks_whether_anything_else_is_needed(client, session_id):
     assert body["timings"]["total"] >= 0
 
 
+def test_a_question_at_the_end_of_a_turn_is_never_followed_by_anything_else(client, session_id):
+    """One breath, one question. "पैसे कैसे मिले?" followed by "और कुछ चाहिए?" gets its answer
+    "नहीं" for the accept/reject reading, and that "नहीं" cancelled the bill she had just started."""
+    body = turn(client, session_id, "ek sabun bech do", language="hi").json()
+    assert body["reply"].rstrip().endswith("?"), body["reply"]
+    assert body["followup"] is None
+
+
 def test_no_after_a_finished_job_puts_the_assistant_to_sleep(client, session_id):
     turn(client, session_id, "ek sabun bech di", language="hi")
     turn(client, session_id, "cash", language="hi")

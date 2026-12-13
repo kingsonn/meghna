@@ -160,7 +160,11 @@ class Orchestrator:
                         supplier=str(draft.get("name") or ""), language=session.language
                     )
                     if ask not in (response.reply or ""):
-                        response = response.model_copy(update={"reply": f"{response.reply} {ask}".strip()})
+                        # The question closes the turn, so nothing follows it: "और कुछ चाहिए?"
+                        # under a question is answered "नहीं", and that "नहीं" reads as a refusal.
+                        response = response.model_copy(
+                            update={"reply": f"{response.reply} {ask}".strip(), "followup": None}
+                        )
             # A bill nobody has said how to settle keeps its question on the counter, but only while
             # it is a question: the cart must be a customer bill (an order draft's lines carry the
             # supplier, and an order is not paid by the customer), and a mode said on this breath or
@@ -171,8 +175,14 @@ class Orchestrator:
             if lines and not is_order and response.status == "answer" and self._heard_payment(session) is None:
                 gate = messages.ask_payment_mode(session.language)
                 if gate not in (response.reply or ""):
+                    # A bill waiting on "cash or UPI?" asks one thing; the ear stays open for that
+                    # answer instead of an "anything else?" whose "no" sounds like a cancellation.
                     response = response.model_copy(
-                        update={"reply": f"{response.reply} {gate}".strip(), "next_action": "command"}
+                        update={
+                            "reply": f"{response.reply} {gate}".strip(),
+                            "followup": None,
+                            "next_action": "command",
+                        }
                     )
             if response.status == "saved" and (response.tool or "") in self.PAYMENT_TOOLS:
                 self._close_bill(session)
@@ -268,7 +278,9 @@ class Orchestrator:
         reply = (response.reply or "").strip()
         if refreshed.proposal and refreshed.proposal not in reply:
             reply = f"{reply} {refreshed.proposal}".strip()
-        return response.model_copy(update={"reply": reply, "status": "needs_confirmation"})
+        return response.model_copy(
+            update={"reply": reply, "status": "needs_confirmation", "followup": None}
+        )
 
     @staticmethod
     def _paid_customer(applied: TurnResponse) -> str:
@@ -2924,14 +2936,20 @@ class Orchestrator:
     ) -> TurnResponse:
         if status in ("answer", "saved", "cancelled", "closed", "error"):
             session.remember("assistant", reply, self.settings.max_turn_history)
-        # Every finished job is followed by "anything else?", so the worker can just say "no" and the
-        # assistant stops listening. A pending confirmation asks its own yes/no question, and a turn
-        # that already told the worker to speak next does not need a second question.
+        # Every finished job is followed by a quiet "over to you", so the worker can go on or stop.
+        # It is never added to a reply that asks something, and never while a confirmation or a
+        # clarification is open: "और कुछ चाहिए?" tacked onto "पैसे कैसे मिले?" or "सही है?" got
+        # answered "नहीं", and that "नहीं" read as a rejection and cancelled the entry she asked about.
+        # A reply asking anything — a payment question, a name, a read-back — ends this list early.
+        still_open = session.pending is not None or session.pending_clarification is not None
+        asks = "?" in reply or "？" in reply
         followup = (
-            messages.anything_else(session.language)
+            messages.next_up(session.language)
             if status in ("answer", "saved", "cancelled", "error")
             and next_action != "command"
             and not (data or {}).get("camera")
+            and not asks
+            and not still_open
             else None
         )
         if next_action is None:

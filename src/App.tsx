@@ -17,7 +17,7 @@ import { LiveVoice, unlockAudioGraphs } from './lib/live';
 import { log } from './lib/log';
 import { Microphone, type Clip } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
-import { playSleep, playWake, primeAudio } from './lib/beep';
+import { playHeard, playSleep, playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
 
 const LANG_KEY = 'meghna.lang';
@@ -316,6 +316,10 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       // One path may listen: the socket must not also send these words up, or the same turn runs twice.
       liveRef.current?.stopCapture();
       setPhase('thinking');
+      // Captured and about to go up: the same soft "taken" tone the socket path plays, so both ways
+      // of talking to her answer the same. It is a tone on its own graph and has stopped long before
+      // the answer starts, so it cannot touch her voice.
+      if (!asleepRef.current) playHeard();
       earRef.current?.setMode('off');
       const asked = languageRef.current;
       const mine = ++turnSeqRef.current;
@@ -444,7 +448,12 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     }
     const live = new LiveVoice();
     const opened = await live.connect(sessionId, {
-      onTranscript: () => undefined,
+      onTranscript: () => {
+        // The server has her words and is thinking: one soft tone says "taken", so an owner who
+        // cannot watch the orb knows it landed without saying it again. Sound only — no state.
+        if (!asleepRef.current) playHeard();
+        log('socket transcript taken');
+      },
       onReply: (text, info) => {
         // The counter was put to sleep while this answer was on its way: stay quiet and asleep.
         if (asleepRef.current) {

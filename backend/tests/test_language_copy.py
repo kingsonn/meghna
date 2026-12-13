@@ -276,3 +276,12 @@ def test_a_read_back_never_names_the_word_the_owner_has_to_say():
         for line in lines:
             for word in asks[language]:
                 assert word not in line, f"{language}: {line}"
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_line_after_a_finished_job_asks_nothing(language):
+    """The old line was "और कुछ चाहिए?" — a yes/no question, answered "नहीं", and a "नहीं" is also
+    how the owner rejects a read-back. The closing line invites the next sentence, not a verdict."""
+    line = messages.next_up(language)
+    assert line
+    assert "?" not in line and "？" not in line, line

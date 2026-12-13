@@ -99,6 +99,17 @@ def anything_else(language: Language) -> str:
             "en": "Anything else?"}[language]
 
 
+def next_up(language: Language) -> str:
+    """A neutral line after a finished job: no yes/no question, so "nahi" is never an answer to it.
+
+    It used to be "और कुछ चाहिए?" — tacked onto an answer, its natural reply is "no", and that "no"
+    read as a rejection of whatever was still waiting for a yes. This line asks nothing.
+    """
+    return {"hi": "आगे बोलिए।",
+            "mr": "पुढे सांगा.",
+            "en": "Go ahead."}[language]
+
+
 def listening_again(language: Language) -> str:
     """Answer to 'haan' when no entry is waiting: the assistant stays awake and waits."""
     return {"hi": "हाँ, बोलिए, क्या करना है?",
@@ -1275,9 +1286,9 @@ def bill_lines_added(*, count: int, total_paise: int, language: Language) -> str
     total = spoken_rupees(total_paise, language)
     return _t(
         language,
-        f"{count} सामान जोड़ दिए। अब बिल {total} का है। और कुछ?",
-        f"{count} items added. Bill so far {total}. Anything else?",
-        f"{count} वस्तू जोडल्या. आताचे बिल {total}. अजून काही?",
+        f"{count} सामान जोड़ दिए। अब बिल {total} का है।",
+        f"{count} items added. Bill so far {total}.",
+        f"{count} वस्तू जोडल्या. आताचे बिल {total}.",
     )
 
 
@@ -1296,9 +1307,9 @@ def cart_line_added(*, product: str, quantity: int, total_paise: int, language: 
     total = spoken_rupees(total_paise, language)
     return _t(
         language,
-        f"{product} {qty} जोड़ दिया। अब बिल {total} का है। और कुछ?",
-        f"Added {qty} {product}. Bill so far {total}. Anything else?",
-        f"{product} {qty} जोडले. आताचे बिल {total}. अजून काही?",
+        f"{product} {qty} जोड़ दिया। अब बिल {total} का है।",
+        f"Added {qty} {product}. Bill so far {total}.",
+        f"{product} {qty} जोडले. आताचे बिल {total}.",
     )
 
 
