@@ -98,6 +98,7 @@ export function playNudge(): void {
 export function playHeard(): void {
   const target = audio();
   if (!target) return;
+  console.debug('[beep] playHeard', target.state);
   const at = target.currentTime + 0.005;
   glide(target, at, 520, 585, 0.09, 0.075, 'triangle');
   glide(target, at + 0.055, 780, 760, 0.13, 0.05, 'sine');
