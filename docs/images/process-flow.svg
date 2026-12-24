@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1200" width="100%" preserveAspectRatio="xMinYMin meet">
+<rect width="1800" height="1200" fill="#FFFBF3"/>
+<text x="72.0" y="62.0" font-family="Inter" font-size="12" font-weight="700" fill="#E2570C" text-anchor="start" letter-spacing="3.2">PROCESS FLOW · ONE SALE, END TO END</text>
+<text x="72.0" y="118.0" font-family="Newsreader" font-size="44" font-weight="500" fill="#1C1410" text-anchor="start">One breath in, one paid bill out, and nothing written on the way</text>
+<text x="72.0" y="156.0" font-family="Inter" font-size="18" font-weight="400" fill="#7A695C" text-anchor="start">“do Maggi aur ek Parle-G, cash”, end to end — six moments, two acts, and the one rule the product is built on: no row before a yes.</text>
+<text x="1670.5" y="62.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#1B6E4A" text-anchor="start" letter-spacing="1.4">WRITTEN</text>
+<rect x="1656.5" y="54.0" width="8.0" height="8.0" rx="2" fill="#1B6E4A"/>
+<text x="1584.0" y="62.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#1F5FA8" text-anchor="start" letter-spacing="1.4">PYTHON</text>
+<rect x="1570.0" y="54.0" width="8.0" height="8.0" rx="2" fill="#1F5FA8"/>
+<text x="1477.4" y="62.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#4B3F9E" text-anchor="start" letter-spacing="1.4">THE MODEL</text>
+<rect x="1463.4" y="54.0" width="8.0" height="8.0" rx="2" fill="#4B3F9E"/>
+<text x="1343.2" y="62.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#E2570C" text-anchor="start" letter-spacing="1.4">OWNER SPEECH</text>
+<rect x="1329.2" y="54.0" width="8.0" height="8.0" rx="2" fill="#E2570C"/>
+<text x="72.0" y="204.0" font-family="Inter" font-size="11.5" font-weight="700" fill="#E2570C" text-anchor="start" letter-spacing="2.6">ACT 1</text>
+<text x="132.9" y="204.0" font-family="Inter" font-size="20" font-weight="600" fill="#1C1410" text-anchor="start">Before the yes</text>
+<text x="1728.0" y="204.0" font-family="Inter" font-size="14" font-weight="500" fill="#7A695C" text-anchor="end">no domain row exists yet</text>
+<text x="72.0" y="638.0" font-family="Inter" font-size="11.5" font-weight="700" fill="#1B6E4A" text-anchor="start" letter-spacing="2.6">ACT 2</text>
+<text x="135.1" y="638.0" font-family="Inter" font-size="20" font-weight="600" fill="#1C1410" text-anchor="start">At the yes</text>
+<text x="1728.0" y="638.0" font-family="Inter" font-size="14" font-weight="500" fill="#7A695C" text-anchor="end">everything commits, once</text>
+<rect x="72.0" y="238.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="88.0" y="238.0" width="504.0" height="3.0" rx="1.5" fill="#E2570C"/>
+<circle cx="112.0" cy="284.0" r="16" fill="#E2570C"/>
+<text x="112.0" y="290.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">1</text>
+<text x="140.0" y="292.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">One breath</text>
+<text x="98.0" y="320.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#E2570C" text-anchor="start" letter-spacing="1.5">OWNER SPEAKS · HINDI + ENGLISH</text>
+<rect x="94.0" y="332.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="108.0" y="358.0" font-family="Newsreader" font-size="18" font-weight="400" fill="#1C1410" text-anchor="start">“do Maggi aur ek Parle-G, cash”</text>
+<text x="98.0" y="416.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">One utterance, two languages, no wake phrase to learn. 16 kHz audio</text>
+<text x="98.0" y="437.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">on one socket; local voice detection ends the sentence, and Sarvam</text>
+<text x="98.0" y="459.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">Saaras streams the words back as they were said.</text>
+<rect x="98.0" y="494.0" width="189.0" height="24.0" rx="12.0" fill="#FCE6D6"/>
+<text x="110.0" y="510.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#E2570C" text-anchor="start" letter-spacing="0.2">no screen, no menu, no form</text>
+<rect x="632.0" y="238.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="648.0" y="238.0" width="504.0" height="3.0" rx="1.5" fill="#4B3F9E"/>
+<circle cx="672.0" cy="284.0" r="16" fill="#4B3F9E"/>
+<text x="672.0" y="290.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">2</text>
+<text x="700.0" y="292.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">One plan</text>
+<text x="658.0" y="320.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#4B3F9E" text-anchor="start" letter-spacing="1.5">THE MODEL · SKILL BOOK + PLANNER</text>
+<rect x="654.0" y="332.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="668.0" y="355.0" font-family="DejaVu Sans Mono" font-size="12.6" font-weight="400" fill="#43352C" text-anchor="start">plan → add_item ×2 · take_payment(cash)</text>
+<text x="658.0" y="416.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">Only the skills this turn needs reach the model, so one call returns one</text>
+<text x="658.0" y="437.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">answer: steps of tool + arguments + reply. Two jobs in a single breath</text>
+<text x="658.0" y="459.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">stay a single turn — “udhaar likho aur aata bhi mangwa do”.</text>
+<rect x="658.0" y="494.0" width="237.9" height="24.0" rx="12.0" fill="#EEEBF9"/>
+<text x="670.0" y="510.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#4B3F9E" text-anchor="start" letter-spacing="0.2">1 model call · 65 tools behind 10 skills</text>
+<rect x="1192.0" y="238.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="1208.0" y="238.0" width="504.0" height="3.0" rx="1.5" fill="#1F5FA8"/>
+<circle cx="1232.0" cy="284.0" r="16" fill="#1F5FA8"/>
+<text x="1232.0" y="290.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">3</text>
+<text x="1260.0" y="292.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">Read back, parked</text>
+<text x="1218.0" y="320.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#1F5FA8" text-anchor="start" letter-spacing="1.5">PYTHON · VALIDATE, THEN PARK</text>
+<rect x="1214.0" y="332.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="1228.0" y="355.0" font-family="DejaVu Sans Mono" font-size="12.6" font-weight="400" fill="#43352C" text-anchor="start">proposal · sale.start_sale · pending · 2 min</text>
+<text x="1218.0" y="416.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">Every argument is checked against that tool’s Pydantic model before</text>
+<text x="1218.0" y="437.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">anything runs, and the sentence is spoken from copy in the repo, in</text>
+<text x="1218.0" y="459.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">the owner’s language. The call is parked as one proposal row.</text>
+<rect x="1218.0" y="494.0" width="177.8" height="24.0" rx="12.0" fill="#E8F0FA"/>
+<text x="1230.0" y="510.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#1F5FA8" text-anchor="start" letter-spacing="0.2">written: one proposals row</text>
+<line x1="72.0" y1="576.0" x2="1728.0" y2="576.0" stroke="#E2570C" stroke-width="2" stroke-linecap="butt" stroke-dasharray="10 8"/>
+<rect x="520.7" y="559.0" width="758.7" height="34.0" rx="0" fill="#FFFBF3"/>
+<rect x="520.7" y="559.0" width="758.7" height="34.0" rx="17" fill="#FFFBF3" stroke="#E2570C" stroke-width="1.2"/>
+<text x="900.0" y="580.5" font-family="Inter" font-size="12.5" font-weight="700" fill="#E2570C" text-anchor="middle" letter-spacing="1.6">THE WRITE LINE   above it: proposals only   ·   below it: real rows, and only after a spoken yes</text>
+<rect x="72.0" y="672.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="88.0" y="672.0" width="504.0" height="3.0" rx="1.5" fill="#E2570C"/>
+<circle cx="112.0" cy="718.0" r="16" fill="#E2570C"/>
+<text x="112.0" y="724.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">4</text>
+<text x="140.0" y="726.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">“haan”</text>
+<text x="98.0" y="754.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#E2570C" text-anchor="start" letter-spacing="1.5">OWNER · THE ONLY WORD THAT WRITES</text>
+<rect x="94.0" y="766.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="108.0" y="792.0" font-family="Newsreader" font-size="18" font-weight="400" fill="#1C1410" text-anchor="start">“haan” · or “haan, 45 rupaye kilo karke bech do”</text>
+<text x="98.0" y="850.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">Anything else is a chance to change their mind: “nahi” drops the</text>
+<text x="98.0" y="871.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">proposal, a question is answered from the parked row, and a yes that</text>
+<text x="98.0" y="893.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">names a new rate re-prices the bill before it is written.</text>
+<rect x="98.0" y="928.0" width="155.5" height="24.0" rx="12.0" fill="#FCE6D6"/>
+<text x="110.0" y="944.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#E2570C" text-anchor="start" letter-spacing="0.2">still nothing committed</text>
+<rect x="632.0" y="672.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="648.0" y="672.0" width="504.0" height="3.0" rx="1.5" fill="#1B6E4A"/>
+<circle cx="672.0" cy="718.0" r="16" fill="#1B6E4A"/>
+<text x="672.0" y="724.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">5</text>
+<text x="700.0" y="726.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">One transaction</text>
+<text x="658.0" y="754.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#1B6E4A" text-anchor="start" letter-spacing="1.5">PYTHON TO POSTGRES · COMMIT ONCE</text>
+<rect x="654.0" y="766.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="668.0" y="789.0" font-family="DejaVu Sans Mono" font-size="12.6" font-weight="400" fill="#43352C" text-anchor="start">sales · sale_items · payments · ledger ×2 · events</text>
+<text x="658.0" y="850.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">The sale, its items, the payment, the stock movement, a balanced</text>
+<text x="658.0" y="871.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">ledger pair, an audit row and an outbox event commit together or not</text>
+<text x="658.0" y="893.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">at all. An idempotency key on shop + tool + arguments means a</text>
+<text x="658.0" y="914.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">repeated “haan” cannot bill twice.</text>
+<rect x="658.0" y="928.0" width="213.6" height="24.0" rx="12.0" fill="#E4F1E9"/>
+<text x="670.0" y="944.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#1B6E4A" text-anchor="start" letter-spacing="0.2">written: everything, exactly once</text>
+<rect x="1192.0" y="672.0" width="536.0" height="292.0" rx="14" fill="#FFFFFF" stroke="#E7DBC9" stroke-width="1"/>
+<rect x="1208.0" y="672.0" width="504.0" height="3.0" rx="1.5" fill="#1B6E4A"/>
+<circle cx="1232.0" cy="718.0" r="16" fill="#1B6E4A"/>
+<text x="1232.0" y="724.0" font-family="Inter" font-size="16.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">6</text>
+<text x="1260.0" y="726.0" font-family="Inter" font-size="23" font-weight="600" fill="#1C1410" text-anchor="start">Carry on</text>
+<text x="1218.0" y="754.0" font-family="Inter" font-size="10.5" font-weight="700" fill="#1B6E4A" text-anchor="start" letter-spacing="1.5">BACK OFFICE · NOTHING WAITS ON THE COUNTER</text>
+<rect x="1214.0" y="766.0" width="492.0" height="58.0" rx="10" fill="#F6EEE2"/>
+<text x="1228.0" y="789.0" font-family="DejaVu Sans Mono" font-size="12.6" font-weight="400" fill="#43352C" text-anchor="start">event opened → workflow_runs → supplier email</text>
+<text x="1218.0" y="850.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">The worker claims the event with FOR UPDATE SKIP LOCKED, emails</text>
+<text x="1218.0" y="871.5" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">the supplier, checkpoints every step and parks decisions in an inbox</text>
+<text x="1218.0" y="893.0" font-family="Inter" font-size="14.5" font-weight="400" fill="#43352C" text-anchor="start">answered by voice later. The owner is already with the next customer.</text>
+<rect x="1218.0" y="928.0" width="253.5" height="24.0" rx="12.0" fill="#E4F1E9"/>
+<text x="1230.0" y="944.1" font-family="Inter" font-size="11.5" font-weight="600" fill="#1B6E4A" text-anchor="start" letter-spacing="0.2">p50 2.0 s to answer · 1.2 s to first sound</text>
+<polygon points="614.0,375.0 626.0,384.0 614.0,393.0" fill="#C9B9A6"/>
+<polygon points="1174.0,375.0 1186.0,384.0 1174.0,393.0" fill="#C9B9A6"/>
+<polygon points="614.0,809.0 626.0,818.0 614.0,827.0" fill="#C9B9A6"/>
+<polygon points="1174.0,809.0 1186.0,818.0 1174.0,827.0" fill="#C9B9A6"/>
+<line x1="52.0" y1="384.0" x2="52.0" y2="810.6" stroke="#C9B9A6" stroke-width="1.4" stroke-linecap="butt" stroke-dasharray="4 6"/>
+<polygon points="52.0,818.0 48.7,810.7 55.3,810.7" fill="#C9B9A6"/>
+<text x="72.0" y="990.0" font-family="Inter" font-size="12" font-weight="700" fill="#7A695C" text-anchor="start" letter-spacing="2.6">WHAT IS DIFFERENT HERE</text>
+<rect x="72.0" y="1012.0" width="399.0" height="118.0" rx="12" fill="#F6EEE2"/>
+<rect x="72.0" y="1012.0" width="4.0" height="118.0" rx="2" fill="#4B3F9E"/>
+<text x="96.0" y="1048.0" font-family="Inter" font-size="16.5" font-weight="600" fill="#1C1410" text-anchor="start">Model reads, Python decides</text>
+<text x="96.0" y="1074.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">No phrase lists: intent is the model’s reading. Money,</text>
+<text x="96.0" y="1094.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">stock and totals never are.</text>
+<rect x="491.0" y="1012.0" width="399.0" height="118.0" rx="12" fill="#F6EEE2"/>
+<rect x="491.0" y="1012.0" width="4.0" height="118.0" rx="2" fill="#1B6E4A"/>
+<text x="515.0" y="1048.0" font-family="Inter" font-size="16.5" font-weight="600" fill="#1C1410" text-anchor="start">Retry-proof by construction</text>
+<text x="515.0" y="1074.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">One idempotency key per shop + tool + arguments: a</text>
+<text x="515.0" y="1094.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">second yes finds the first answer.</text>
+<rect x="910.0" y="1012.0" width="399.0" height="118.0" rx="12" fill="#F6EEE2"/>
+<rect x="910.0" y="1012.0" width="4.0" height="118.0" rx="2" fill="#E2570C"/>
+<text x="934.0" y="1048.0" font-family="Inter" font-size="16.5" font-weight="600" fill="#1C1410" text-anchor="start">Blind-first, not screen-first</text>
+<text x="934.0" y="1074.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">Every flow completes by voice alone; the orb is the</text>
+<text x="934.0" y="1094.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">only control, the screen is optional.</text>
+<rect x="1329.0" y="1012.0" width="399.0" height="118.0" rx="12" fill="#F6EEE2"/>
+<rect x="1329.0" y="1012.0" width="4.0" height="118.0" rx="2" fill="#1F5FA8"/>
+<text x="1353.0" y="1048.0" font-family="Inter" font-size="16.5" font-weight="600" fill="#1C1410" text-anchor="start">Paperwork runs after the sale</text>
+<text x="1353.0" y="1074.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">An outbox, not a request: the supplier email never</text>
+<text x="1353.0" y="1094.0" font-family="Inter" font-size="13.5" font-weight="400" fill="#43352C" text-anchor="start">holds up the counter.</text>
+<text x="72.0" y="1166.0" font-family="Inter" font-size="12.5" font-weight="400" fill="#7A695C" text-anchor="start" letter-spacing="0.4">Meghna · voice-first back office for a kirana counter</text>
+</svg>

@@ -10,7 +10,7 @@ import {
   type CameraPurpose,
   type Turn,
 } from './api';
-import SignIn, { Door } from './components/SignIn';
+import SignIn, { Door, DoorLoading, DoorTrouble } from './components/SignIn';
 import { copy as COPY, htmlLang, speechLang, type Language, type TurnStatus } from './i18n';
 import { CameraError, attach, openCamera, waitForFrame } from './lib/camera';
 import { LiveVoice, unlockAudioGraphs } from './lib/live';
@@ -932,28 +932,11 @@ export default function App() {
   }, [load]);
 
   if (failed) {
-    return (
-      <main className="gate">
-        <button type="button" className="screen-tap" aria-label="फिर कोशिश करें" onClick={load} />
-        <p className="gate-mark">मेघना</p>
-        <p className="gate-prompt" role="alert">
-          सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।
-        </p>
-        <p className="gate-hint">फिर कोशिश करें</p>
-      </main>
-    );
+    return <DoorTrouble onRetry={load} />;
   }
 
   if (!status) {
-    return (
-      <main className="gate" aria-busy="true">
-        <button type="button" className="screen-tap" aria-label="लोड हो रहा है" onClick={load} />
-        <p className="gate-mark">मेघना</p>
-        <p className="gate-prompt" aria-live="polite">
-          …
-        </p>
-      </main>
-    );
+    return <DoorLoading />;
   }
 
   if (!status.signed_in) {

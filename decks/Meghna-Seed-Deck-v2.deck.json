@@ -1,0 +1,470 @@
+{
+  "version": 1,
+  "title": "Meghna — Seed Deck (Employability Wedge)",
+  "theme": {
+    "background": "#ffffff",
+    "surface": "#f4f3ee",
+    "text": "#0a0a0a",
+    "muted": "#55534c",
+    "accent": "#ff4f1a",
+    "accent2": "#0a0a0a",
+    "font": "Inter",
+    "heading": "Inter Tight",
+    "style": "plain",
+    "pack": "founder",
+    "grade": "warm",
+    "art": {
+      "mood": "counter, ledger, dignity",
+      "palette": "warm daylight, high contrast, honest colour",
+      "subjects": "shop counters, ledgers, hands with cash, shops at dawn and dusk",
+      "avoid": "corporate boardrooms, stage lights, glossy handshakes, staged model shots, faces",
+      "grade": "warm"
+    }
+  },
+  "slides": [
+    {
+      "layout": "cover",
+      "kicker": "MEGHNA · SEED ROUND · DECEMBER 2026",
+      "title": "A till a blind cashier can run",
+      "subtitle": "A voice-only counter OS — bought first by disability-employment budgets, then handed to the 13.5 million shops no screen app ever served.",
+      "background": "public/generated/meghna-cover.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 55],
+      "alt": "A small kirana shop counter in warm morning light, an open ledger on the wood",
+      "notes": "Open with the pivot in one line: we stop selling software to shopkeepers and start selling the one thing employers and CSR budgets already buy — a productive job at a counter, done by voice. The kirana market is the second act, not the first."
+    },
+    {
+      "layout": "statement",
+      "kicker": "The thesis",
+      "title": "Build for the person the screen fails",
+      "highlight": "the screen fails",
+      "body": "Curb-cuts were cut for wheelchairs and used by everyone with a stroller. A counter strict enough for a blind operator is the first software an elderly shopkeeper can run without help.",
+      "tone": "dark",
+      "notes": "The curb-cut argument. Everything rated on 'who exactly is your user' hangs off it: the primary user is a person, not a segment, and the interface constraint is absolute — no screen, no typing, no English."
+    },
+    {
+      "layout": "section",
+      "kicker": "01",
+      "title": "The problem",
+      "subtitle": "Two users, one interface: the people the screen has always excluded.",
+      "tone": "dark",
+      "background": "public/generated/meghna-ledger.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 50],
+      "alt": "A weathered hand writing figures into a shop ledger by lamplight",
+      "notes": "Two users share one interface. Stage 1: a blind operator whose employer pays. Stage 2: the elderly, low-literacy owner who inherits the same counter software."
+    },
+    {
+      "layout": "features",
+      "kicker": "02 · WHO EXACTLY",
+      "title": "The user is precise; each has a named payer",
+      "items": [
+        {
+          "icon": "eye",
+          "title": "Blind & low-vision operators",
+          "body": "5.0 M blind [1]; 13.6 M employable PwD, half without work [2]. Stage 1's user — and, through us, the employee.",
+          "image": "public/generated/meghna-hands.jpg",
+          "focus": [50, 50],
+          "alt": "Hands exchanging change over a shop counter"
+        },
+        {
+          "icon": "clock",
+          "title": "Owners past sixty",
+          "body": "138 M over 60; only 43.5% literate [3]. Still running the shop they opened at thirty. Stage 2's user."
+        },
+        {
+          "icon": "book",
+          "title": "Low-literacy owners",
+          "body": "About 2 in 5 shops are run by someone an English form defeats in a minute. Exact to the rupee."
+        }
+      ],
+      "sources": [
+        { "title": "Census of India 2011", "url": "https://censusindia.gov.in" },
+        { "title": "EnAble India Annual Report 2024-25", "url": "https://www.enableindia.org/wp-content/uploads/2026/05/EI_AR_24-25_ACCESSIBLE-1.pdf" },
+        { "title": "UNFPA India Ageing Report", "url": "https://india.unfpa.org/en/topics/ageing-0" }
+      ],
+      "notes": "Rated on 'not everyone'. The wedge user is a blind operator on an employer's payroll; the expansion user is the elderly owner. Both share one constraint: the screen is the disability."
+    },
+    {
+      "layout": "split",
+      "kicker": "03 · THE PAIN, STAGE 1",
+      "title": "Trained in 45 days, rejected at the cash drawer",
+      "body": "TRRAIN has trained 42,311+ persons with disabilities for retail since 2011 — 95% employer satisfaction, 245% salary growth [1]. Yet the bank that trained a blind employee on core banking still withheld one duty: cash [2].",
+      "bullets": [
+        "Cashiering is retail's most common entry job",
+        "The one duty blind employees are still refused",
+        "Screen billing needs eyes on an English form",
+        "So the placement becomes the back room"
+      ],
+      "image": "public/stock/counting-cash.jpg",
+      "imageSide": "right",
+      "alt": "Hands counting Indian rupee notes",
+      "sources": [
+        { "title": "TRRAIN Pankh programme", "url": "https://trrain.org/blog/60000-lives-transformed-how-trrain-is-transforming-retail-careers-for-persons-with-disabilities/" },
+        { "title": "EnAble India Annual Report 2015-16 (bank CBS training 'except cash')", "url": "https://www.enableindia.org/wp-content/uploads/2025/11/2016AnnualReport2015-16.pdf" }
+      ],
+      "notes": "The pain is not 'they cannot use software'. The pain is placement: training finishes, employers say yes, and the job shrinks to packing. The counter is where the wage is, and it is the one room the screen locks."
+    },
+    {
+      "layout": "metric",
+      "kicker": "04 · THE PAIN, STAGE 2",
+      "title": "For the owner past sixty, the screen tax is daily",
+      "stats": [
+        { "value": "60–120", "label": "bills a day keyed 3–5 s each, a queue watching" },
+        { "value": "₹4,500", "label": "a month of khata credit nobody can prove (up to)" },
+        { "value": "24–36%", "label": "a year on informal credit when no record speaks" }
+      ],
+      "body": "The same three jobs sit behind both users. Stage 1 removes the tax for the operator; Stage 2 hands the owner the identical relief, free.",
+      "notes": "Rated on frequency and cost. Billing: 3–5 seconds keyed per bill against 1 second spoken. Khata: 30–50 entries a day, the ones in the queue simply skipped. Reorders from memory: stock-outs on the fast lines, dead stock on the slow. A lender sees no record, so informal credit at 24–36% a year."
+    },
+    {
+      "layout": "stats",
+      "kicker": "05 · EVIDENCE",
+      "title": "A working agent, measured against the production schema",
+      "stats": [
+        { "value": "19/20", "label": "new shops opened by voice — no typing, no buttons" },
+        { "value": "37/46", "label": "tasks passed on tool call and database rows" },
+        { "value": "2.02 s", "label": "median turn, was 3.58 s; 85.7% of tokens cached" },
+        { "value": "1,100", "label": "tests; a 50-conversation eval grades the database" }
+      ],
+      "body": "Fifty conversations, 156 turns, replayed against the production schema. Three bugs only a real phone could find are fixed with regression tests.",
+      "ownData": true,
+      "notes": "Rated on evidence from real users — instrumented evidence from our shipped agent, plus three field reports from real devices. Explicit: it is not yet revenue evidence, and the pilot slides say what revenue evidence will look like."
+    },
+    {
+      "layout": "section",
+      "kicker": "06",
+      "title": "The wedge",
+      "subtitle": "Enter through disability-employment budgets. Expand on the rails every shop already runs on.",
+      "tone": "dark",
+      "background": "public/generated/meghna-shop.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 45],
+      "alt": "A small corner shop at dusk, its light warm on the street",
+      "notes": "The business-model answer to 'shops will not pay ₹100': we agree — so the first revenue is seats sold to employers and CSR programmes, and the shop never gets an invoice until the rails pay for her."
+    },
+    {
+      "layout": "stats",
+      "kicker": "07 · MARKET",
+      "title": "Seats first, then the rails behind 13.5 M shops",
+      "stats": [
+        { "value": "₹600 cr", "label": "Stage 1 — 250,000 modern-trade counter seats at ₹2,000 a month" },
+        { "value": "₹11,000 cr", "label": "Stage 2 SAM — 4.6 M owner-operated shops, Hindi–Marathi belt" },
+        { "value": "₹32,400 cr", "label": "TAM — every kirana × ₹2,400 a year of rail revenue, not licence fees" }
+      ],
+      "body": "13.5 million shops move 85–90% of India's mass grocery [1]. The seat market funds the company to the rails; the rails are why the TAM survives the 'shops won't pay' objection.",
+      "sources": [
+        { "title": "Redseer — The AOV Trap: mass grocery still leans on kiranas", "url": "https://redseer.com/wp-content/uploads/2026/01/The-AOV-Trap-Why-Indias-Mass-Grocery-Still-Leans-on-Kiranas.pdf" }
+      ],
+      "notes": "Stage 1 is built from TRRAIN's own study base: ~2.7 M organised-retail employees, of whom we model 250,000 accessible counter seats at ₹2,000/month — an inference, stated as one. Stage 2 keeps the reconciled sizing: revenue on rails, not a shop licence."
+    },
+    {
+      "layout": "diagram",
+      "kicker": "08 · HOW A SALE COMPLETES",
+      "title": "One breath in, one ledger pair out",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          { "id": "speak", "label": "She speaks", "body": "“दो पेटी मैगी, बीस किलो चीनी”" },
+          { "id": "stt", "label": "It is heard", "body": "Sarvam STT, the shop's language" },
+          { "id": "plan", "label": "One plan", "body": "one call: tool, args, reply" },
+          { "id": "book", "label": "From the book", "body": "prices read from Postgres" },
+          { "id": "readback", "label": "It reads back", "body": "“₹640, खाते में?”" },
+          { "id": "yes", "label": "She says हाँ", "body": "one balanced ledger pair" }
+        ],
+        "edges": [
+          { "from": "speak", "to": "stt" },
+          { "from": "stt", "to": "plan" },
+          { "from": "plan", "to": "book" },
+          { "from": "book", "to": "readback" },
+          { "from": "readback", "to": "yes" }
+        ],
+        "highlight": "yes"
+      },
+      "notes": "The end-to-end flow a rated panel looks for. For a blind operator the same six steps run under an operator identity, and the day ends with a spoken shift handover: takings, khata moves, what to reorder. The read-back gate is the accuracy answer — nothing irreversible happens on a misheard word."
+    },
+    {
+      "layout": "statement",
+      "kicker": "The gate",
+      "title": "Nothing is written before the spoken yes",
+      "highlight": "spoken yes",
+      "body": "A read-back she can argue with is how oral traders always settled debt — and how a misheard word stops before it becomes a wrong balance.",
+      "tone": "dark",
+      "background": "public/generated/meghna-hands.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 50],
+      "alt": "Two hands exchanging rupee notes and change over a shop counter",
+      "notes": "The one line to remember about how the agent is safe at a counter. Every write tool speaks its read-back and parks; only a later हाँ commits. A हाँ that also names a new price is read as new work, not a confirmation."
+    },
+    {
+      "layout": "diagram",
+      "kicker": "09 · TECHNICAL ARCHITECTURE",
+      "title": "Five layers; the model plans, the server writes",
+      "diagram": {
+        "kind": "tree",
+        "nodes": [
+          { "id": "turn", "label": "A voice turn", "body": "mic to ledger, one round trip" },
+          { "id": "phone", "label": "On the phone", "body": "mic and camera; PCM up the socket" },
+          { "id": "edge", "label": "Voice edge", "body": "Saarika STT · bulbul TTS, native voices" },
+          { "id": "core", "label": "Agent core", "body": "67 tools, 10 skills, validated plans" },
+          { "id": "db", "label": "Postgres", "body": "append-only ledger; prices from the DB" },
+          { "id": "back", "label": "Back office", "body": "worker claims events; approval inbox" }
+        ],
+        "edges": [
+          { "from": "turn", "to": "phone" },
+          { "from": "turn", "to": "edge" },
+          { "from": "turn", "to": "core" },
+          { "from": "turn", "to": "db" },
+          { "from": "turn", "to": "back" }
+        ],
+        "highlight": "core"
+      },
+      "notes": "The trust boundary is the rated point: the model never touches SQL and cannot run unvalidated code — it returns tool/arguments/reply, validated against that tool's schema, and only a confirmed yes moves money. Azure hosts it today; nothing is cloud-specific."
+    },
+    {
+      "layout": "features",
+      "kicker": "10 · WHAT WE WROTE ON TOP OF THE APIs",
+      "title": "The APIs gave ears and a mouth; the product is the spine",
+      "items": [
+        { "icon": "workflow", "title": "A plan, never a chat loop", "body": "One call, validated against the tool's schema." },
+        { "icon": "shield-check", "title": "The confirmation gate", "body": "A write parks; a later हाँ commits it." },
+        { "icon": "scale", "title": "Money that adds up", "body": "Integer paise; one balanced pair per move." },
+        { "icon": "globe", "title": "Names across two scripts", "body": "“शर्मा जी” = “Sharma Distributors”." },
+        { "icon": "server", "title": "A durable back office", "body": "Writes emit events; a worker claims them." },
+        { "icon": "microscope", "title": "An eval that grades the database", "body": "Fifty conversations, graded on rows." }
+      ],
+      "ownData": true,
+      "notes": "Rated on 'what you built yourselves on top of the APIs'. Each feature is a mechanism in the repo, not a claim: orchestrator gate, idempotent proposals, ledger service, name_key matching, outbox worker, eval harness."
+    },
+    {
+      "layout": "statement",
+      "kicker": "11 · WHY SHE WOULD SWITCH",
+      "title": "Speech is the only input she already has at full speed",
+      "highlight": "already has",
+      "body": "Only 43.5% of those over 60 are literate [1]. Typing मैगी takes six times longer than saying it — and her hands are full anyway.",
+      "tone": "dark",
+      "sources": [
+        { "title": "UNFPA India Ageing Report", "url": "https://india.unfpa.org/en/topics/ageing-0" }
+      ],
+      "notes": "Voice is not a convenience layer here; it is the only input channel that arrives pre-installed in the user. A turn costs ₹0.16 today against a ₹4,000–7,000 monthly loss; three years ago it cost rupees, not paise."
+    },
+    {
+      "layout": "split",
+      "kicker": "12 · LANGUAGE",
+      "title": "Her language is the product; Hinglish is normal",
+      "body": "— चीनी कितने का है?\n— चालीस रुपये किलो, दीदी। बीस किलो लिखूँ?\n— haan, aur ek Maggi ka packet\n— मैगी जोड़ दी। कुल ₹680, रमेश के खाते में?",
+      "bullets": [
+        "Reply language pinned to the shop, not the mic",
+        "A native voice each: kavya, ishita, simran",
+        "Numbers English, grammar Hindi — no mode switch"
+      ],
+      "image": "public/stock/blind-smartphone.jpg",
+      "imageSide": "right",
+      "alt": "A smartphone lying on a table, screen lit",
+      "imageWhy": "The screen the conversation replaces — the same device, freed from English forms and keypads.",
+      "notes": "Rated on 'works in their language or Hinglish'. One turn, three languages, no menu. The voice follows the owner's chosen primary language; an English question in a Hindi shop is answered in Hindi — that pinning is tested in the repo."
+    },
+    {
+      "layout": "table",
+      "kicker": "13 · COMPETITION",
+      "title": "Every alternative ends where her abilities begin",
+      "table": {
+        "columns": ["What she does today", "Cost", "What it leaves behind"],
+        "rows": [
+          ["A notebook and a plastic bag", "Free", "No provable balance"],
+          ["An accountant's weekly visit", "₹500–1,500 a month", "A week blind; cannot answer a lender"],
+          ["Vyapar, Khatabook, Tally", "₹0–4,099 a year", "English forms, GST words, a keypad"],
+          ["A charity placement: packing", "A wage budget", "The counter stays closed"]
+        ],
+        "highlight": 3
+      },
+      "notes": "Rated on 'how users solve this today'. The last row is the competitive truth nobody else can claim: nobody competes for the blind operator's counter, because screen software cannot serve it and everyone else builds training, not tools."
+    },
+    {
+      "layout": "statement",
+      "kicker": "The gap in the market",
+      "title": "Nobody is competing for her counter",
+      "highlight": "her counter",
+      "body": "Screen software cannot serve it, so everyone builds training instead of tools. The back room is where a charity placement ends; the counter is where the wage is.",
+      "tone": "dark",
+      "notes": "Rated on 'who your competitors are'. Training pipelines (TRRAIN, EnAble India, NGO partners) are potential allies, not competitors — they place people into a market whose tools exclude them. We are the tool that makes the placement stick."
+    },
+    {
+      "layout": "features",
+      "kicker": "14 · WHY IT IS HARD TO COPY",
+      "title": "Not the model — the pipeline, the ledger, the trust",
+      "items": [
+        { "icon": "building", "title": "Distribution", "body": "NGO pipelines in 14 states [1]; one distributor contract installs 60–120 shops." },
+        { "icon": "database", "title": "Data", "body": "SKU demand plus cash a screen app never sees — a ledger lenders can underwrite." },
+        { "icon": "shield-check", "title": "Trust", "body": "No write without a spoken yes; consent at the door; audio not kept." }
+      ],
+      "sources": [
+        { "title": "TRRAIN Pankh programme", "url": "https://trrain.org/blog/60000-lives-transformed-how-trrain-is-transforming-retail-careers-for-persons-with-disabilities/" }
+      ],
+      "notes": "Rated on 'hard to copy: distribution, data or trust'. A model layer can be copied in a quarter; a signed NGO pipeline, an employer roster and a ledger a lender trusts cannot."
+    },
+    {
+      "layout": "table",
+      "kicker": "15 · REVENUE MODEL",
+      "title": "She pays almost nothing; the budgets around her pay",
+      "table": {
+        "columns": ["Who", "Pays", "Why they pay"],
+        "rows": [
+          ["The employer", "₹1,500–3,000 / seat / mo", "Wage budgets, not IT budgets"],
+          ["The CSR programme", "First 90 days, per seat", "Schedule VII: ₹40,794 cr in FY25 [1]"],
+          ["The distributor", "₹8 per order routed", "Beats a ₹35–60 salesman visit"],
+          ["The lender", "1.5–3% of loans", "Cash-flow proof only we produce"]
+        ]
+      },
+      "body": "The shopkeeper pays last, if ever: ₹1,199 a year, prepaid, optional.",
+      "sources": [
+        { "title": "IICA India CSR Factbook 2024-25", "url": "https://iica.nic.in/images/Report-2026/IICA_CSR_Factbook_2024%E2%80%932025.pdf" }
+      ],
+      "notes": "Rated on a revenue model that holds in the real world. This replaces the draft's two dead legs — NBFC origination as the core, and a 1–2% distributor take of bill value — with seat revenue from budgets that already exist, and keeps the shop's payment as the last leg, optional and prepaid."
+    },
+    {
+      "layout": "metric",
+      "kicker": "16 · UNIT ECONOMICS",
+      "title": "A seat clears its inference bill twice over",
+      "stats": [
+        { "value": "₹2,000", "label": "seat price, monthly (₹1,500–3,000 band)" },
+        { "value": "₹850", "label": "seat inference: ~150 turns a day at ₹0.16" },
+        { "value": "₹1,000", "label": "monthly contribution per seat after support" },
+        { "value": "₹86", "label": "free-ledger inference per shop — the CAC we can see" }
+      ],
+      "body": "The free kirana ledger is customer acquisition cost paid as product, repaid by ₹120+ of monthly order fees once a shop's orders are routed.",
+      "ownData": true,
+      "notes": "The old model's weakness was collection from the owner; this one collects from employers monthly — the same cadence as the wage itself. The ₹86 free-ledger cost is measured on the deployed stack."
+    },
+    {
+      "layout": "chart",
+      "kicker": "17 · ADOPTION, REALISTICALLY",
+      "title": "₹29 crore of ARR in year three, no shop paying for software",
+      "body": "Seats: 300 → 3,000 → 9,000, about ten CSR partners by year three. Shops: 2,500 → 25,000 → 120,000 — the ledger always free. [own data]",
+      "chart": {
+        "type": "bar",
+        "labels": ["Year 1", "Year 2", "Year 3"],
+        "series": [
+          { "name": "Employer seats", "values": [0.7, 4.8, 21.6] },
+          { "name": "Order routing", "values": [0.05, 1.4, 6.5] },
+          { "name": "NBFC origination", "values": [0.05, 0.1, 0.5] }
+        ],
+        "unit": "₹ cr",
+        "highlight": 2
+      },
+      "ownData": true,
+      "notes": "The prior draft claimed ₹60 cr ARR by year 3 only if shops paid software. Here the same year lands at ₹29 cr with seats carrying three quarters of it — the conservative case a VC can underwrite, with the rails as upside rather than the load-bearing wall."
+    },
+    {
+      "layout": "statement",
+      "kicker": "The model in one line",
+      "title": "Employers and CSR budgets pay. The shop never has to.",
+      "highlight": "never has to",
+      "body": "The kirana ledger stays free — it is customer acquisition, paid as product.",
+      "tone": "dark",
+      "notes": "The poster line of the deck. If the panel remembers one sentence about how the money works, this is the one it should be."
+    },
+    {
+      "layout": "timeline",
+      "kicker": "18 · GO TO MARKET",
+      "title": "The CSR pipeline opens the door agents cannot afford",
+      "items": [
+        { "tag": "0–3 months", "title": "The CSR door", "body": "Three disability-livelihood partners fund 300 seats; we hire ten blind onboarding agents [1][2]." },
+        { "tag": "3–12 months", "title": "Six districts, deep", "body": "Kanpur, Varanasi, Patna, Nagpur, Nashik, Indore — 25 agents, 6,000 shops, deep not wide." },
+        { "tag": "12–24 months", "title": "The distributor door", "body": "Eight distributors route outlets at ₹8 an order; one contract installs 60–120 shops." },
+        { "tag": "24–36 months", "title": "The lender door", "body": "Account Aggregator files carry the voice ledger's history to NBFC partners [3]." }
+      ],
+      "sources": [
+        { "title": "TRRAIN Pankh programme", "url": "https://trrain.org/blog/60000-lives-transformed-how-trrain-is-transforming-retail-careers-for-persons-with-disabilities/" },
+        { "title": "IICA India CSR Factbook 2024-25", "url": "https://iica.nic.in/images/Report-2026/IICA_CSR_Factbook_2024%E2%80%932025.pdf" },
+        { "title": "Sahamati — Account Aggregator ecosystem", "url": "https://sahamati.org.in" }
+      ],
+      "notes": "The CSR pipeline is not decoration: it is paid distribution. The partner's mandate is livelihood placements; our product creates the placement. Every rupee of their Schedule VII budget buys a seat, an operator and a trained onboarding agent."
+    },
+    {
+      "layout": "table",
+      "kicker": "19 · RISKS",
+      "title": "Five ways this fails — and the fallback for each",
+      "table": {
+        "columns": ["Risk", "What we build instead"],
+        "rows": [
+          ["Accuracy in dialect: a wrong write is unforgiving", "Read-back gate; top-20 intents deterministic; 200-turn panel per district"],
+          ["Seat concentration: three partners fund year one", "Employer cash contracts from month four; wage budgets are buyers"],
+          ["API cost: ₹850 of a ₹2,000 seat is inference", "Fast-paths; 85.7% cache hit; model failover; token budget"],
+          ["Placement is the gate: no hire, no seat", "The pilot hires operators itself, on TRRAIN's 95% playbook [1]"],
+          ["Consent: audio from a blind user is sensitive", "Consent at the door; audio not kept; DPDP audit before scale"]
+        ]
+      },
+      "sources": [
+        { "title": "TRRAIN Pankh programme", "url": "https://trrain.org/blog/60000-lives-transformed-how-trrain-is-transforming-retail-careers-for-persons-with-disabilities/" }
+      ],
+      "notes": "Rated on risks and fallbacks. The new risk the wedge adds — placement — is also the one we control best, because the pilot hires the operators directly rather than waiting for the market to."
+    },
+    {
+      "layout": "metric",
+      "kicker": "20 · WHAT WE DO NOT KNOW",
+      "title": "Four questions decide this company; each has a kill rule",
+      "stats": [
+        { "value": "≥50%", "label": "of pilot seats employer-funded — or the seat model dies" },
+        { "value": "≥50%", "label": "operators still at the till in month four — or retention kills it" },
+        { "value": "≥2", "label": "distributor contracts at ₹8 by month 18 — or routing stays a pilot" },
+        { "value": "≥80%", "label": "district dialect panel pass — or the rollout slows" }
+      ],
+      "body": "The fifth: ≥20% of free ledgers routing orders by year two, or the rails thin out. Each kill rule is decided in advance, so a weak pilot produces a pivot decision, not a debate.",
+      "ownData": true,
+      "notes": "Rated on 'what you don't know yet'. The fifth kill rule sits in the body: free-ledger to routed-order conversion. Each rule is a decision made in advance."
+    },
+    {
+      "layout": "chart",
+      "kicker": "21 · EXITABILITY",
+      "title": "The buyer needs the book — or the pipeline that staffs the counter",
+      "body": "Buyers: merchant payments (Pine Labs, Razorpay, PhonePe) get the underwriting layer; B2B distributors (Udaan, Jumbotail, Ninjacart) get order flow; retail software (Vyapar, Tally, Zoho) get the segment their forms cannot reach; staffing majors (TeamLease, Quess) get a live PwD placement pipeline. [own data]",
+      "chart": {
+        "type": "bar",
+        "labels": ["ARR, year 3", "ARR, year 5", "Exit at 10×", "Exit at 15×"],
+        "series": [{ "name": "₹ crore", "values": [29, 120, 1200, 1800] }],
+        "unit": "₹ cr",
+        "highlight": 3
+      },
+      "ownData": true,
+      "notes": "The exit path is acquisition, not IPO. Year-5 ARR of ₹110–130 cr (40,000 seats plus routed shops) at a 10–15× revenue multiple is ₹1,100–1,950 cr — against a ₹10 cr seed, roughly 20–35× after dilution. The staffing-majors path is unique to this wedge: the PwD pipeline itself is an asset."
+    },
+    {
+      "layout": "statement",
+      "kicker": "22 · THE ASK",
+      "title": "₹10 crore for twenty-four months, to prove three numbers",
+      "highlight": "three numbers",
+      "body": "Employers paying cash for seats. Operators at the till in month four. One distributor contract at ₹8 an order. Ninety days of build first: operator identity, a spoken handover, a seat dashboard — then the 30-seat pilot.",
+      "tone": "dark",
+      "background": "public/generated/meghna-shutter.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 50],
+      "alt": "A shopkeeper's hand rolling up the shutter of a small shop at dawn",
+      "notes": "The ask is unchanged in size and re-pointed in purpose: a third more goes to partners and training than the software-first draft, because distribution through the disability-employment pipeline is the moat being bought."
+    },
+    {
+      "layout": "metric",
+      "kicker": "23 · USE OF FUNDS",
+      "title": "Where the ₹10 crore goes",
+      "stats": [
+        { "value": "₹3.6 cr", "label": "field, GTM and district agents" },
+        { "value": "₹3.0 cr", "label": "engineering and eval" },
+        { "value": "₹2.0 cr", "label": "CSR partners, seats and training" },
+        { "value": "₹1.4 cr", "label": "AI, infrastructure, legal and DPDP" }
+      ],
+      "ownData": true,
+      "notes": "A third more goes to partners and training than the software-first draft, because distribution through the disability-employment pipeline is the moat being bought."
+    },
+    {
+      "layout": "closing",
+      "kicker": "MEGHNA",
+      "title": "हर दुकान बोलती है। अब उसका हिसाब भी बोलेगा।",
+      "subtitle": "Every shop already speaks. Now the people the screen left out will run it — and its books.",
+      "background": "public/generated/meghna-cover.jpg",
+      "imageTreatment": "darken",
+      "imageFocus": [50, 55],
+      "alt": "A kirana shop counter in warm morning light",
+      "notes": "Close on the two audiences at once: the investor hears a defensible wedge with paid distribution; the user hears a promise — the counter is finally hers to run."
+    }
+  ]
+}

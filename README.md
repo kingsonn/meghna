@@ -13,7 +13,9 @@ Meghna is a spoken shop counter. The owner says *“do Maggi aur ek Parle-G, cas
 
 There is no form to fill, no menu to learn and nothing to read on screen. The interface is one orange orb that listens, thinks and speaks, and the same system serves a sighted owner and a blind counter worker identically.
 
-![Meghna system architecture](docs/images/architecture.png)
+![Meghna process flow: one sale, end to end](docs/images/process-flow.png)
+
+Six moments, two acts, one rule: above the write line there is only a parked proposal, below it one transaction — [how a sale moves](#how-a-sale-moves-through-the-system), and [the architecture behind it](#architecture).
 
 ---
 
@@ -24,8 +26,8 @@ There is no form to fill, no menu to learn and nothing to read on screen. The in
 - [Tech stack](#tech-stack)
 - [Architecture](#architecture)
 - [The ten skills](#the-ten-skills)
+- [How a sale moves through the system](#how-a-sale-moves-through-the-system)
 - [One turn, end to end](#one-turn-end-to-end)
-- [The process flow](#the-process-flow)
 - [The executor: what Python refuses to let happen](#the-executor-what-python-refuses-to-let-happen)
 - [Money, khata and the ledger](#money-khata-and-the-ledger)
 - [Vision: the camera as a second input](#vision-the-camera-as-a-second-input)
@@ -58,19 +60,19 @@ Four rules shaped the product, and the code enforces all four:
 
 ## What makes it different
 
-**Skills, not modes.** The old agent switched between modes (setup / catalog / sale) and could only see one mode’s tools. A shopkeeper does not speak in modes — *“udhaar likho aur aata bhi mangwa do”* is one breath with two jobs in it. The agent now holds a book of **ten skills owning 67 tools**, and the selector loads the one to three skills a turn actually needs. Trigger words and the skill that just ran decide it deterministically; only a genuine tie costs a model call.
+**Skills, not modes.** The old agent switched between modes (setup / catalog / sale) and could only see one mode’s tools. A shopkeeper does not speak in modes — *“udhaar likho aur aata bhi mangwa do”* is one breath with two jobs in it. The agent now holds a book of **ten skills owning 65 of the 67 registered tools**, and the selector loads the one to three skills a turn actually needs. Trigger words and the skill that just ran decide it deterministically; only a genuine tie costs a model call. The registry refuses to start if two skills claim the same tool.
 
-**The model proposes, the executor disposes.** A plan is a queue of at most three steps, each with a tool name, arguments and the sentence to say. Every argument is validated against that tool’s Pydantic model before anything runs, a bad call returns once as a repair observation instead of an apology to the owner, and a turn is capped at four model calls and eight tool runs so a runaway plan stops itself.
+**The model proposes, the executor disposes.** A plan is a queue of at most three steps, each with a tool name, arguments and the sentence to say. Every argument is validated against that tool’s Pydantic model before anything runs, a bad call returns once as a repair observation instead of an apology to the owner, and a turn is capped at four model calls and eight tool runs so a runaway plan stops itself. The model has no SQL handle at all — the only path to a row is a registered `ToolSpec`.
 
-**A spoken yes is a database row.** A write does not happen on the turn that asked for it. It parks as a `proposals` row holding the validated arguments, gets read back in the owner’s language, and commits on a later confirmation — once, under an idempotency key on shop + tool + arguments. A repeated *“haan”*, a retried HTTP request or a refreshed socket cannot bill twice.
+**A spoken yes is a database row.** A write does not happen on the turn that asked for it. It parks as a `proposals` row holding the validated arguments, gets read back in the owner’s language, and commits on a later confirmation — once, under an idempotency key on shop + tool + arguments. A repeated *“haan”*, a retried HTTP request or a refreshed socket cannot bill twice. A yes that also names a rate re-prices the bill *before* the parked payment runs.
 
-**Money is integer paise and nothing else.** Totals, change, khata balances and supplier dues are computed in `app/services/*` from database prices. The model is never asked for a number it could get wrong, and MRP is guarded so a spoken discount cannot invent a price above the pack.
+**Money is integer paise and nothing else.** Totals, change, khata balances and supplier dues are computed in `app/services/*` from database prices. The model is never asked for a number it could get wrong, and MRP is guarded so a spoken discount cannot invent a price above the pack. A bill total is the sum of its rows, not a figure the model carried in its head.
 
 **Paperwork happens off the counter.** A confirmed order emits an event in the same transaction that wrote it; an outbox worker claims it with `FOR UPDATE SKIP LOCKED`, checkpoints each step in `workflow_runs`, emails the supplier, and parks anything needing a decision in an inbox the owner answers by voice — *“haan”* — at their convenience.
 
-**One model for text and vision.** Camera reads use the same GPT‑6 Luna deployment as plans (`AZURE_TEXT_DEPLOYMENT`), so there is one quota, one latency profile and one place to be wrong. A photo never reaches a tool by itself: a scan returns validated structured data or a spoken *“dobara dikhao”*.
+**Built blind-first, not screen-first.** Every flow can be finished by voice alone; the orb is the only control and the screen is optional. Wake is a tap or the name, not a phrase to memorise, and after a reload the first touch unlocks the audio graph instead of leaving a dead listen.
 
-**Speech is never silent and never repeats.** Hot replies are synthesized once and cached as WAV files, so *“theek hai”* is a file read instead of a paid TTS call; control frames carry `seq` and `turn` so stale audio is dropped, and a broken turn still says something. The orb sleeps on a tap, wakes on a tap or its name, and after a reload the first touch unlocks the audio graph instead of leaving a dead listen.
+**Measured, not promised.** Turn latency p50 **2.0 s** (p90 3.9 s, p99 6.4 s) on the live planner with **86% of prompt tokens served from cache**; **1.24 s** from speech end to first sound; **37/50** open-shop conversations and **19/20** closed-shop setup conversations passing against the live model. Every number is in `reports/` with the run that produced it.
 
 ## Tech stack
 
@@ -87,7 +89,41 @@ Four rules shaped the product, and the code enforces all four:
 
 ## Architecture
 
-Three layers, one database, and a strict rule about which layer may decide what.
+Three layers, one database, and a strict rule about which layer may decide what. The full reasoning, the options that lost and the consequences are in
+[`docs/adr/0001-three-layer-voice-first-architecture.md`](docs/adr/0001-three-layer-voice-first-architecture.md).
+
+![Meghna system architecture](docs/images/architecture.png)
+
+The diagrams in `docs/images/` are hand-written SVG (`process-flow.svg`, `architecture.svg`) rasterised to PNG, so they can be edited as text and diffed like code — see [ADR 0002](docs/adr/0002-diagrams-as-svg.md).
+
+### Containers
+
+| Container | What runs in it | It may | It may not |
+|---|---|---|---|
+| **Client** (`src/`) | React 19 PWA: orb, wake word, MediaPipe, camera, live socket | speak, listen, take a still | hold a total, see another shop |
+| **Voice gateway** (`backend/app/voice/`) | Pipecat over one WebSocket: VAD → Saaras STT → turn → Bulbul TTS | end a turn on silence, cache hot lines | decide intent |
+| **Turn engine** (`backend/app/orchestrator/`, `agent/`) | FastAPI, session store, selector, planner, executor | plan, validate, park, repair once | write a row on a plan turn |
+| **Services** (`backend/app/services/`) | sales, ledger, khata, stock, catalogue, vision, mailer | compute money, write rows | call the model |
+| **Back office** (`backend/app/backoffice/`) | outbox worker, workflows, inbox | claim events, retry, park a decision | block a turn |
+| **Postgres** (`supabase/migrations/`) | 34 migrations, RLS on every table | be the one source of truth | accept an update to `ledger_entries` |
+
+### The trust boundary
+
+The model sees text: the static system prompt, the selected skills’ tool schemas, shop facts and the conversation. It returns data: `tool`, `arguments`, `reply`, `reading`. It never sees a connection string, another shop’s rows, or the code that turns its plan into SQL — and its output is a JSON object that must validate before anything moves.
+
+That boundary is also what makes the cost work: the static block is written first and byte-stable, so Azure’s prompt cache serves ~86% of prompt tokens, and per-turn facts follow it. A prompt change that reorders the block would silently undo that.
+
+### When a dependency lets us down
+
+| Dependency slow or down | What happens | Where |
+|---|---|---|
+| Azure planner | Cerebras `gpt-oss-120b` answers the same plan in the same turn; the router cools Azure down and a refused payload shape is remembered per model | `routing/router.py`, `providers/openai_compat.py` |
+| The socket | turns still run over HTTP and the browser speaks the reply, on a slower path the app admits to | `src/lib/live.ts`, `voice/pipeline.py` |
+| The model’s answer | Pydantic refuses the call, the failure goes back once as an observation, then the owner is asked — never guessed | `agent/executor.py` |
+| SMTP or the supplier | the event stays unpublished and is retried; a failed email cannot roll back a sale | `backoffice/worker.py` |
+| Postgres | no turn writes outside a transaction, so a drop is a rollback, not a half sale | `services/*` |
+
+### The three layers
 
 **Layer 1 — the agent.** A turn arrives as text (typed, spoken, or read from a photo). The selector picks skills from trigger words, the previous skill (stickiness) and bare continuations like *“haan”*; the planner — Luna, with Cerebras behind it — receives only the selected skills’ tools and returns a plan: a short list of steps, each `tool` + `arguments` + `reply`. Nothing here can write.
 
@@ -118,29 +154,53 @@ Ten skills own 65 of the 67 registered tools; the other two (`record_purchase`, 
 
 Setup is the only mode left in `app/engine/modes.py`: it gates the first-run conversation so the shelf is built before anything else. Every other turn is decided by intent.
 
+## How a sale moves through the system
+
+The diagram at the top of this page is the whole product in six moments. Read it as two acts separated by the write line.
+
+**Act 1 — before the yes, nothing exists.**
+
+1. **One breath.** 16 kHz PCM over a single socket; local VAD ends the turn; Sarvam Saaras streams the transcript in the owner’s own words, Hindi and English in one sentence. No wake phrase has to be learned.
+2. **One plan.** Only the relevant skills’ tools reach the model, so one call returns one answer — steps of `tool` + `arguments` + `reply` — and two jobs in one breath (*“udhaar likho aur aata bhi mangwa do”*) stay one turn.
+3. **Read back, parked.** Every argument is checked against that tool’s Pydantic model, the sentence is spoken from copy in `app/messages.py` in the owner’s language, and the validated call is parked as a single `proposals` row with a two-minute life.
+
+**The write line.** Above it: proposals. Below it: rows that matter — and only after a spoken yes.
+
+**Act 2 — at the yes, everything or nothing.**
+
+4. **“haan”.** Or a correction: *“nahi”* drops the proposal, a question is answered from the parked row, and a yes that names a rate re-prices the bill before the parked payment runs.
+5. **One transaction.** The sale, its items, the payment, the stock movement, a balanced ledger pair, an audit row and an outbox event commit together or not at all. The idempotency key means a repeated yes finds the first answer instead of billing twice.
+6. **Carry on.** The worker claims the event, emails the supplier, checkpoints each step and parks decisions in an inbox. The owner has already turned to the next customer.
+
+The two things that make this hold under real conditions: a proposal is durable state, not a variable in a process (a dropped socket does not lose the pending sale), and the commit is a database transaction, not a sequence of requests (a failed email cannot roll back a sale, and a half-written bill cannot exist).
+
 ## One turn, end to end
 
-1. **Speech in.** 16 kHz PCM over one websocket; local VAD ends the turn; Sarvam Saaras streams the transcript in the owner’s own words.
-2. **A parked proposal is resolved first** — yes, no, or a re-read — before any new planning happens.
-3. **Otherwise the selector names the skills**, and the planner returns a plan for those skills only.
-4. **The executor validates** the tool name against the registry and the arguments against the tool’s Pydantic model.
-5. **A write preflights, parks and reads back.** Nothing is written on this turn; the proposal carries the validated arguments, the shop and a 120-second expiry.
-6. **The next breath confirms.** *“Haan”* runs the parked step; a *“haan”* that also names a rate re-prices the bill first; “nahi” drops it.
-7. **Commit.** Domain rows, a balanced ledger pair, an audit row and an outbox event commit together — or nothing does.
+The same six moments at file level, for reading the code rather than the product:
+
+```
+POST /api/sessions/{id}/turn
+  api/routes.py          session, language, optional camera still
+  voice/pipeline.py      STT when the turn arrived as audio
+  orchestrator.py        parked proposal?  yes / no / re-read  → done, no planning
+                         selector  (agent/selector.py)  → 1–3 skills
+                         planner   (providers/*)        → 1 model call, typed plan
+                         executor  (agent/executor.py)  validate → preflight → park | run
+  services/*             the only writers: sale, ledger, khata, stock, mailer
+  backoffice/worker.py   later, on its own clock: events → supplier email → inbox
+```
 
 A clarification is state, not a new plan: *“Parle-G ₹10 wala ya ₹20 ka family pack?”* is remembered in `session.pending_clarification`, and the next breath fills the slot or picks a candidate by name or place (*“doosra wala”*).
 
-## The process flow
-
-![Meghna hands-free shop counter process flow](docs/images/process-flow.png)
-
-Six moments the owner actually experiences, and what is happening underneath each one: the wake, the question, the read-back, the commit, the camera, and the order that leaves after they have moved on.
-
 ## The executor: what Python refuses to let happen
 
-- **No write on a plan turn.** A write step can only preflight and park.
+The executor is the part that makes a language model safe to put behind a counter. Its rules, in `app/agent/executor.py` and `app/orchestrator/`:
+
+- **No unregistered tool.** A plan naming a tool that is not a `ToolSpec` is refused before it runs.
 - **No unvalidated arguments.** A tool is a Pydantic model; the model’s plan is checked against it, and a failure returns to the planner once with the reason instead of reaching the owner as a stack trace.
+- **No write on a plan turn.** A write step can only preflight and park; only a later confirmation turn runs it.
 - **No invented entities.** A name that matches no row is not “created”; it becomes a question.
+- **No model arithmetic.** Every total and balance is computed in `app/services/*` from rows; the model’s sentence is copy, never the source of a number.
 - **No double billing.** `idempotency_keys` on shop + tool + arguments, and a proposal is consumed once.
 - **No silent expiry.** A proposal older than 120 seconds is refused and said out loud.
 - **No runaway loops.** Four model calls and eight tool runs per turn.
@@ -155,6 +215,7 @@ The tests encode those contracts: the plan/confirm split, the repair path, parke
 - `khata_entries` is the balance’s source of truth; `customer_balances` sums it. `customers.credit_paise` is a mirror for old readers and is never read for a balance.
 - `ledger_entries` is append-only; a mistake is corrected with a reversing entry, never an edit.
 - Today’s cash / UPI / credit split is computed with the khata share subtracted, so a part-cash bill does not speak its khata part twice.
+- One sale is one transaction — bill, ledger pair, audit row, outbox event — and if any part fails, none of it exists.
 
 ## Vision: the camera as a second input
 
@@ -164,6 +225,7 @@ The tests encode those contracts: the plan/confirm split, the repair path, parke
 - **Bounded time.** One attempt per model inside a 20-second vision budget, each attempt timed `min(15 s, budget left)`; another model only if at least 4 seconds remain.
 - **The draft pattern.** A scan fills a draft; the owner hears the rows and the same spoken *“haan”* gate commits them. A blurry photo earns *“dobara dikhao”*, not a made-up row.
 - **The phone side matters too.** `src/lib/camera.ts` waits up to 8 seconds for a first frame, retries once, and speaks *“camera off”* when a phone cannot open the lens, instead of going quiet.
+- **A camera turn is never spoken.** The owner asked for the lens, so the phone takes the still at once and the tool’s own read-back is the only line heard.
 
 ## Memory and recall
 
@@ -189,6 +251,8 @@ Deliberately small: the supplier channel and nothing else, because that is the p
 Effort is per task, not per model: `quick` (short turns) runs at effort `none`, `plan` at `low`, `vision` at `none`. The static prompt is the cacheable prefix and comes first byte for byte; per-turn facts follow it.
 
 Measured on the voice path (audit in `reports/voice-latency-audit.md`): **1.24–1.26 s from speech end to the first sound**, ~3.1–3.5 s to finish a normal reply. The remaining cost is largely database round trips, which is why the pool is sized for the pooler (4 + 2) and the hot lines never wait for TTS.
+
+The planner itself, after the prompt and reasoning work in `reports/latency-and-model-eval-2026-12-12.md`: **p50 2.0 s, p90 3.9 s, p99 6.4 s** per turn (from 3.6 / 8.1 / 20.9 s), with **85.7%** of prompt tokens served from Azure’s cache.
 
 ## Identity and tenancy
 
@@ -289,7 +353,7 @@ The suite covers the voice session, the plan/confirm split, the executor and its
 
 Two live suites grade behaviour against the real model, not against wording — they check the tools that ran and the rows that were written:
 
-- `backend/evals/setup_cases.jsonl` — **20/20** first-run and closed-shop conversations (`reports/setup-capabilities.md`)
+- `backend/evals/setup_cases.jsonl` — **19/20** first-run and closed-shop conversations (`reports/setup-capabilities.md`); `c07` fails, where pack words (“dozen”, “box of 24”) must convert to units before they reach the shelf
 - `backend/evals/open_cases.jsonl` — **37/50** open-shop conversations (`reports/open-capabilities.md`)
 
 Run them with `python3 scripts/eval_setup_capabilities.py` and `python3 scripts/eval_open_capabilities.py` against a real `.env`.
@@ -334,6 +398,7 @@ Database changes are additive on purpose: a new migration may add a table or a n
 - The back office covers the supplier channel only — no scheduled morning brief or khata reminders.
 - The live conversation suites are graded by a model rubric, so a pass is evidence, not a proof: 37/50 open-shop conversations pass, and the 13 that do not are mostly multi-intent turns.
 - Hindi and Marathi are the quality bar; English works but is less exercised.
+- Setup still mis-converts pack words: 19/20 of the closed-shop suite passes, and `c07` (dozen / box-of-24 to units) is the one that does not.
 
 ## Repository layout
 
@@ -350,6 +415,8 @@ backend/app/
   api/              HTTP and websocket routes, auth
 supabase/migrations/  plain SQL, applied on startup
 src/                  React PWA: orb, wake word, camera, live socket
+docs/adr/             the architecture decision record
+docs/images/          the two diagrams, as editable SVG plus PNG
 infra/main.bicep      the whole Azure footprint
 scripts/              dev runner and the live capability suites
 reports/              measured results: capabilities, latency

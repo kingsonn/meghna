@@ -1,0 +1,6 @@
+- kirana-counter.jpg: Photo by Antonio_Cansino on Pixabay (https://pixabay.com/photos/woman-face-mask-market-hijab-5632026/)
+- blind-smartphone.jpg: Photo by JESHOOTS-com on Pixabay (https://pixabay.com/photos/iphone-smartphone-apps-apple-inc-410324/)
+- shop-counter-southasia.jpg: Photo by 185053 on Pixabay (https://pixabay.com/photos/shopkeeper-seller-man-person-happy-289772/)
+- elderly-vendor.jpg: Photo by Pexels on Pixabay (https://pixabay.com/photos/man-kitten-pet-owner-kitty-tabby-1868563/)
+- market-vendor-india.jpg: Photo by igorovsyannykov on Pixabay (https://pixabay.com/photos/business-businessman-closing-couch-3047316/)
+- counting-cash.jpg: Photo by pprasantasahooo on Pixabay (https://pixabay.com/photos/gst-money-cash-rupees-india-tax-2459328/)

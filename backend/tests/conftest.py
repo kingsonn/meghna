@@ -3,7 +3,13 @@
 import os
 from pathlib import Path
 
-os.environ.setdefault("DATABASE_URL", "postgresql+psycopg2://postgres:postgres@localhost:5432/meghna_test")
+_test_database = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+psycopg2://postgres:postgres@localhost:5432/meghna_test",
+)
+# The app's own DATABASE_URL is often exported in a shell (the workspace does it for the preview).
+# The suite must never seed that database: force the test database, or an explicit TEST_DATABASE_URL.
+os.environ["DATABASE_URL"] = _test_database
 os.environ.setdefault("DEMO_SHOP_SLUG", "meghna-kirana")
 os.environ.setdefault("REASONING_PROVIDER", "mock")
 os.environ.setdefault("SPEECH_PROVIDER", "mock")

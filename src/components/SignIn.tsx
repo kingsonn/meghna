@@ -10,8 +10,9 @@
  * tap never answers a question, it says the question again: with one control, a person who did not
  * catch it has nowhere else to press.
  *
- * These screens carry their own token set (`ONBOARDING_CSS`): one warm paper, one ink, one orange,
- * one 24px radius and a serif question. The counter behind the door keeps the app's own paper sheet.
+ * These screens carry their own token set (`ONBOARDING_CSS`): near-black espresso, cream ink, one
+ * glowing orange orb, one 24px radius and a serif question. The counter behind the door keeps the
+ * app's own paper sheet.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -231,8 +232,13 @@ const DOOR = {
   name: 'मेघना',
   eyebrow: 'आवाज़ से शुरू · फिर कुछ नहीं छूना',
   headline: 'एक बार छूओ, फिर बस बोलते जाओ',
-  body: 'स्क्रीन पर कहीं भी दबाओ। माइक और कैमरे की परमिशन दो — फिर दीदी बोलकर भाषा, नंबर और दुकान का नाम पूछेंगी।',
+  body: 'नीचे बड़ा नारंगी बटन दबाओ। माइक और कैमरा की अनुमति दो — उसके बाद दीदी बोलकर भाषा, नंबर और दुकान का नाम पूछेंगी।',
   cta: 'शुरू करने के लिए स्क्रीन छुएँ',
+  steps: [
+    'स्क्रीन पर सिर्फ़ एक बड़ा नारंगी बटन',
+    'उसके बाद कोई बटन नहीं — सिर्फ़ आवाज़',
+    'हिंदी, English या मराठी — बोलकर चुनो',
+  ],
   allow: 'माइक और कैमरे की परमिशन दीजिए।',
   retry: 'फिर कोशिश कीजिए',
   audioMissing: 'माइक की परमिशन नहीं मिली।',
@@ -242,32 +248,52 @@ const DOOR = {
 };
 
 /**
- * The door's own system: one warm paper, one ink, one orange, one radius, and a serif for the
- * question. It lives here rather than in the app sheet because the counter keeps its own paper
- * tokens; the class prefix `dw` keeps the two from ever meeting.
+ * The door's own system ("Ember Night"): near-black espresso, cream ink, one glowing orange orb
+ * with halo rings and bottom ribbons, one radius, and a serif for the question. It lives here rather
+ * than in the app sheet because the counter keeps its own paper tokens; the class prefix `dw`
+ * keeps the two from ever meeting.
  */
 const ONBOARDING_CSS = `
 .dw {
-  --dw-bg: #fff7ec;
-  --dw-ink: #1c1410;
-  --dw-muted: #5b4a3b;
-  --dw-accent: #e2570c;
-  --dw-accent-deep: #a83a05;
-  --dw-well: #5e2109;
+  --dw-bg: #120805;
+  --dw-bg-top: #1d0d06;
+  --dw-ink: #fff3e6;
+  --dw-muted: #d6bca8;
+  --dw-accent: #ff7a14;
+  --dw-accent-hot: #ffb14a;
+  --dw-accent-deep: #e2540c;
+  --dw-accent-ink: #ffb067;
+  --dw-line: rgb(255 233 214 / 15%);
   --dw-radius: 24px;
   --dw-serif: 'Newsreader Variable', 'Noto Sans Devanagari Variable', Georgia, serif;
   --dw-sans: 'Noto Sans Devanagari Variable', 'Inter Variable', system-ui, sans-serif;
   position: relative;
+  overflow-x: clip;
   min-height: 100svh;
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: clamp(20px, 4.5vw, 56px) clamp(18px, 4vw, 48px);
-  background: var(--dw-bg);
+  padding: clamp(18px, 3.5vw, 40px) clamp(18px, 4vw, 48px) clamp(96px, 14vh, 150px);
+  background:
+    radial-gradient(70% 54% at 50% 40%, rgb(168 62 14 / 42%) 0%, rgb(83 29 6 / 26%) 42%, rgb(18 8 5 / 0%) 72%),
+    radial-gradient(44% 34% at 50% 42%, rgb(255 134 44 / 20%) 0%, rgb(18 8 5 / 0%) 76%),
+    linear-gradient(180deg, var(--dw-bg-top) 0%, var(--dw-bg) 46%, #0b0402 100%);
   color: var(--dw-ink);
   font-family: var(--dw-sans);
   text-align: center;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* The silk ribbons that close the page along the bottom, as in the reference. Decoration only. */
+.dw-waves {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: clamp(120px, 24vh, 240px);
+  z-index: 0;
+  pointer-events: none;
 }
 
 /* The one control, and it is the whole screen. */
@@ -289,17 +315,17 @@ const ONBOARDING_CSS = `
   z-index: 1;
   display: grid;
   justify-items: center;
-  gap: clamp(14px, 3.2vw, 22px);
-  width: min(38rem, 100%);
+  gap: clamp(10px, 2.2vh, 18px);
+  width: min(36rem, 100%);
   pointer-events: none;
 }
 
 .dw-eyebrow {
   margin: 0;
-  font-size: clamp(0.78rem, 2.5vw, 0.86rem);
+  font-size: clamp(0.76rem, 2.5vw, 0.86rem);
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: var(--dw-accent-deep);
+  color: var(--dw-accent-ink);
 }
 .dw-headline {
   margin: 0;
@@ -308,106 +334,165 @@ const ONBOARDING_CSS = `
   font-weight: 600;
   line-height: 1.18;
   letter-spacing: -0.01em;
+  color: var(--dw-ink);
   text-wrap: balance;
 }
 
-/* The ball: the only lit thing on the page. It is lit like an object rather than a printed disc — a
-   key light high on the left, a warm bounce off the cream paper along its lower edge, a fine inner
-   rim so the sphere keeps its cut, and a wide glow under it so it sits in the page instead of
-   floating on it. The words live in a deep inset well split by a hairline; they hold about 11:1
-   contrast against the well even where the highlight is brightest. */
-.dw-ball {
+/* The orb: the one lit thing on the page, from the reference — an amber crown, an orange body, a hot
+   rim along the lower edge, a wide halo glow and two hairline rings around it. The white mic and
+   its cream sound waves sit on the glass and are decoration to a reader. */
+.dw-orb-wrap {
   position: relative;
   display: grid;
   place-items: center;
-  width: clamp(200px, 46vmin, 336px);
+  width: var(--dw-orb, clamp(170px, 34vmin, 300px));
   aspect-ratio: 1;
+  margin: clamp(2px, 1.2vh, 10px) 0;
+}
+.dw-orb-door { --dw-orb: clamp(170px, 34vmin, 300px); }
+.dw-orb-gate { --dw-orb: clamp(128px, 26vmin, 176px); }
+.dw-orb-glow {
+  position: absolute;
+  inset: -64%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 128 36 / 34%) 0%, rgb(255 110 26 / 14%) 38%, rgb(255 100 20 / 0%) 68%);
+  pointer-events: none;
+}
+.dw-orb-halo {
+  position: absolute;
+  inset: -13%;
+  border: 1px solid rgb(255 160 90 / 22%);
+  border-radius: 50%;
+  box-shadow: 0 0 26px rgb(255 130 46 / 22%);
+  pointer-events: none;
+}
+.dw-orb-halo::before {
+  content: '';
+  position: absolute;
+  inset: -16%;
+  border: 1px solid rgb(255 160 90 / 11%);
+  border-radius: 50%;
+}
+.dw-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   background-color: var(--dw-accent);
   background-image:
-    radial-gradient(circle at 50% 114%, #ffd9ad 0%, #ffab68 13%, rgb(255 171 104 / 0) 40%),
-    radial-gradient(circle at 33% 23%, #ffc79a 0%, #ff9150 19%, #ef6a2b 42%, var(--dw-accent) 65%, #c24607 86%, var(--dw-accent-deep) 100%);
+    radial-gradient(circle at 50% 112%, #ffe1a3 0%, #ffc056 11%, rgb(255 192 86 / 0%) 40%),
+    radial-gradient(circle at 54% 96%, #ffb240 0%, rgb(255 178 64 / 0%) 46%),
+    radial-gradient(circle at 34% 22%, #ffd27a 0%, #ffa336 20%, #ff7f1c 44%, #f2610c 68%, #d44c06 88%, #ff9c3c 100%);
   box-shadow:
-    inset 0 2px 1px rgb(255 236 219 / 62%),
-    inset 0 -28px 46px rgb(74 22 4 / 40%),
-    0 0 0 1px rgb(131 46 6 / 32%),
-    0 3px 4px rgb(58 18 3 / 20%),
-    0 26px 44px -26px rgb(74 22 4 / 44%),
-    0 52px 96px -34px rgb(226 87 12 / 48%),
-    0 0 100px -6px rgb(255 160 100 / 28%);
+    inset 0 2px 2px rgb(255 244 214 / 60%),
+    inset 0 -22px 44px rgb(255 166 66 / 28%),
+    inset 0 0 0 1.5px rgb(255 200 130 / 46%),
+    0 0 0 1px rgb(255 138 52 / 40%),
+    0 0 38px 8px rgb(255 122 24 / 52%),
+    0 0 110px 34px rgb(255 96 16 / 34%),
+    0 30px 80px -20px rgb(255 110 20 / 40%);
   animation: dw-breathe 5s ease-in-out infinite;
   transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms ease;
 }
-/* The glaze: one soft specular ellipse where the light lands, a second smaller fleck, and the rim
-   of warm bounce light that makes the surface read as curved. */
-.dw-ball::after {
+.dw-orb::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: 50%;
   background-image:
-    radial-gradient(ellipse 42% 26% at 31% 14%, rgb(255 255 255 / 56%) 0%, rgb(255 255 255 / 0%) 74%),
-    radial-gradient(ellipse 26% 12% at 25% 31%, rgb(255 255 255 / 24%) 0%, rgb(255 255 255 / 0%) 80%),
-    radial-gradient(ellipse 92% 54% at 50% 112%, rgb(255 230 205 / 30%) 0%, rgb(255 230 205 / 0%) 62%);
-  box-shadow: inset 0 0 0 1.5px rgb(255 238 222 / 22%);
+    radial-gradient(ellipse 40% 24% at 32% 15%, rgb(255 255 255 / 46%) 0%, rgb(255 255 255 / 0%) 74%),
+    radial-gradient(ellipse 20% 10% at 24% 32%, rgb(255 255 255 / 18%) 0%, rgb(255 255 255 / 0%) 80%);
+  box-shadow: inset 0 0 0 2px rgb(255 226 180 / 24%);
   pointer-events: none;
 }
-.dw-ball-well {
+.dw-orb-mic {
   position: relative;
   z-index: 1;
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  gap: clamp(7px, 1.8vmin, 11px);
-  width: 74%;
-  padding: clamp(16px, 3.8vmin, 26px) clamp(10px, 2.8vmin, 16px);
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 4%, #7d3111 0%, var(--dw-well) 56%, #451703 100%);
-  color: #fff7ec;
-  box-shadow:
-    0 1px 0 rgb(255 236 219 / 26%),
-    0 0 0 1px rgb(255 219 186 / 16%),
-    inset 0 5px 14px rgb(33 9 1 / 56%),
-    inset 0 -2px 1px rgb(255 214 178 / 12%),
-    0 16px 30px -12px rgb(38 10 1 / 28%);
+  width: 58%;
+  height: 58%;
+  filter: drop-shadow(0 3px 8px rgb(96 26 4 / 34%));
 }
-.dw-ball-name {
-  font-size: clamp(1.08rem, 4.7vmin, 1.5rem);
+/* While the microphone is open, the halo rings travel outward so the orb visibly listens. */
+.dw-orb-wrap[data-listening='true'] .dw-orb { animation-duration: 2.2s; }
+.dw-orb-wrap[data-listening='true'] .dw-orb-halo {
+  border-color: rgb(255 190 130 / 55%);
+  animation: dw-ring 1.6s ease-out infinite;
+}
+.dw-orb-wrap[data-listening='true'] .dw-orb-halo::before {
+  animation: dw-ring 1.6s ease-out 0.55s infinite;
+}
+
+/* The door's call to action sits under the orb as the one orange pill; the whole screen is the
+   control behind it, so the pill carries no handler of its own. */
+.dw-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 0;
+  padding: 11px 26px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffb54d 0%, #ff8a22 46%, #f2630c 100%);
+  color: #1c0a03;
+  font-size: clamp(0.98rem, 3.4vw, 1.1rem);
   font-weight: 700;
-  letter-spacing: 0.12em;
-  line-height: 1;
-  text-shadow: 0 1px 0 rgb(0 0 0 / 30%);
-}
-.dw-ball-cta {
-  width: 100%;
-  max-width: 13ch;
-  padding-top: clamp(6px, 1.6vmin, 10px);
-  border-top: 1px solid rgb(255 226 205 / 22%);
-  color: #fbe7d7;
-  font-size: clamp(0.92rem, 3.8vmin, 1.1rem);
-  font-weight: 600;
-  line-height: 1.32;
+  line-height: 1.25;
   text-wrap: balance;
+  box-shadow:
+    inset 0 1px 0 rgb(255 236 200 / 65%),
+    0 12px 34px -10px rgb(255 122 24 / 72%),
+    0 0 0 6px rgb(255 122 24 / 12%);
 }
 .dw-body {
   margin: 0;
-  max-width: 32ch;
-  font-size: clamp(0.95rem, 2.8vw, 1.02rem);
-  line-height: 1.55;
+  max-width: 34ch;
+  font-size: clamp(0.95rem, 2.8vw, 1.04rem);
+  line-height: 1.6;
   color: var(--dw-muted);
 }
 
-/* The press is heard on the ball, the way a thumb expects a control to answer. */
-.dw-press:hover + .dw-stack .dw-ball { transform: translateY(-2px); }
-.dw-press:active + .dw-stack .dw-ball { transform: scale(0.975); animation-play-state: paused; }
-.dw-press:focus-visible + .dw-stack .dw-ball { outline: 4px solid var(--dw-ink); outline-offset: 10px; }
+/* What the voice will do, as a short ledger under the body: three hairline rows, left aligned, so a
+   helper beside the owner can read the whole promise at a glance. Nothing here is a control. */
+.dw-steps {
+  display: grid;
+  width: min(28rem, 100%);
+  margin: clamp(2px, 1vw, 8px) 0 0;
+  padding: 3px 0 0;
+  border-top: 1px solid var(--dw-line);
+  list-style: none;
+  text-align: left;
+}
+.dw-steps li {
+  display: grid;
+  grid-template-columns: 2.1rem 1fr;
+  align-items: baseline;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--dw-line);
+  font-size: clamp(0.82rem, 2.6vw, 0.9rem);
+  line-height: 1.45;
+  color: var(--dw-muted);
+}
+.dw-step-mark {
+  font-family: var(--dw-serif);
+  font-size: 0.8em;
+  font-style: italic;
+  letter-spacing: 0.08em;
+  color: var(--dw-accent-ink);
+}
+
+/* The press is heard on the orb, the way a thumb expects a control to answer. */
+.dw-press:hover + .dw-stack .dw-orb { transform: translateY(-2px); }
+.dw-press:active + .dw-stack .dw-orb { transform: scale(0.975); animation-play-state: paused; }
+.dw-press:focus-visible + .dw-stack .dw-orb { outline: 4px solid #ffe0bf; outline-offset: 12px; }
 
 .dw-mark {
   margin: 0;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.32em;
-  color: var(--dw-accent-deep);
+  color: var(--dw-accent-ink);
 }
 .dw-prompt {
   display: grid;
@@ -419,6 +504,7 @@ const ONBOARDING_CSS = `
   font-size: clamp(1.45rem, 4.4vw, 2.1rem);
   font-weight: 600;
   line-height: 1.34;
+  color: var(--dw-ink);
   text-wrap: balance;
 }
 .dw-who { margin: 0; font-size: 0.9rem; color: var(--dw-muted); }
@@ -428,9 +514,10 @@ const ONBOARDING_CSS = `
   gap: 8px;
   margin: 0;
   padding: 6px 14px;
+  border: 1px solid rgb(255 160 90 / 30%);
   border-radius: 999px;
-  background: #f8e7d6;
-  color: var(--dw-accent-deep);
+  background: rgb(255 132 40 / 16%);
+  color: #ffd2a6;
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -438,63 +525,62 @@ const ONBOARDING_CSS = `
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--dw-accent);
+  background: #ff9a3e;
+  box-shadow: 0 0 10px 2px rgb(255 128 36 / 70%);
   animation: dw-beat 1.1s ease-in-out infinite;
 }
 .dw-heard { margin: 0; font-size: 0.95rem; color: var(--dw-muted); }
+.dw-heard bdi { color: var(--dw-ink); }
 .dw-note {
   margin: 0;
   max-width: 26ch;
   padding: 10px 16px;
-  border: 1px solid rgb(226 87 12 / 22%);
+  border: 1px solid rgb(255 160 90 / 36%);
   border-radius: var(--dw-radius);
-  background: #fbe7d8;
-  color: var(--dw-accent-deep);
+  background: rgb(255 122 24 / 16%);
+  color: #ffe0c2;
   font-size: 0.95rem;
   font-weight: 600;
   line-height: 1.4;
 }
 .dw-hint { margin: 0; font-size: 0.82rem; letter-spacing: 0.04em; color: var(--dw-muted); }
 
-.dw-ear {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  border: 1px solid rgb(28 20 16 / 10%);
-  border-radius: 50%;
-  background: #fff;
-  color: var(--dw-accent-deep);
-  box-shadow: 0 10px 24px -14px rgb(28 20 16 / 50%);
-}
-.dw-ear-ring {
-  position: absolute;
-  inset: -8px;
-  border: 2px solid transparent;
-  border-radius: 50%;
-}
-.dw-ear[data-listening='true'] .dw-ear-ring {
-  border-color: rgb(226 87 12 / 45%);
-  animation: dw-ring 1.4s ease-out infinite;
-}
-
 @keyframes dw-breathe {
   0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.018); }
+  50% { transform: scale(1.028); }
 }
 @keyframes dw-beat {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.45; transform: scale(0.8); }
 }
 @keyframes dw-ring {
-  0% { transform: scale(0.9); opacity: 0.9; }
-  100% { transform: scale(1.35); opacity: 0; }
+  0% { transform: scale(0.94); opacity: 0.75; }
+  100% { transform: scale(1.22); opacity: 0; }
+}
+
+/* A keyboard finds the whole-screen button, so the ring sits on the orb and the mark it owns. */
+.dw-press:focus-visible + .dw-panel .dw-orb { outline: 4px solid #ffe0bf; outline-offset: 12px; }
+.dw-press:focus-visible + .dw-panel .dw-mark {
+  outline: 3px solid #ffe0bf;
+  outline-offset: 6px;
+  border-radius: 6px;
+}
+
+@media (max-height: 720px) {
+  .dw { padding: 16px 16px clamp(84px, 16vh, 120px); }
+  .dw-stack, .dw-panel { gap: 10px; }
+  .dw-orb-door { --dw-orb: clamp(140px, 30vmin, 220px); }
+  .dw-orb-gate { --dw-orb: clamp(108px, 24vmin, 148px); }
+  .dw-headline { font-size: clamp(1.5rem, 4.6vw, 2.1rem); }
+  .dw-steps li { padding: 6px 0; }
+  .dw-waves { height: 110px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dw-ball { animation: none; transition: none; }
-  .dw-dot, .dw-ear[data-listening='true'] .dw-ear-ring { animation: none; }
+  .dw-orb { animation: none; transition: none; }
+  .dw-dot, .dw-orb-halo, .dw-orb-halo::before,
+  .dw-orb-wrap[data-listening='true'] .dw-orb-halo,
+  .dw-orb-wrap[data-listening='true'] .dw-orb-halo::before { animation: none; }
 }
 `;
 
@@ -507,15 +593,75 @@ const PAUSE_MS = 750;
 /** The steps that ask a question and open the ear. */
 const ASKING: Step[] = ['lang1', 'lang2', 'phone', 'name', 'pin', 'pin2', 'enter'];
 
-function MicGlyph() {
+/**
+ * The lit orb from the reference: a white microphone and cream sound-wave arcs on the glowing
+ * sphere, with a wide halo and two hairline rings behind it. Decoration only — the words beside it
+ * carry the meaning, so it is hidden from a reader.
+ */
+function VoiceOrb({ size, listening }: { size: 'door' | 'gate'; listening?: boolean }) {
   return (
-    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" aria-hidden="true">
-      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="1.7" />
+    <span
+      className={`dw-orb-wrap dw-orb-${size}`}
+      data-listening={listening ? 'true' : undefined}
+      aria-hidden="true"
+    >
+      <span className="dw-orb-glow" />
+      <span className="dw-orb-halo" />
+      <span className="dw-orb">
+        <svg className="dw-orb-mic" viewBox="0 0 120 120" fill="none">
+          <g stroke="#ffd8b2" strokeWidth="5.5" strokeLinecap="round" opacity="0.92">
+            <path d="M45 41c-6 6-6 18 0 24" />
+            <path d="M34 33c-11 11-11 31 0 42" />
+            <path d="M75 41c6 6 6 18 0 24" />
+            <path d="M86 33c11 11 11 31 0 42" />
+          </g>
+          <rect x="51" y="20" width="18" height="33" rx="9" fill="#fffaf2" />
+          <path d="M41 55a19 19 0 0 0 38 0" stroke="#fffaf2" strokeWidth="6" strokeLinecap="round" />
+          <path d="M60 74v10M50 86h20" stroke="#fffaf2" strokeWidth="6" strokeLinecap="round" />
+        </svg>
+      </span>
+    </span>
+  );
+}
+
+/** The flowing orange ribbons that close the bottom of every door and gate screen. Decoration only. */
+function DoorWaves() {
+  return (
+    <svg
+      className="dw-waves"
+      viewBox="0 0 851 300"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <linearGradient id="dw-wave-a" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#ff7a14" stopOpacity="0" />
+          <stop offset="0.28" stopColor="#ff8a22" stopOpacity="0.52" />
+          <stop offset="0.62" stopColor="#ffb14a" stopOpacity="0.86" />
+          <stop offset="1" stopColor="#ff7a14" stopOpacity="0.34" />
+        </linearGradient>
+        <linearGradient id="dw-wave-b" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#e2580c" stopOpacity="0" />
+          <stop offset="0.34" stopColor="#ff7a14" stopOpacity="0.5" />
+          <stop offset="0.8" stopColor="#ffa23e" stopOpacity="0.72" />
+          <stop offset="1" stopColor="#c94708" stopOpacity="0.3" />
+        </linearGradient>
+        <filter id="dw-wave-glow" x="-10%" y="-40%" width="120%" height="180%">
+          <feGaussianBlur stdDeviation="11" />
+        </filter>
+      </defs>
+      <g filter="url(#dw-wave-glow)" opacity="0.55">
+        <path d="M0 150C130 110 210 190 330 170S520 60 660 70s150 40 191 30v200H0Z" fill="url(#dw-wave-a)" />
+      </g>
+      <path d="M0 190C120 130 220 215 360 190S540 95 690 105s130 20 161 15v180H0Z" fill="url(#dw-wave-b)" />
+      <path d="M0 228C150 182 260 252 400 232S600 162 740 152s90 5 111 10v138H0Z" fill="#0b0402" fillOpacity="0.6" />
       <path
-        d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6"
-        stroke="currentColor"
-        strokeWidth="1.7"
-        strokeLinecap="round"
+        d="M0 190C120 130 220 215 360 190S540 95 690 105s130 20 161 15"
+        fill="none"
+        stroke="#ffc06a"
+        strokeOpacity="0.66"
+        strokeWidth="2"
       />
     </svg>
   );
@@ -1098,6 +1244,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     return (
       <main className="dw dw-door">
         <style>{ONBOARDING_CSS}</style>
+        <DoorWaves />
         {/* The one control, and it is the whole screen: a thumb finds the door from anywhere. */}
         <button
           type="button"
@@ -1106,15 +1253,22 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           aria-label={DOOR.cta}
         />
         <div className="dw-stack">
+          <p className="dw-mark">{DOOR.name}</p>
           <p className="dw-eyebrow">{DOOR.eyebrow}</p>
           <h1 className="dw-headline">{DOOR.headline}</h1>
-          <span className="dw-ball" aria-hidden="true">
-            <span className="dw-ball-well">
-              <span className="dw-ball-name">{DOOR.name}</span>
-              <span className="dw-ball-cta">{DOOR.cta}</span>
-            </span>
-          </span>
+          <VoiceOrb size="door" />
           <p className="dw-body">{DOOR.body}</p>
+          <p className="dw-cta">{DOOR.cta}</p>
+          <ul className="dw-steps" aria-label="आगे क्या होगा">
+            {DOOR.steps.map((line, index) => (
+              <li key={line}>
+                <span className="dw-step-mark" aria-hidden="true">
+                  {String(index + 1).padStart(2, '0')}
+                </span>
+                {line}
+              </li>
+            ))}
+          </ul>
         </div>
       </main>
     );
@@ -1124,7 +1278,9 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     return (
       <main className="dw dw-gate" data-step={step} aria-busy="true">
         <style>{ONBOARDING_CSS}</style>
+        <DoorWaves />
         <div className="dw-panel">
+          <VoiceOrb size="gate" />
           <h1 className="dw-mark">{DOOR.name}</h1>
           <p className="dw-prompt" aria-live="polite">
             {note || words.opening}
@@ -1139,6 +1295,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     return (
       <main className="dw dw-gate" data-step={step}>
         <style>{ONBOARDING_CSS}</style>
+        <DoorWaves />
         {/* The browser's own permission prompt needs a gesture: the whole screen is that gesture. */}
         <button
           type="button"
@@ -1148,6 +1305,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           aria-label={hint}
         />
         <div className="dw-panel">
+          <VoiceOrb size="gate" />
           <h1 className="dw-mark">{DOOR.name}</h1>
           <p className="dw-prompt" aria-live="polite">
             {DOOR.allow}
@@ -1169,6 +1327,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   return (
     <main className="dw dw-gate" data-step={step}>
       <style>{ONBOARDING_CSS}</style>
+      <DoorWaves />
       {/* One control, and it is the whole screen: a tap anywhere says the question again. */}
       <button
         type="button"
@@ -1178,10 +1337,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         aria-label={`${line} ${words.orTap}`}
       />
       <div className="dw-panel">
-        <div className="dw-ear" data-listening={listening} aria-hidden="true">
-          <span className="dw-ear-ring" />
-          <MicGlyph />
-        </div>
+        <VoiceOrb size="gate" listening={listening} />
         <h1 className="dw-mark">{DOOR.name}</h1>
         <p className="dw-prompt" aria-live="polite">
           {line}
@@ -1219,16 +1375,51 @@ export function Door({ language, onOpen }: { language: Language; onOpen: () => v
   return (
     <main className="dw dw-door" data-door="counter">
       <style>{ONBOARDING_CSS}</style>
+      <DoorWaves />
       <button type="button" className="dw-press" onClick={onOpen} aria-label={words.doorStart} />
       <div className="dw-stack">
+        <p className="dw-mark">{words.orbName}</p>
         <p className="dw-eyebrow">{DOOR.eyebrow}</p>
         <h1 className="dw-headline">{words.doorOnce}</h1>
-        <span className="dw-ball" aria-hidden="true">
-          <span className="dw-ball-well">
-            <span className="dw-ball-name">{words.orbName}</span>
-            <span className="dw-ball-cta">{words.doorStart}</span>
-          </span>
-        </span>
+        <VoiceOrb size="door" />
+        <p className="dw-cta">{words.doorStart}</p>
+      </div>
+    </main>
+  );
+}
+
+/** The gate's wait, in the door's own paper: the mark, one line, nothing to press. */
+export function DoorLoading() {
+  return (
+    <main className="dw dw-status" data-step="open" aria-busy="true">
+      <style>{ONBOARDING_CSS}</style>
+      <DoorWaves />
+      <div className="dw-panel">
+        <VoiceOrb size="gate" listening />
+        <h1 className="dw-mark">{DOOR.name}</h1>
+        <p className="dw-prompt" aria-live="polite">
+          एक मिनट…
+        </p>
+      </div>
+    </main>
+  );
+}
+
+/** The gate did not answer. Same one control as the door: a tap anywhere tries again. */
+export function DoorTrouble({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main className="dw dw-status" data-step="trouble">
+      <style>{ONBOARDING_CSS}</style>
+      <DoorWaves />
+      <button type="button" className="dw-press" onClick={onRetry} aria-label="फिर कोशिश करें" />
+      <div className="dw-panel">
+        <VoiceOrb size="gate" />
+        <p className="dw-eyebrow">कनेक्शन नहीं</p>
+        <h1 className="dw-mark">{DOOR.name}</h1>
+        <p className="dw-prompt" role="alert">
+          सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।
+        </p>
+        <p className="dw-hint">स्क्रीन दबाइए — फिर कोशिश करूँगी।</p>
       </div>
     </main>
   );
