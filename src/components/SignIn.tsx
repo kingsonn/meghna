@@ -273,7 +273,7 @@ const ONBOARDING_CSS = `
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: clamp(18px, 3.5vw, 40px) clamp(18px, 4vw, 48px) clamp(96px, 14vh, 150px);
+  padding: max(clamp(18px, 3.5vw, 40px), env(safe-area-inset-top)) clamp(18px, 4vw, 48px) max(clamp(96px, 14vh, 150px), env(safe-area-inset-bottom));
   background:
     radial-gradient(70% 54% at 50% 40%, rgb(168 62 14 / 42%) 0%, rgb(83 29 6 / 26%) 42%, rgb(18 8 5 / 0%) 72%),
     radial-gradient(44% 34% at 50% 42%, rgb(255 134 44 / 20%) 0%, rgb(18 8 5 / 0%) 76%),
@@ -282,7 +282,14 @@ const ONBOARDING_CSS = `
   font-family: var(--dw-sans);
   text-align: center;
   -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
 }
+/* The page behind the door (URL bar, overscroll, safe areas) is the same night, never the paper. */
+html.dw-open,
+html.dw-open body {
+  background: #0d0502;
+}
+html.dw-open body::before { display: none; }
 
 /* The silk ribbons that close the page along the bottom, as in the reference. Decoration only. */
 .dw-waves {
@@ -349,8 +356,8 @@ const ONBOARDING_CSS = `
   aspect-ratio: 1;
   margin: clamp(2px, 1.2vh, 10px) 0;
 }
-.dw-orb-door { --dw-orb: clamp(170px, 34vmin, 300px); }
-.dw-orb-gate { --dw-orb: clamp(128px, 26vmin, 176px); }
+.dw-orb-door { --dw-orb: clamp(240px, 48vmin, 400px); }
+.dw-orb-gate { --dw-orb: clamp(160px, 32vmin, 220px); }
 .dw-orb-glow {
   position: absolute;
   inset: -64%;
@@ -584,8 +591,8 @@ const ONBOARDING_CSS = `
 @media (max-height: 720px) {
   .dw { padding: 16px 16px clamp(84px, 16vh, 120px); }
   .dw-stack, .dw-panel { gap: 10px; }
-  .dw-orb-door { --dw-orb: clamp(140px, 30vmin, 220px); }
-  .dw-orb-gate { --dw-orb: clamp(108px, 24vmin, 148px); }
+  .dw-orb-door { --dw-orb: clamp(190px, 42vmin, 300px); }
+  .dw-orb-gate { --dw-orb: clamp(132px, 28vmin, 180px); }
   .dw-headline { font-size: clamp(1.5rem, 4.6vw, 2.1rem); }
   .dw-steps li { padding: 6px 0; }
   .dw-waves { height: 110px; }
@@ -704,7 +711,23 @@ function capped<T>(promise: Promise<T>, ms = WAIT_CAP_MS): Promise<T | null> {
   ]);
 }
 
+/** Paint the browser chrome and overscroll area in the door's night while a door screen is up. */
+function useDoorChrome() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const previous = meta?.getAttribute('content');
+    root.classList.add('dw-open');
+    meta?.setAttribute('content', '#120805');
+    return () => {
+      root.classList.remove('dw-open');
+      if (previous != null) meta?.setAttribute('content', previous);
+    };
+  }, []);
+}
+
 export default function SignIn(props: { status: AuthStatus; onSignedIn: (status: AuthStatus) => void }) {
+  useDoorChrome();
   // A phone this shop already signed in needs only the PIN: the binding supplies the number.
   const recognised =
     props.status.device.known && !props.status.device.revoked && props.status.device.has_owner;
@@ -1366,6 +1389,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
  * same page with the ear already awake. Same one control — the whole screen — as the door above.
  */
 export function Door({ language, onOpen }: { language: Language; onOpen: () => void }) {
+  useDoorChrome();
   const words = COPY[language];
   return (
     <main className="dw dw-door" data-door="counter">
@@ -1386,6 +1410,7 @@ export function Door({ language, onOpen }: { language: Language; onOpen: () => v
 
 /** The gate's wait, in the door's own paper: the mark, one line, nothing to press. */
 export function DoorLoading() {
+  useDoorChrome();
   return (
     <main className="dw dw-status" data-step="open" aria-busy="true">
       <style>{ONBOARDING_CSS}</style>
@@ -1403,6 +1428,7 @@ export function DoorLoading() {
 
 /** The gate did not answer. Same one control as the door: a tap anywhere tries again. */
 export function DoorTrouble({ onRetry }: { onRetry: () => void }) {
+  useDoorChrome();
   return (
     <main className="dw dw-status" data-step="trouble">
       <style>{ONBOARDING_CSS}</style>
