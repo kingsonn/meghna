@@ -1269,7 +1269,8 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         />
         <div className="dw-stack">
           <VoiceOrb size="door" />
-          {/* No visible words: the door is for people who cannot read. Screen readers still get them. */}
+          {/* One short visible cue under the orb for a helper beside the owner; the voice carries the rest. */}
+          <p className="dw-cta">{DOOR.cta}</p>
           <div className="dw-sr">
             <h1>{DOOR.name}</h1>
             <p>{DOOR.headline}</p>
