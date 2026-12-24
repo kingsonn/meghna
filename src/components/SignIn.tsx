@@ -545,6 +545,21 @@ const ONBOARDING_CSS = `
 }
 .dw-hint { margin: 0; font-size: 0.82rem; letter-spacing: 0.04em; color: var(--dw-muted); }
 
+/* The door is a blind-friendly, text-free surface: the voice carries every word. Copy stays in the
+   tree as a visually hidden live region so screen readers still announce it. */
+.dw-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 @keyframes dw-breathe {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.028); }
@@ -1253,22 +1268,14 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           aria-label={DOOR.cta}
         />
         <div className="dw-stack">
-          <p className="dw-mark">{DOOR.name}</p>
-          <p className="dw-eyebrow">{DOOR.eyebrow}</p>
-          <h1 className="dw-headline">{DOOR.headline}</h1>
           <VoiceOrb size="door" />
-          <p className="dw-body">{DOOR.body}</p>
-          <p className="dw-cta">{DOOR.cta}</p>
-          <ul className="dw-steps" aria-label="आगे क्या होगा">
-            {DOOR.steps.map((line, index) => (
-              <li key={line}>
-                <span className="dw-step-mark" aria-hidden="true">
-                  {String(index + 1).padStart(2, '0')}
-                </span>
-                {line}
-              </li>
-            ))}
-          </ul>
+          {/* No visible words: the door is for people who cannot read. Screen readers still get them. */}
+          <div className="dw-sr">
+            <h1>{DOOR.name}</h1>
+            <p>{DOOR.headline}</p>
+            <p>{DOOR.body}</p>
+            <p>{DOOR.cta}</p>
+          </div>
         </div>
       </main>
     );
@@ -1280,11 +1287,11 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
         <style>{ONBOARDING_CSS}</style>
         <DoorWaves />
         <div className="dw-panel">
-          <VoiceOrb size="gate" />
-          <h1 className="dw-mark">{DOOR.name}</h1>
-          <p className="dw-prompt" aria-live="polite">
-            {note || words.opening}
-          </p>
+          <VoiceOrb size="gate" listening />
+          <div className="dw-sr">
+            <h1>{DOOR.name}</h1>
+            <p aria-live="polite">{note || words.opening}</p>
+          </div>
         </div>
       </main>
     );
@@ -1305,18 +1312,11 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           aria-label={hint}
         />
         <div className="dw-panel">
-          <VoiceOrb size="gate" />
-          <h1 className="dw-mark">{DOOR.name}</h1>
-          <p className="dw-prompt" aria-live="polite">
-            {DOOR.allow}
-          </p>
-          {note ? (
-            <p className="dw-note" role="status" aria-live="assertive">
-              {note}
-            </p>
-          ) : (
-            <p className="dw-hint">{hint}</p>
-          )}
+          <VoiceOrb size="gate" listening={asking} />
+          <div className="dw-sr">
+            <h1>{DOOR.name}</h1>
+            <p aria-live="polite">{note || hint}</p>
+          </div>
         </div>
       </main>
     );
@@ -1338,28 +1338,22 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       />
       <div className="dw-panel">
         <VoiceOrb size="gate" listening={listening} />
-        <h1 className="dw-mark">{DOOR.name}</h1>
-        <p className="dw-prompt" aria-live="polite">
-          {line}
-        </p>
-        {shop && step === 'enter' ? <p className="dw-who">{shop}</p> : null}
-        {listening ? (
-          <p className="dw-listen">
-            <span className="dw-dot" aria-hidden="true" />
-            {words.listening}
-          </p>
-        ) : null}
-        {heard ? (
-          <p className="dw-heard">
-            {words.heard}: <bdi>{heard}</bdi>
-          </p>
-        ) : null}
-        {note ? (
-          <p className="dw-note" role="alert">
-            {note}
-          </p>
-        ) : null}
-        <p className="dw-hint">{words.orTap}</p>
+        {/* Text-free by design: only the orb is shown; the voice asks, and a reader hears this live. */}
+        <div className="dw-sr">
+          <h1>{DOOR.name}</h1>
+          <p aria-live="polite">{line}</p>
+          {shop && step === 'enter' ? <p>{shop}</p> : null}
+          {listening ? <p>{words.listening}</p> : null}
+          {heard ? (
+            <p>
+              {words.heard}: <bdi>{heard}</bdi>
+            </p>
+          ) : null}
+          {note ? (
+            <p role="alert">{note}</p>
+          ) : null}
+          <p>{words.orTap}</p>
+        </div>
       </div>
     </main>
   );
@@ -1378,11 +1372,12 @@ export function Door({ language, onOpen }: { language: Language; onOpen: () => v
       <DoorWaves />
       <button type="button" className="dw-press" onClick={onOpen} aria-label={words.doorStart} />
       <div className="dw-stack">
-        <p className="dw-mark">{words.orbName}</p>
-        <p className="dw-eyebrow">{DOOR.eyebrow}</p>
-        <h1 className="dw-headline">{words.doorOnce}</h1>
         <VoiceOrb size="door" />
-        <p className="dw-cta">{words.doorStart}</p>
+        <div className="dw-sr">
+          <p>{words.orbName}</p>
+          <h1>{words.doorOnce}</h1>
+          <p>{words.doorStart}</p>
+        </div>
       </div>
     </main>
   );
@@ -1396,10 +1391,10 @@ export function DoorLoading() {
       <DoorWaves />
       <div className="dw-panel">
         <VoiceOrb size="gate" listening />
-        <h1 className="dw-mark">{DOOR.name}</h1>
-        <p className="dw-prompt" aria-live="polite">
-          एक मिनट…
-        </p>
+        <div className="dw-sr">
+          <h1>{DOOR.name}</h1>
+          <p aria-live="polite">एक मिनट…</p>
+        </div>
       </div>
     </main>
   );
@@ -1414,12 +1409,11 @@ export function DoorTrouble({ onRetry }: { onRetry: () => void }) {
       <button type="button" className="dw-press" onClick={onRetry} aria-label="फिर कोशिश करें" />
       <div className="dw-panel">
         <VoiceOrb size="gate" />
-        <p className="dw-eyebrow">कनेक्शन नहीं</p>
-        <h1 className="dw-mark">{DOOR.name}</h1>
-        <p className="dw-prompt" role="alert">
-          सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।
-        </p>
-        <p className="dw-hint">स्क्रीन दबाइए — फिर कोशिश करूँगी।</p>
+        <div className="dw-sr">
+          <h1>{DOOR.name}</h1>
+          <p role="alert">सर्वर से बात नहीं हो रही। फिर कोशिश कीजिए।</p>
+          <p>स्क्रीन दबाइए — फिर कोशिश करूँगी।</p>
+        </div>
       </div>
     </main>
   );
