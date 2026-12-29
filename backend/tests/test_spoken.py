@@ -120,3 +120,12 @@ def test_a_tail_that_adds_something_is_kept():
     ack = "दुकान बंद कर दी, खाता सुरक्षित है।"
     assert not already_said("कल सुबह नौ बजे खोलिए।", ack)
     assert not already_said("Do cartons doodh kal aayenge.", ack)
+
+
+def test_inline_pack_size_overrides_box_count_without_double_converting():
+    from app.spoken import merge_stock
+
+    text = "2 box juice jisme 24 pack per box hai 10 rupees each"
+    for quantity, unit in [(2, "box"), (48, "packet")]:
+        lines = merge_stock([{"name": "juice", "quantity": quantity, "unit": unit}], text)
+        assert lines == [{"name": "juice", "quantity": 48, "unit": "packet", "price_paise": 1000}]

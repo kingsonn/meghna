@@ -841,10 +841,10 @@ def setup_ask_quantity(*, name: str, language: Language, position: tuple[int, in
 def setup_ask_prices(names: list[str], language: Language) -> str:
     ordered = ", ".join(names)
     if language == "hi":
-        return f"{ordered}। इसी क्रम में दाम बताइए, एक या कई। जैसे बीस और तीस रुपये।"
+        return f"{ordered}। इसी क्रम में दाम बताइए, एक या कई। दामों के बीच ‘और’ बोलिए।"
     if language == "mr":
-        return f"{ordered}. याच क्रमाने एक किंवा अनेक भाव सांगा. उदाहरणार्थ वीस आणि तीस रुपये."
-    return f"{ordered}. Say one or more prices in that order, for example twenty and thirty rupees."
+        return f"{ordered}. याच क्रमाने एक किंवा अनेक भाव सांगा. भावांमध्ये ‘आणि’ म्हणा."
+    return f"{ordered}. Say one or more prices in that order, using 'and' between prices."
 
 
 def setup_retry_price(language: Language) -> str:

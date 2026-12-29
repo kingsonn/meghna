@@ -614,3 +614,30 @@ def test_thousands_separator_is_one_price(client, empty_shop, scratchpad, monkey
     _photo(client, sid, monkeypatch, [{"product_name": "Tea"}, {"product_name": "Soap"}])
     reply = _turn(client, sid, "₹1,200", "en")
     assert [line["price_paise"] for line in reply["data"]["setup"]["queued_items"]] == [120000, 0]
+
+
+def test_price_per_unit_advances_without_losing_quantity(client, empty_shop, scratchpad):
+    _seed_queue([{"name": "Sugar", "quantity": 10, "unit": "kg"}, {"name": "Oil", "quantity": 0}])
+    sid = _session(client, "en")
+    assert "Oil" in _turn(client, sid, "45 rupees a kilo", "en")["reply"]
+    _turn(client, sid, "5 litres", "en")
+    assert _turn(client, sid, "160 rupees a litre", "en")["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert [(x["quantity"], x["unit"], x["price_paise"]) for x in slots.load(db, _shop(db).id)["items"]] == [
+            (10, "kg", 4500), (5, "litre", 16000)
+        ]
+
+
+def test_unknown_removal_keeps_photo_and_named_edit_targets_poha(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client)
+    _photo(client, sid, monkeypatch, [{"product_name": "Sampann Poha 500 g"}, {"product_name": "Bread"}])
+    _turn(client, sid, "मेरा चश्मा भी आ गया है उसमें, उसे हटा दो।")
+    _turn(client, sid, "पचास रुपये")
+    _turn(client, sid, "अरे नहीं, पोहा का रेट 60 रुपये कर दो।")
+    with SessionLocal() as db:
+        assert [x["price_paise"] for x in slots.load(db, _shop(db).id)["items"]] == [6000, 0]
+    assert _turn(client, sid, "40")["status"] == "needs_confirmation"
+
+
+def test_camera_choice_works_without_an_open_source_question(client, empty_shop, scratchpad):
+    assert _turn(client, _session(client), "कैमरे से दिखाऊंगा।")["camera"] == "catalog"

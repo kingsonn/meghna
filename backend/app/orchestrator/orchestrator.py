@@ -171,7 +171,18 @@ class Orchestrator:
             # already kept for this bill is an answer, not a reason to ask again. The question
             # follows the answer instead of pushing it off the screen.
             lines = session.cart or []
-            is_order = any(line.get("supplier_id") or line.get("supplier_name") for line in lines)
+            is_order = any("supplier_id" in line or line.get("supplier_name") for line in lines)
+            if (lines and not is_order and session.pending and session.pending.tool == "send_order"
+                    and self._heard_payment(session) is None):
+                # Keep the supplier draft separate until the customer has paid. A cash answer
+                # must not confirm a supplier dispatch.
+                self.engine.reject(db, session, session.language)
+                total = sum(int(line["quantity"]) * int(line["unit_price_paise"]) for line in lines)
+                response = self._respond(
+                    session, "answer",
+                    messages.bill_lines_added(count=len(lines), total_paise=total, language=session.language),
+                    transcript, tool="start_sale", data={"cart": lines, "total_paise": total},
+                )
             if lines and not is_order and response.status == "answer" and self._heard_payment(session) is None:
                 gate = messages.ask_payment_mode(session.language)
                 if gate not in (response.reply or ""):
@@ -186,6 +197,15 @@ class Orchestrator:
                     )
             if response.status == "saved" and (response.tool or "") in self.PAYMENT_TOOLS:
                 self._close_bill(session)
+                if session.supplier_cart and all(line.get("supplier_id") for line in session.supplier_cart):
+                    order = self._order_ready_to_send(
+                        db=db, shop=shop, session=session, spec=tools.TOOLS["draft_order"],
+                        result=ToolResult(reply="", data={"lines": session.supplier_cart}), transcript=transcript,
+                    )
+                    if order is not None:
+                        response = order.model_copy(update={
+                            "reply": f"{response.reply} {order.reply}", "data": response.data,
+                        })
             if session.cart:
                 # The bill keeps the money words it was told; no bill means no mode to remember, so
                 # the next customer is never paid with what this one said.
@@ -216,6 +236,11 @@ class Orchestrator:
         """
         held = session.pending_held
         if held is None or held.proposal_id is None or held.tool == settled_tool:
+            return applied
+        if held.tool == "send_order":
+            # A yes to a separate ledger entry cannot also dispatch an order.
+            if not session.supplier_cart or not all(line.get("supplier_id") for line in session.supplier_cart):
+                session.pending_held = None
             return applied
         session.pending_held = None
         paid = self._paid_customer(applied) if settled_tool == "record_payment" else ""
@@ -298,14 +323,14 @@ class Orchestrator:
     @staticmethod
     def _with_the_current_draft(*, session: SessionState, pending: PendingIntent) -> PendingIntent:
         """An order read-back follows the draft: an edit changed the lines, not the question."""
-        if pending.tool not in {"send_order", "draft_order"} or not session.cart:
+        if pending.tool not in {"send_order", "draft_order"} or not session.supplier_cart:
             return pending
         lines = [
             f"{line.get('product_name', '')} {formatting.spoken_count(int(line.get('quantity') or 0), session.language)}"
-            for line in session.cart
+            for line in session.supplier_cart
         ]
-        total = sum(int(line.get("unit_price_paise") or 0) * int(line.get("quantity") or 0) for line in session.cart)
-        names = {str(line.get("supplier_name") or "") for line in session.cart}
+        total = sum(int(line.get("unit_price_paise") or 0) * int(line.get("quantity") or 0) for line in session.supplier_cart)
+        names = {str(line.get("supplier_name") or "") for line in session.supplier_cart}
         supplier = names.pop() if len(names) == 1 else ""
         return pending.model_copy(
             update={
@@ -340,6 +365,8 @@ class Orchestrator:
         """The open bill also lives on the shop, so a lost session row or a second phone keeps it."""
         from app.agent import drafts
 
+        if session.cart and any("supplier_id" in line for line in session.cart):
+            return
         if session.cart:
             drafts.put(db, shop.id, "sale", {"cart": session.cart})
             return
@@ -363,7 +390,7 @@ class Orchestrator:
         if time.time() - updated >= self.CART_TTL_SECONDS:
             drafts.mark(db, shop.id, "sale", "expired")
             return
-        cart = list((row.payload or {}).get("cart") or [])
+        cart = [line for line in (row.payload or {}).get("cart") or [] if "supplier_id" not in line]
         if cart:
             session.cart = cart
             session.cart_at = updated
@@ -618,6 +645,8 @@ class Orchestrator:
 
         name = (scan.supplier_name or scan.firm_name or "").strip()
         phone = (scan.phone or "").strip()
+        if not name and not normalize_phone(phone):
+            return self._respond(session, "answer", messages.camera_unclear("supplier_card", session.language), transcript)
         if not name or not normalize_phone(phone):
             # Half a card is a question, not a supplier: the half that was read is kept and the other
             # half is asked for, so the next breath ("9820112345", "Patel Wholesale") finishes it
@@ -780,7 +809,7 @@ class Orchestrator:
         if session.pending is None and session.cart and self._money_only(cleaned):
             mode = self._payment_cue(cleaned)
             if mode is not None and not any(
-                line.get("supplier_id") or line.get("supplier_name") for line in session.cart
+                "supplier_id" in line or line.get("supplier_name") for line in session.cart
             ):
                 session.turn_payment = mode
                 return self._run_tool(
@@ -1111,6 +1140,14 @@ class Orchestrator:
 
         # A vague "yeh sab samaan daal do" gets one fixed question, then a deterministic route to
         # the camera or back to the planner — never a model deciding how a blind owner will type.
+        if not payload["items"] and slots.folded(transcript.rstrip("।")) in {
+            "कैमरे से दिखाऊंगा", "कैमरे से दिखाऊँगा", "कैमरा से दिखाता हूँ", "कॅमेऱ्यातून दाखवतो",
+            "camera se dikhaunga", "use the camera", "scan the shelf",
+        }:
+            return self._respond(
+                session, "answer", messages.setup_use_camera(session.language), transcript,
+                data={"setup": state, "camera": "catalog"}, next_action="command",
+            )
         if payload.get("source_ask"):
             source = slots.source_of(transcript)
             if source is not None:
@@ -1468,6 +1505,8 @@ class Orchestrator:
                 for alias in (item["name"], item["name_hi"], item["name_mr"]) if alias
             ),
         )
+        if session.supplier_cart:
+            shop_context["supplier_order"] = session.supplier_cart
         if session.cart:
             shop_context["cart"] = session.cart
         if setup_state is not None:
@@ -1948,8 +1987,6 @@ class Orchestrator:
                 db=db, shop=shop, session=session, spec=spec, arguments=arguments, transcript=transcript
             )
         value = self._value_for(spec, pending.field, transcript)
-        if value is None:
-            return None
         if pending.field == "phone" and spec.name == "add_supplier":
             # A number read off a slip comes in breaths: "98201" then "12345". Keep what was heard
             # and say how many digits are still needed, instead of failing the slot and letting the
@@ -1971,6 +2008,12 @@ class Orchestrator:
                         tool="add_supplier",
                     )
                 value = partial
+        if value is None:
+            return None
+        if spec.name == "add_supplier" and pending.field == "name":
+            if spoken.detect_confirmation(transcript) is not None:
+                return self._respond(session, "answer", pending.question, transcript)
+            value = value.strip(" .।!?")
         arguments = {**pending.arguments, pending.field: value}
         try:
             spec.args_model.model_validate(arguments)
@@ -1981,6 +2024,14 @@ class Orchestrator:
         if not self._permits(session, mode, spec.name):
             return self._respond(
                 session, "answer", self.engine.blocked_reply(mode, session.language), transcript, "mode_blocked", tool=spec.name
+            )
+        if spec.name == "add_supplier" and arguments.get("phone") and arguments.get("name"):
+            from app.services.vision import SupplierCard
+
+            return self._park_supplier_card(
+                db=db, shop=shop, session=session, transcript=transcript,
+                ctx=ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session),
+                scan=SupplierCard(supplier_name=arguments["name"], phone=arguments["phone"]),
             )
         return self._run_tool(
             db=db, shop=shop, session=session, spec=spec, arguments=arguments, transcript=transcript
@@ -2348,6 +2399,11 @@ class Orchestrator:
             return None
         if not isinstance(result.data, dict) or not result.data.get("lines"):
             return None
+        if any("supplier_id" in line and not line.get("supplier_id") for line in session.supplier_cart):
+            return self._respond(
+                session, "answer", messages.draft_needs_supplier(language=session.language),
+                transcript, tool=spec.name, data=result.data,
+            )
         send = tools.TOOLS["send_order"]
         try:
             ctx = ToolContext(
@@ -2488,6 +2544,8 @@ class Orchestrator:
             session.pending_held = pending
             return None
         if verdict == "no":
+            if pending.tool == "send_order":
+                session.supplier_cart = []
             self.engine.reject(db, session, session.language)
             session.plan_state = None
             session.queued = 0
@@ -2555,6 +2613,23 @@ class Orchestrator:
             )
         self.engine.finish(db, session, row, pending.tool, result)
         applied = self._result(db, shop, session, result, transcript, tool=pending.tool, replayed=replayed)
+        if (pending.tool == "add_supplier" and result.status == "saved" and session.supplier_cart
+                and all("supplier_id" in line and not line["supplier_id"] for line in session.supplier_cart)):
+            from app.services import supplier_channel
+
+            supplier = supplier_channel.find_supplier(db, shop.id, (result.data or {}).get("phone") or "")
+            if supplier is not None:
+                session.supplier_cart = [
+                    {**line, "supplier_id": supplier.id, "supplier_name": supplier.name}
+                    for line in session.supplier_cart
+                ]
+                ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
+                readback = tools.TOOLS["send_order"].preflight(ctx, tools.SendOrderArgs())
+                order = ToolResult(reply=f"{result.reply} {readback}", data={"lines": session.supplier_cart})
+                return self._order_ready_to_send(
+                    db=db, shop=shop, session=session, spec=tools.TOOLS["draft_order"],
+                    result=order, transcript=transcript,
+                )
         applied = self._settle_held(
             db=db, shop=shop, session=session, applied=applied, transcript=transcript, settled_tool=pending.tool
         )
@@ -2824,6 +2899,8 @@ class Orchestrator:
                 exc.code,
                 tool=tool,
             )
+        if isinstance(exc, tools.SmallerUnitRequired):
+            return self._respond(session, "answer", exc.message, transcript, exc.code, tool=tool)
         if isinstance(exc, InvalidQuantity):
             return self._respond(session, "error", messages.invalid_input(language), transcript, exc.code, tool=tool)
         if isinstance(exc, CustomerNotFound):

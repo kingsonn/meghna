@@ -25,3 +25,15 @@ The regression cases in `backend/tests/test_setup_scenarios.py` exercise the act
 2. Repeat with eleven products, an interrupted read-back, a second device and a network drop. Check the entire spoken list fits the proposal lifetime. Very large batches may still outlast the two-minute confirmation window.
 3. Run the live setup and open-shop evaluations with approved provider credentials and a separate test shop. Historical reports record a missed pack conversion and 13 failed open-shop conversations. These results predate this change.
 4. Verify the GitHub check and staging image before rollout. Compare failed turns, repeated questions and duplicate stock movements against the previous release. Retain the previous image for rollback. No schema change is required.
+
+## Live verification on 29 December 2026
+
+The first run on the pricing branch used Azure GPT-6 Luna with the repository shelf photograph and Sarvam Bulbul v4 Flash / Saaras v4 for speech. Test data stayed in a disposable PostgreSQL instance. The app ran locally with outbound delivery credentials omitted. Synthesized speech exercised the English PCM socket and Hindi and Marathi audio uploads. All three saved two products at ₹20 and ₹30 after a spoken confirmation. Brand spelling still varied across reads. No physical handset or noisy-room test was performed.
+
+The initial broader run passed 17 of 20 setup and 38 of 50 open-shop conversations. The open-shop run used hashing embeddings and a disabled worker. Targeted retests are separate from those initial totals.
+
+- Setup retests passed camera selection, per-unit prices, one-at-a-time photo pricing, Marathi quantity correction and explicit box multiplication. The glasses-removal case still expects the shop to open despite a missing bread price. The corrected flow retains both products, changes the named poha price and asks for the missing bread price. It never silently deletes the first product.
+- Open-shop retests passed onboarding from a supplier card, split phone numbers, a number-only slip, a supplier sharing a customer name, and a combined sale and supplier order. Order lines now use a separate session field and require independent confirmation. Earlier retries included unsuccessful or slow card reads.
+- Remaining limitations include fractional stock, ambiguous mixed ledger and sale instructions, note replacement, simultaneous tasks, follow-up wording after an order edit and a long closing / reopening conversation. Whole-unit inventory cannot represent a fractional kilo. The tested half-kilo sale is refused before billing instead of charging for a full kilo. Use separate commands for complex transactions. Review the spoken totals and names before confirming.
+
+For rollback, restore the pre-release API image tagged 5e67a94 and web image tagged cc7ee84. Both manifests were verified in the registry before release. No database migrations were added. Finish or cancel outstanding supplier drafts before rolling back because the old API does not read the new supplier cart field.

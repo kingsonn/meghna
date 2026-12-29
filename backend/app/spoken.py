@@ -115,6 +115,7 @@ class SpokenItem:
     quantity: int
     unit: str
     price_paise: int
+    converted_pack: bool = False
 
 
 def answer_numbers(text: str) -> list[float]:
@@ -198,6 +199,22 @@ def _unit_after(tokens: list[str], index: int) -> str | None:
 _PRICE_TAILS = _CURRENCY | {"ka", "ke", "ki", "का", "के", "की", "cha", "चा", "ची"}
 
 
+def needs_smaller_unit(text: str, unit: str) -> bool:
+    """An integer stock row cannot represent a part of a kilo or litre."""
+    unit = unit.lower().strip()
+    if unit in {"kg", "kilo", "kilogram"}:
+        large, small = r"(?:kg|kilos?|kilograms?|किलो)", r"(?:g|grams?|gm|gms|ग्राम)"
+    elif unit in {"litre", "liter", "l", "ltr"}:
+        large, small = r"(?:l|litres?|liters?|ltr|लीटर|लिटर)", r"(?:ml|millilitres?|milliliters?|मिलीलीटर)"
+    else:
+        return False
+    text = _norm(text)
+    fraction = r"(?:half|quarter|aadha|adha|dedh|dhai|paav|आधा|अर्धा|डेढ़|पाव|\d*\.\d*[1-9]\d*|\d+/\d+)"
+    return bool(re.search(
+        rf"(?:^|[\s,])(?:{fraction}(?:\s+a)?\s*{large}|\d+\s*{small})(?=$|[\s,.;।!?])", text
+    ))
+
+
 def quantity_near(text: str, name: str, *, default: int = 0) -> int:
     """The count the owner put beside the goods, for a plan that sent one by default instead.
 
@@ -251,7 +268,21 @@ def _price_paise(value: float) -> int:
 
 def parse_line(segment: str) -> SpokenItem | None:
     """One spoken line of stock into a name, quantity, unit and price. None when it is not one."""
-    tokens = _tokens(_norm(segment))
+    normalized = _norm(segment)
+    # An explicit factor belongs only to this line. Boxes can differ between products.
+    pack = re.fullmatch(
+        r"\s*(\d+)\s+(?:box(?:es)?|cartons?)\s+(?:of\s+)?(.+?)\s+"
+        r"(?:jisme|with|containing)\s+(\d+)\s+(packs?|packets?|bottles?|pieces?)\s+"
+        r"(?:per|each)\s+(?:box|carton)(?:\s+hai)?(?:\s+(?:at\s+)?(\d+(?:\.\d{1,2})?)"
+        r"\s*(?:rupees?|rupaye|rs)(?:\s+each)?)?\s*[.।]?\s*", normalized,
+    )
+    if pack:
+        boxes, name, size, base, price = pack.groups()
+        count = int(boxes) * int(size)
+        if 0 < count <= 100_000:
+            unit = {"pack": "packet", "packet": "packet", "bottle": "bottle", "piece": "pc"}[base.rstrip("s")]
+            return SpokenItem(name.strip(), count, unit, _price_paise(float(price or 0)), converted_pack=True)
+    tokens = _tokens(normalized)
     if not tokens:
         return None
     quantity = 0.0
@@ -524,7 +555,10 @@ def merge_stock(model_items: list[dict], transcript: str) -> list[dict]:
             if _same_name(line.get("name", ""), spoken_line.name):
                 match = spoken_line
                 quantity = int(line.get("quantity") or 0)
-                if not quantity:
+                if spoken_line.converted_pack:
+                    line["quantity"], line["unit"] = spoken_line.quantity, spoken_line.unit
+                    line["name"] = spoken_line.name
+                elif not quantity:
                     line["quantity"] = spoken_line.quantity
                 if not line.get("price_paise"):
                     line["price_paise"] = spoken_line.price_paise

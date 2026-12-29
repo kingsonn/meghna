@@ -277,9 +277,9 @@ _UNIT_WORDS = {
 
 
 def _named_unit(text: str) -> str:
-    lowered = text.lower()
-    for unit in sorted(units.COUNT_UNITS, key=len, reverse=True):
-        if unit in lowered:
+    for token in folded(text).split():
+        unit = lexicon.unit_words().get(token, token)
+        if unit in units.COUNT_UNITS or units.pack_label(unit):
             return unit
     for word, unit in _UNIT_WORDS.items():
         if word in text:
@@ -292,7 +292,7 @@ _PRICE_WORDS = {
     "रुपये", "रुपया", "रुपए", "पैसे", "पैसा", "रुपयांचे",
 }
 _FILLER = {
-    "ka", "ke", "ki", "me", "hai", "hain", "hoga", "hogi", "per", "par", "rate", "price",
+    "a", "an", "ka", "ke", "ki", "me", "hai", "hain", "hoga", "hogi", "per", "par", "rate", "price",
     "karo", "kar", "kardo", "do", "de", "dedo", "rakho", "lagao", "likho", "set", "make", "only",
     "का", "के", "की", "में", "है", "हैं", "प्रति", "दर", "किंमत", "करो", "कर", "दो", "डालो", "लिखो",
 }
@@ -472,7 +472,10 @@ def edit(
     for clause in _clauses(lowered):
         if not any(word in clause for word in _DROP_WORDS):
             continue
-        target = _target_index(payload, clause, parked_index)
+        # "remove my glasses" cannot drop the product currently being priced.
+        direct = {"remove it", "delete it", "remove this", "hata do", "हटा दो", "हे काढ"}
+        fallback = parked_index if folded(lowered) in direct else None
+        target = _target_index(payload, clause, fallback)
         # "नहीं, वो सब हटा दो" names no item and means the whole batch: the owner changed his mind
         # about what he just said, and one silent no-op left the wrong two teas on the shelf.
         if target is None and set(clause.split()) & _BULK_WORDS:
@@ -482,6 +485,11 @@ def edit(
             replies.append(messages.setup_cleared(count=count, language=language))
             break
         if target is None:
+            replies.append({
+                "en": "I couldn't identify which item to remove. Say its name or position.",
+                "hi": "कौन सा सामान हटाना है, उसका नाम या नंबर बताइए।",
+                "mr": "कोणती वस्तू काढायची ते नाव किंवा क्रमांक सांगा.",
+            }[language])
             continue
         dropped = payload["items"].pop(target)
         payload["ask"] = None
@@ -494,12 +502,21 @@ def edit(
 
 def _target_index(payload: dict, lowered: str, parked_index: int | None = None) -> int | None:
     spoken_index = spoken.ordinal(lowered)
-    if spoken_index is not None and spoken_index < len(payload["items"]):
-        return spoken_index
+    if spoken_index is not None:
+        return spoken_index if 0 <= spoken_index < len(payload["items"]) else None
+    words = set(folded(lowered).split())
+    keys = {spoken.name_key(word) for word in words if len(word) >= 3}
+    matches = []
     for index, item in enumerate(payload["items"]):
-        key = folded(item["name"])
-        if key and key in lowered:
+        name = folded(item["name"])
+        if name and f" {name} " in f" {folded(lowered)} ":
             return index
+        if any(len(word) >= 3 and not word.isdigit() and
+               (word in words or (len(spoken.name_key(word)) >= 2 and spoken.name_key(word) in keys))
+               for word in name.split()):
+            matches.append(index)
+    if matches:
+        return matches[0] if len(matches) == 1 else None
     if parked_index is not None and parked_index < len(payload["items"]):
         return parked_index
     return None

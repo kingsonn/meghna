@@ -71,6 +71,7 @@ class SessionState:
     mode: str = "IDLE"
     proposal_id: str | None = None
     cart: list = field(default_factory=list)
+    supplier_cart: list = field(default_factory=list)
     cart_at: float | None = None
     # The customer named while the bill was being built ("Savita ke liye"). The payment turn rarely
     # repeats the name, so the bill carries it to the write instead of losing it.
@@ -155,6 +156,9 @@ class SessionStore:
             language=cast(Language, row.language),
             history=[HistoryTurn(**entry) for entry in (row.history or [])],
             pending=PendingIntent(**row.pending) if row.pending else None,
+            pending_held=(
+                PendingIntent(**row.context["held_order"]) if (row.context or {}).get("held_order") else None
+            ),
             pending_clarification=(
                 PendingClarification(**row.context["pending_clarification"])
                 if (row.context or {}).get("pending_clarification")
@@ -162,7 +166,10 @@ class SessionStore:
             ),
             mode=row.mode or "IDLE",
             proposal_id=row.proposal_id,
-            cart=list(row.cart or []),
+            cart=[line for line in row.cart or [] if "supplier_id" not in line],
+            supplier_cart=list((row.context or {}).get("supplier_cart") or [
+                line for line in row.cart or [] if "supplier_id" in line
+            ]),
             cart_at=_epoch(row.cart_at) if row.cart_at else None,
             plan_state=row.plan_state or None,
             queued=len(((row.plan_state or {}).get("steps")) or []),
@@ -184,7 +191,7 @@ class SessionStore:
         The websocket holds one state object for the life of the socket while an HTTP turn (or the
         phone's second tab) loads, writes and saves the same row. Without this the socket answered
         from its own stale copy: it re-asked a question the row had already answered, and called a
-        proposal the other path had just confirmed "old work". `pending_held` and the payment mode
+        proposal the other path had just confirmed "old work". Only supplier holds persist. Payment cues
         are per-breath and stay as this turn left them.
         """
         fresh = self.get(db, state.id)
@@ -193,9 +200,11 @@ class SessionStore:
             "history",
             "pending",
             "pending_clarification",
+            "pending_held",
             "mode",
             "proposal_id",
             "cart",
+            "supplier_cart",
             "cart_at",
             "plan_state",
             "queued",
@@ -222,6 +231,11 @@ class SessionStore:
             # forever and resume it on a later, unrelated turn.
             "pending_clarification": (
                 state.pending_clarification.model_dump() if state.pending_clarification else None
+            ),
+            "supplier_cart": state.supplier_cart,
+            "held_order": (
+                state.pending_held.model_dump()
+                if state.pending_held and state.pending_held.tool == "send_order" else None
             ),
             "language_candidate": state.language_candidate,
             "language_streak": state.language_streak,

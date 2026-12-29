@@ -291,3 +291,22 @@ def test_a_supplier_card_parks_the_name_and_number_then_one_yes_saves_them(clien
         row = db.scalars(select(Supplier).where(Supplier.name == "Verma Traders")).one()
         assert row.phone == "+91 98201 12345"
         assert row.whatsapp_phone == "9820112345"
+
+
+def test_partial_supplier_card_waits_for_digits_and_confirmation(client, session_id, monkeypatch):
+    fake_scan(monkeypatch, vision.SupplierCard(supplier_name="Fresh Test Traders"))
+    assert frame(client, session_id, "supplier_card").json()["status"] == "answer"
+    assert turn(client, session_id, "98201").json()["status"] == "answer"
+    proposal = turn(client, session_id, "12345.").json()
+    assert proposal["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert db.scalar(select(Supplier).where(Supplier.name == "Fresh Test Traders")) is None
+    assert turn(client, session_id, "haan").json()["status"] == "saved"
+
+
+def test_number_only_card_waits_for_name_and_confirmation(client, session_id, monkeypatch):
+    fake_scan(monkeypatch, vision.SupplierCard(phone="9123456789"))
+    assert frame(client, session_id, "supplier_card").json()["status"] == "answer"
+    proposal = turn(client, session_id, "Patel Wholesale.").json()
+    assert proposal["status"] == "needs_confirmation" and "Patel Wholesale" in proposal["reply"]
+    assert turn(client, session_id, "haan").json()["status"] == "saved"

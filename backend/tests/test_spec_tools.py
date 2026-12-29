@@ -131,7 +131,7 @@ def test_draft_order_from_low_stock_then_send():
         assert drafted.status == "answer", drafted
         first = drafted.data["lines"][0]
         assert first["product_name"]
-        assert session.cart, "the draft parks its lines on the session"
+        assert session.supplier_cart and not session.cart
 
         edited = TOOLS["edit_order"].run(
             _ctx(db, shop, session),
@@ -144,7 +144,7 @@ def test_draft_order_from_low_stock_then_send():
         order = db.scalars(select(PurchaseOrder).order_by(PurchaseOrder.id.desc())).first()
         assert order is not None
         assert order.status in ("sent", "draft")
-        assert session.cart == []
+        assert session.supplier_cart == [] and session.cart == []
 
 
 def test_inbox_is_empty_until_the_worker_proposes_something(client, session_id):
@@ -361,3 +361,30 @@ def test_the_same_fact_said_twice_is_one_note():
         assert again.id == first.id
         kept = db.scalars(select(AgentNote).where(AgentNote.shop_id == shop_id, AgentNote.status == "active")).all()
         assert [note.content for note in kept].count("aata Sharma ji se aata hai") == 1
+
+
+def test_order_cannot_replace_a_sale_or_be_billed_as_one():
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        session = _state()
+        ctx = _ctx(db, shop, session)
+        session.cart = [{"product_name": "Sugar", "quantity": 2, "unit_price_paise": 4400}]
+        TOOLS["draft_order"].run(ctx, DraftOrderArgs())
+        assert session.supplier_cart
+        assert session.cart == [{"product_name": "Sugar", "quantity": 2, "unit_price_paise": 4400}]
+
+
+@pytest.mark.parametrize("text", ["Half kg sugar", "250 grams sugar", "0.5 kg sugar", "आधा किलो चीनी"])
+def test_fractional_sale_does_not_round_up_or_clear_cart(text):
+    from app.orchestrator.tools import SmallerUnitRequired
+    from app.services import shops
+
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        shops.set_open(db, shop, open=True)
+        session = _state()
+        session.cart = [{"product_name": "Milk", "quantity": 1}]
+        ctx = ToolContext(db=db, shop=shop, language="en", transcript=text, session=session)
+        with pytest.raises(SmallerUnitRequired):
+            TOOLS["start_sale"].run(ctx, StartSaleArgs(product_name="Sugar", quantity=1))
+        assert session.cart == [{"product_name": "Milk", "quantity": 1}]

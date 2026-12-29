@@ -236,7 +236,7 @@ CARDS = {
     "card-green-valley": ("GREEN VALLEY AGRO", "Vegetables & fruits wholesale", "9876543210"),
     "card-kisan-mandi": ("KISAN MANDI FRESH", "Wholesale vegetables", "9876500011"),
     "slip-sharma-name": ("Sharma Traders", "Wholesale grocery", ""),
-    "slip-patels-number": ("Patel", "", "9123456789"),
+    "slip-patels-number": ("", "", "9123456789"),
 }
 
 
@@ -251,7 +251,7 @@ def _frame(photo: str) -> bytes:
                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
             if Path(path).exists():
                 return ImageFont.truetype(path, size)
-        return ImageFont.load_default()
+        return ImageFont.load_default(size=size)
 
     title, line, number = CARDS[photo]
     image = Image.new("RGB", (880, 520), (250, 249, 244))

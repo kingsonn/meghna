@@ -39,7 +39,7 @@ CATALOG_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
-                    "product_name": {"type": "string", "description": "Item name exactly as printed"},
+                    "product_name": {"type": "string", "description": "Readable brand, product, variant and pack size, at most 80 characters"},
                     "quantity": {"type": "integer", "description": "Whole units visible or printed"},
                     "unit_label": {"type": "string", "description": "kg, packet, bottle, dozen... else empty"},
                     "mrp_paise": {
@@ -81,7 +81,11 @@ CASH_SCHEMA = {
 
 CATALOG_INSTRUCTION = (
     "Read this shop shelf or carton photo. Return every product you can actually see or read, with the "
-    "name exactly as printed (do not translate, do not invent), the whole-unit quantity, and the price "
+    "short name using only printed words (do not translate, do not invent). Omit partly hidden brands "
+    "instead of completing them. Include the product type, variant and readable net weight or volume, "
+    "but omit marketing slogans. Count identical packs together, left to right, top to bottom. "
+    "A single 500 g bag means quantity 1, unit_label packet, with 500 g in its name. "
+    "Return the whole-unit quantity and the price "
     "printed on the pack as mrp_paise (₹20 = 2000); when no price is visible put 0, never guess. "
     "Indian notes and coins are not products. Give each line a confidence out of 100 for how clearly "
     "the pack's name is readable, and leave out anything you cannot read at all: a blurred, empty or "
@@ -134,7 +138,8 @@ CARD_INSTRUCTION = (
     "Read this supplier's visiting card or a slip with their number. Return the supplier name, the firm "
     "name if it differs, the mobile number as digits (10 digits, drop +91 and spaces; empty if none is "
     "printed) and the address. Do not invent a number: a wrong number sends the shop's orders to a "
-    "stranger. If the photo is not a card or slip, return empty fields."
+    "stranger. A paper with only a 10-digit number is a valid slip: transcribe that number into phone "
+    "and leave both names empty. If the photo is not a card or slip, return empty fields."
 )
 
 BILL_INSTRUCTION = (

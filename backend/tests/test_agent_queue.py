@@ -941,3 +941,23 @@ def test_a_payment_does_not_leave_the_charge_it_cleared_standing(client, stocked
     assert paid["status"] == "saved", paid
     assert "Put 700" not in paid["reply"], "the dropped charge is not read back as written"
     assert _owed(customer_id) == 0, "he paid the 700, so he owes nothing"
+
+
+def test_customer_sale_and_supplier_order_need_separate_confirmations(client, stocked_shop, monkeypatch):
+    _script(monkeypatch, [Plan(steps=[
+        PlanStep(kind="tool", tool="start_sale", arguments={"product_name": "Sugar", "quantity": 2}),
+        PlanStep(kind="tool", tool="draft_order", arguments={}),
+    ], reading="command")])
+    sid = client.post("/api/sessions", params={"language": "en"}).json()["session_id"]
+    first = _turn(client, sid, "Sell 2 kg sugar and reorder low stock", "en").json()
+    assert "UPI" in first["reply"]
+    payment = _turn(client, sid, "cash", "en").json()
+    assert payment["tool"] == "take_payment" and payment["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        before = len(db.scalars(select(PurchaseOrder)).all())
+    paid = _turn(client, sid, "yes", "en").json()
+    assert paid["tool"] == "send_order" and paid["status"] == "needs_confirmation"
+    assert paid["data"]["basket"]["lines"][0]["quantity"] == 2
+    with SessionLocal() as db:
+        assert len(db.scalars(select(PurchaseOrder)).all()) == before
+    assert _turn(client, sid, "yes", "en").json()["status"] == "saved"

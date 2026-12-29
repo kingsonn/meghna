@@ -1778,17 +1778,38 @@ def _store_cart(ctx: ToolContext, lines: list[dict[str, Any]]) -> None:
             ctx.session.bill_payment = None
 
 
+class SmallerUnitRequired(InvalidQuantity):
+    code = "smaller_unit_required"
+
+
+def _check_sale_unit(ctx: ToolContext, product: Product) -> None:
+    if spoken.needs_smaller_unit(ctx.transcript, product.unit):
+        raise SmallerUnitRequired({
+            "en": f"{product.name} is tracked in whole {product.unit} units. I can't bill a smaller amount.",
+            "hi": f"{product.name} का हिसाब पूरे {product.unit} में है। इससे कम का बिल नहीं बना सकती।",
+            "mr": f"{product.name} चा हिशोब पूर्ण {product.unit} मध्ये आहे. त्यापेक्षा कमीचे बिल करता येत नाही.",
+        }[ctx.language])
+
+
 def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
+    lines = list(args.items)
+    if args.product_name.strip():
+        lines.insert(0, SaleLineArgs(product_name=args.product_name, quantity=args.quantity))
+    # Check before clearing a previous cart or adding the first line of a mixed bill.
+    if any(spoken.needs_smaller_unit(ctx.transcript, unit) for unit in ("kg", "litre")):
+        for line in lines:
+            try:
+                product = inventory.find_product(ctx.db, ctx.shop.id, line.product_name)
+            except ProductNotFound:
+                continue
+            _check_sale_unit(ctx, product)
     if ctx.session is not None:
         ctx.session.cart = []
         # A new bill starts with the money words of this breath, never an earlier bill's.
         ctx.session.bill_payment = ctx.session.turn_payment
         ctx.session.bill_customer = (args.customer_name or "").strip() or None
-    lines = list(args.items)
-    if args.product_name.strip():
-        lines.insert(0, SaleLineArgs(product_name=args.product_name, quantity=args.quantity))
     # With the goods in hand, "what are we selling?" is a question the owner already answered.
     reply = "" if lines else messages.sale_mode(ctx.language)
     missing: list[str] = []
@@ -1906,6 +1927,7 @@ def _add_item(ctx: ToolContext, args: CartAddArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+    _check_sale_unit(ctx, product)
     quantity = _packed_quantity(ctx, product, _with_spoken_count(ctx, args, product))
     cart = _cart(ctx)
     already = sum(int(line["quantity"]) for line in cart if line["product_id"] == product.id)
@@ -1950,6 +1972,7 @@ def _set_quantity(ctx: ToolContext, args: CartSetArgs) -> ToolResult:
     if not shops.is_open(ctx.shop):
         raise ShopClosed(messages.shop_closed_refusal(ctx.language))
     product = inventory.find_product(ctx.db, ctx.shop.id, args.product_name)
+    _check_sale_unit(ctx, product)
     if args.quantity > int(product.stock_qty):
         raise InsufficientStock(
             messages.insufficient_stock(
@@ -2022,7 +2045,7 @@ def _read_total(ctx: ToolContext, args: NoArgs) -> ToolResult:
 
 def _cart_basket_args(ctx: ToolContext, args: TakePaymentArgs) -> RecordBasketSaleArgs:
     cart = _cart(ctx)
-    if not cart:
+    if not cart or any("supplier_id" in line for line in cart):
         raise InvalidQuantity("The bill is empty")
     return RecordBasketSaleArgs(
         lines=[BasketLineArgs(product_name=line["product_name"], quantity=int(line["quantity"])) for line in cart],
@@ -2539,7 +2562,8 @@ def _draft_order(ctx: ToolContext, args: DraftOrderArgs) -> ToolResult:
                 "supplier_name": supplier.name if supplier else "",
             }
         )
-    _store_cart(ctx, draft)
+    if ctx.session is not None:
+        ctx.session.supplier_cart = draft
     total = sum(int(line["unit_price_paise"]) * int(line["quantity"]) for line in draft)
     lines = [f"{line['product_name']} {formatting.spoken_count(int(line['quantity']), ctx.language)}" for line in draft]
     supplier_name = draft[0]["supplier_name"] if draft and all(line["supplier_name"] == draft[0]["supplier_name"] for line in draft) else ""
@@ -2552,7 +2576,7 @@ def _draft_order(ctx: ToolContext, args: DraftOrderArgs) -> ToolResult:
 
 
 def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
-    cart = _cart(ctx)
+    cart = [dict(line) for line in ctx.session.supplier_cart]
     if not cart:
         return ToolResult(reply=messages.draft_order_empty(language=ctx.language))
     try:
@@ -2585,7 +2609,7 @@ def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
                 "supplier_name": supplier.name if supplier else "",
             }
         )
-    _store_cart(ctx, kept)
+    ctx.session.supplier_cart = kept
     return ToolResult(
         reply=messages.draft_line_set(product=args.product_name, quantity=args.quantity, language=ctx.language),
         data={"lines": kept},
@@ -2593,7 +2617,7 @@ def _edit_order(ctx: ToolContext, args: EditOrderArgs) -> ToolResult:
 
 
 def _preflight_send_order(ctx: ToolContext, args: SendOrderArgs) -> str:
-    cart = _cart(ctx)
+    cart = [dict(line) for line in ctx.session.supplier_cart]
     if not cart:
         raise InvalidQuantity("The order is empty")
     lines = [f"{line['product_name']} {formatting.spoken_count(int(line['quantity']), ctx.language)}" for line in cart]
@@ -2607,7 +2631,7 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
     from app.engine.idempotency import emit
     from app.services import supplier_channel, supplier_orders
 
-    cart = _cart(ctx)
+    cart = [dict(line) for line in ctx.session.supplier_cart]
     if not cart:
         raise InvalidQuantity("The order is empty")
     by_supplier: dict[int, list[dict]] = {}
@@ -2646,7 +2670,7 @@ def _send_order(ctx: ToolContext, args: SendOrderArgs) -> ToolResult:
         sent.append(supplier.name)
         total_all += order.total_paise
     ctx.db.commit()
-    _store_cart(ctx, [])
+    ctx.session.supplier_cart = []
     return ToolResult(
         reply=messages.supplier_order_sent(
             supplier=", ".join(dict.fromkeys(sent)),
