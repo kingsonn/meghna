@@ -733,3 +733,22 @@ def test_a_line_the_room_carried_after_she_stopped_is_a_turn_at_once(monkeypatch
 
     assert heard == ["aaj ka hisaab"], "the echo guard must not go deaf after one read-back"
     assert [message for message in sent if message["type"] == "transcript"]
+
+
+def test_price_arriving_during_echo_tail_is_processed_once(monkeypatch):
+    from pipecat.frames.frames import BotStoppedSpeakingFrame, TranscriptionFrame
+    from pipecat.processors.frame_processor import FrameDirection
+    from app.voice.pipeline import ECHO_TAIL_SECONDS
+
+    processor, heard, _, asyncio = _voice_processor(monkeypatch, {"tea", "price"})
+
+    async def run():
+        await processor.process_frame(BotStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await processor.process_frame(TranscriptionFrame("35", "", ""), FrameDirection.DOWNSTREAM)
+        await asyncio.sleep(ECHO_TAIL_SECONDS + 0.05)
+        assert heard == ["35"]
+        await processor.process_frame(BotStoppedSpeakingFrame(), FrameDirection.DOWNSTREAM)
+        await asyncio.sleep(ECHO_TAIL_SECONDS + 0.05)
+
+    asyncio.run(run())
+    assert heard == ["35"]

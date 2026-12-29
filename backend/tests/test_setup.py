@@ -132,7 +132,7 @@ def test_ready_shop_sells_without_setup_steps(client, scratchpad):
 
 def test_working_memory_survives_a_restart_of_the_process(tmp_path):
     """Redis is the shared scratchpad: a second instance reads what the first wrote."""
-    memory = WorkingMemory(url="redis://localhost:6379/0", ttl_seconds=60)
+    memory = WorkingMemory(ttl_seconds=60)
     assert memory.backend == "redis", (
         "working memory must reach Redis (start it with `mlai-service start redis`); "
         "it fell back to in-process memory, so a restart would lose the setup conversation"

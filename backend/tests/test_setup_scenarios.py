@@ -133,6 +133,51 @@ def test_a_shelf_photo_feeds_the_queue_and_never_the_catalogue(
         assert db.scalar(select(Product.id)) is None
 
 
+def _photo(client, sid, monkeypatch, items):
+    monkeypatch.setattr(vision, "scan", lambda *a, **kw: vision.CatalogScan(items=items))
+    return client.post(
+        f"/api/sessions/{sid}/camera", data={"purpose": "catalog"},
+        files={"image": ("shelf.jpg", b"jpeg-bytes", "image/jpeg")},
+    ).json()
+
+
+def test_photo_prices_in_order_skip_printed_prices(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client, "en")
+    scan = _photo(client, sid, monkeypatch, [
+        {"product_name": "Tea"}, {"product_name": "Salt", "mrp_paise": 2000},
+        {"product_name": "Soap"}, {"product_name": "Milk"},
+    ])
+    assert "Tea" in scan["reply"] and "Soap" in scan["reply"]
+    for invalid in ("0", "100001", "20, 30, 40, 50", "20, 0, 30"):
+        retry = _turn(client, sid, invalid, "en")
+        assert retry["status"] == "answer"
+        assert retry["data"]["setup"]["queued_items"][0]["price_paise"] == 0
+    next_turn = _turn(client, sid, "₹25.50, 30", "en")
+    assert "Milk" in next_turn["reply"]
+    assert next_turn["data"]["setup"]["queued_items"][0]["price_paise"] == 2550
+    assert _turn(client, sid, "30", "en")["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+    assert _turn(client, sid, "yes", "en")["status"] == "saved"
+    with SessionLocal() as db:
+        assert {p.name: p.price_paise for p in db.scalars(select(Product))} == {
+            "Tea": 2550, "Salt": 2000, "Soap": 3000, "Milk": 3000,
+        }
+
+
+def test_large_photo_final_price_and_confirmation(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client)
+    items = [{"product_name": f"Brand {i}", "mrp_paise": 1000} for i in range(11)]
+    items[-1]["mrp_paise"] = 0
+    _photo(client, sid, monkeypatch, items)
+    proposal = _turn(client, sid, "२५ रुपये")
+    assert proposal["status"] == "needs_confirmation"
+    assert "Brand 10" in proposal["reply"]
+    assert _turn(client, sid, "हाँ")["status"] == "saved"
+    with SessionLocal() as db:
+        assert len(db.scalars(select(Product)).all()) == 11
+
+
 # 4. Four items, no prices ---------------------------------------------------
 
 
@@ -483,3 +528,89 @@ def test_a_new_line_after_a_read_back_is_queued_not_confirmed(client, empty_shop
         assert db.scalars(select(Product).where(Product.shop_id == _shop(db).id)).all() == []
     assert set(queued) == {"चीनी", "आटा"}
     assert queued["आटा"]["quantity"] == 40 and queued["आटा"]["price_paise"] == 1800
+
+
+@pytest.mark.parametrize(("language", "prices"), [
+    ("hi", "बीस और तीस रुपये"),
+    ("mr", "वीस आणि तीस रुपये"),
+    ("en", "twenty and thirty rupees"),
+])
+def test_photo_spoken_price_lists_resume_and_repeat(client, empty_shop, scratchpad, monkeypatch, language, prices):
+    sid = _session(client, language)
+    _photo(client, sid, monkeypatch, [{"product_name": name} for name in ("Tea", "Soap", "Milk", "Jam")])
+    response = _turn(client, sid, prices, language)
+    assert "Milk" in response["reply"] and "Jam" in response["reply"]
+    sid = _session(client, language)
+    assert "Jam" in _turn(client, sid, "30", language)["reply"]
+    assert _turn(client, sid, "30", language)["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert [line["price_paise"] for line in slots.load(db, _shop(db).id)["items"]] == [2000, 3000, 3000, 3000]
+
+
+def test_incomplete_photo_cannot_be_finished(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client)
+    _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}, {"product_name": "Soap"}])
+    reply = _turn(client, sid, "bas save karo aur dukaan khol do")
+    assert reply["status"] == "answer" and "Soap" in reply["reply"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+
+
+def test_failed_second_product_rolls_back_first(empty_shop, scratchpad):
+    from app.services.errors import InvalidQuantity
+
+    with SessionLocal() as db:
+        shop = _shop(db)
+        with pytest.raises(InvalidQuantity):
+            setup.add_stock(db, shop, [
+                {"name": "Tea", "quantity": 2, "price_paise": 2000},
+                {"name": "Milk", "quantity": 1, "price_paise": -1},
+            ], "en")
+        db.rollback()
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+
+
+def test_draft_edit_is_saved_with_an_attached_row(empty_shop):
+    from app.agent import drafts
+
+    _seed_queue([{"name": "Tea", "quantity": 2, "price_paise": 2000}])
+    with SessionLocal() as db:
+        shop = _shop(db)
+        row = drafts.get_open(db, shop.id, slots.KIND)
+        slots.edit(db, shop.id, "tea rate 30", "en")
+        db.commit()
+        db.refresh(row)
+        assert row.payload["items"][0]["price_paise"] == 3000
+
+
+def test_new_photo_supersedes_old_readback(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client, "en")
+    first = _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}])
+    assert first["status"] == "needs_confirmation"
+    second = _photo(client, sid, monkeypatch, [{"product_name": "Soap"}])
+    assert second["status"] == "answer"
+    reply = _turn(client, sid, "35", "en")
+    assert "Tea" in reply["reply"] and "Soap" in reply["reply"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+    assert _turn(client, sid, "yes", "en")["status"] == "saved"
+
+
+def test_other_session_price_change_requires_fresh_confirmation(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client, "en")
+    _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}])
+    with SessionLocal() as db:
+        slots.edit(db, _shop(db).id, "tea price 35", "en")
+        db.commit()
+    changed = _turn(client, sid, "yes", "en")
+    assert changed["status"] == "needs_confirmation" and "₹35" in changed["reply"]
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+
+
+def test_thousands_separator_is_one_price(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client, "en")
+    _photo(client, sid, monkeypatch, [{"product_name": "Tea"}, {"product_name": "Soap"}])
+    reply = _turn(client, sid, "₹1,200", "en")
+    assert [line["price_paise"] for line in reply["data"]["setup"]["queued_items"]] == [120000, 0]

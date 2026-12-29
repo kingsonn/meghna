@@ -197,6 +197,9 @@ class MeghnaProcessor(FrameProcessor):
             # The owner talking over the answer: her audio is cut by the phone's interrupt, and the
             # turn waits for that instead of landing on top of a reply she has not finished.
             self._held = (text, time.monotonic())
+            # The stop frame may already have arrived with no held transcript.
+            if not self._speaking:
+                self._take_held_soon()
             return
         await self._control.send({"type": "transcript", "text": text})
         await self._answer(text)
@@ -214,9 +217,12 @@ class MeghnaProcessor(FrameProcessor):
         self._flush = asyncio.create_task(self._take_held())
 
     async def _take_held(self) -> None:
-        await asyncio.sleep(ECHO_TAIL_SECONDS)
+        while (remaining := self._echo_until - time.monotonic()) > 0:
+            await asyncio.sleep(remaining)
+        if self._speaking:
+            return  # the next stop frame will schedule this line
         held, self._held = self._held, None
-        if held is None or self._speaking:
+        if held is None:
             return
         text, at = held
         if time.monotonic() - at > HELD_LINE_SECONDS:

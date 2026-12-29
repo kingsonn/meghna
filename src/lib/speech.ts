@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { voiceAudioContext } from './live';
+import { speechChunks } from './speechChunks';
 import { log } from './log';
 import type { Language } from '../i18n';
 
@@ -135,7 +136,8 @@ async function audioFor(text: string, language: Language): Promise<Blob | null> 
 /** Downloads a line before it is needed, so the next question does not open with silence. */
 export async function prefetch(text: string, language: Language): Promise<void> {
   if (!text.trim()) return;
-  await audioFor(text, language);
+  const [first] = speechChunks(text);
+  if (first) await audioFor(first, language);
 }
 
 /**
@@ -220,6 +222,14 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
 async function speakNow(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   hush();
   const mine = generation;
+  for (const chunk of speechChunks(text)) {
+    if (mine !== generation || !(await speakChunk(chunk, language, mine, onStart))) return false;
+    onStart = undefined;
+  }
+  return mine === generation;
+}
+
+async function speakChunk(text: string, language: Language, mine: number, onStart?: () => void) {
   const askedAt = Date.now();
   trace('line asked', { chars: text.length, language });
   const blob = await audioFor(text, language);

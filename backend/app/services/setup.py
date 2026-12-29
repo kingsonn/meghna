@@ -22,7 +22,7 @@ from app.memory import working_memory
 from app.models import Product, ProductAlias, Shop, ShopSetup
 from app.schemas import Language
 from app.services import catalog, inventory
-from app.services.errors import MeghnaError
+from app.services.errors import DuplicateProduct, MeghnaError
 
 logger = logging.getLogger(__name__)
 
@@ -184,23 +184,23 @@ def add_stock(db: Session, shop: Shop, lines: list[dict[str, Any]], language: La
                 name=name,
                 price_paise=price,
                 stock_qty=quantity,
+                commit=False,
                 unit=unit,
                 expires_on=catalog.suggest_expiry(name),
                 name_hi=name if language == "hi" else "",
                 name_mr=name if language == "mr" else "",
             )
-        except Exception as exc:  # DuplicateProduct is the expected case: the shop already had it
+        except DuplicateProduct:
             existing = db.scalars(
                 select(Product).where(Product.shop_id == shop.id, Product.name.ilike(name))
             ).first()
             if existing is None:
-                raise exc
+                raise
             if quantity > 0:
                 inventory.receive_stock(db, existing, quantity=quantity, note="setup: opening stock")
             if existing.price_paise != price:
-                catalog.update_price(db, shop, product_query=existing.name, price_paise=price)
-            db.commit()
-            db.refresh(existing)
+                catalog.update_price(db, shop, product_query=existing.name, price_paise=price, commit=False)
+            db.flush()
             product = existing
         alias = " ".join(str(line.get("alias") or "").split())[:80]
         if alias:
@@ -209,7 +209,7 @@ def add_stock(db: Session, shop: Shop, lines: list[dict[str, Any]], language: La
             ).first()
             if known is None:
                 db.add(ProductAlias(shop_id=shop.id, product_id=product.id, alias=alias))
-                db.commit()
+                db.flush()
         added.append(product)
     return added
 
@@ -220,8 +220,7 @@ def mark_collecting(db: Session, shop: Shop, lines: list[dict[str, Any]]) -> Sho
     row.items_count = product_count(db, shop.id)
     if row.status != READY:
         row.status = COLLECTING
-    db.commit()
-    db.refresh(row)
+    db.flush()  # The confirmation transaction also closes the draft.
     invalidate(shop.id)
     return row
 

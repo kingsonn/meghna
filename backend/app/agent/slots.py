@@ -8,6 +8,7 @@ of one item at a time (name, then quantity and unit, then price). The queue live
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 
 from sqlalchemy.orm import Session
 
@@ -32,7 +33,7 @@ _SOURCE_WORDS = {
 
 def load(db: Session, shop_id: int) -> dict:
     row = drafts.get_open(db, shop_id, KIND)
-    payload = dict(row.payload or {}) if row is not None else {}
+    payload = deepcopy(row.payload or {}) if row is not None else {}
     payload.setdefault("items", [])
     payload.setdefault("ask", None)
     payload.setdefault("source_ask", False)
@@ -211,9 +212,30 @@ def pending(payload: dict) -> dict | None:
     return payload.get("ask") or None
 
 
+def price_group(payload: dict) -> list[dict]:
+    """Read out at most four missing camera prices, stopping at a different question."""
+    group = []
+    for item in payload["items"]:
+        if item.get("pack") or not item.get("quantity"):
+            break
+        if item.get("price_paise"):
+            continue
+        if item.get("source") != "camera":
+            break
+        group.append(item)
+        if len(group) == 4:
+            break
+    return group
+
+
 def _question(payload: dict, slot: dict, language: str) -> str:
     item = payload["items"][slot["item"]]
     progress = (slot["item"] + 1, len(payload["items"]))
+    if slot["field"] == "price":
+        group = price_group(payload)
+        if len(group) > 1:
+            names = [line["name"] for line in group]
+            return messages.setup_ask_prices(names, language)
     if slot["field"] == "pack":
         return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
     if slot["field"] == "quantity":
@@ -267,7 +289,7 @@ def _named_unit(text: str) -> str:
 
 _PRICE_WORDS = {
     "rupee", "rupees", "rupaye", "rupaya", "rs", "paisa", "paise", "pais", "only", "each",
-    "रुपये", "रुपया", "पैसे", "पैसा", "रुपयांचे",
+    "रुपये", "रुपया", "रुपए", "पैसे", "पैसा", "रुपयांचे",
 }
 _FILLER = {
     "ka", "ke", "ki", "me", "hai", "hain", "hoga", "hogi", "per", "par", "rate", "price",
@@ -277,6 +299,7 @@ _FILLER = {
 
 
 def _is_value_token(token: str) -> bool:
+    token = token.strip("।.!?")
     if spoken.parse_number(token) is not None:
         return True
     if token in _PRICE_WORDS or token in _FILLER:
@@ -301,18 +324,65 @@ def answer_shaped(text: str) -> bool:
     return all(_is_value_token(token) for token in tokens)
 
 
+def price_paise(text: str) -> int | None:
+    """Parse one amount without truncating decimal rupees or accepting a second amount."""
+    text = text.lower().strip(" ।!?").rstrip(".")
+    if re.search(r"[-−]|(?<!\d)\.\d|\d[.]\d{3,}", text):
+        return None
+    amounts = spoken.answer_numbers(text)
+    if len(amounts) != 1:
+        return None
+    value = amounts[0]
+    paise = bool(re.search(r"pais|पैसे|पैसा", text))
+    if not 0 < value <= (10_000_000 if paise else 100_000):
+        return None
+    if paise and not value.is_integer():
+        return None
+    return round(value if paise else value * 100) or None
+
+
+def price_reply(db: Session, shop_id: int, payload: dict, text: str) -> bool | None:
+    """True for an accepted list, False for an invalid list, None for another command."""
+    if (pending(payload) or {}).get("field") != "price":
+        return None
+    normalized = text.lower().strip(" ।,;!?").rstrip(".")
+    # A thousands separator is not a second price. Spoken lists use a pause or conjunction.
+    normalized = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", normalized)
+    parts = re.split(r"[,;।]|\s+(?:and|aur|और|आणि)\s+", normalized)
+    if not all(answer_shaped(part.strip()) for part in parts if part.strip()):
+        return None
+    group = price_group(payload) or [payload["items"][pending(payload)["item"]]]
+    prices = [price_paise(part) for part in parts]
+    if len(parts) > 1 and re.search(r"pais|पैसे|पैसा", text.lower()):
+        return False  # "20 rupees and 50 paise" is not two product prices
+    if len(prices) > len(group) or not all(prices):
+        return False
+    for item, price in zip(group, prices):
+        item["price_paise"] = price
+        item.setdefault("asked", []).append("price")
+    payload["ask"] = None
+    save(db, shop_id, payload)
+    return True
+
+
 def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, str | None]:
     """Fill the open slot from one short answer. (handled, next question or read-back)."""
     payload = load(db, shop_id)
     slot = pending(payload)
     if slot is None:
         return False, None
+    if slot["field"] == "price":
+        if not price_reply(db, shop_id, payload, text):
+            return False, None
+        return True, ask_next(db, shop_id, language) or read_back(payload, language)
     item = payload["items"][slot["item"]]
     value = _number(text)
-    if value is None:
+    if not value or value > 100_000:
         return False, None
 
     if slot["field"] == "pack":
+        if int(item["quantity"]) * value > 100_000:
+            return True, pending_question(payload, language)
         base = _named_unit(text)
         units.remember(db, shop_id, item["pack"], base, value)
         item["quantity"] = int(item["quantity"]) * value
@@ -331,8 +401,6 @@ def answer(db: Session, shop_id: int, text: str, language: str) -> tuple[bool, s
                 item["quantity"], item["unit"] = units.convert(value, label, known[0], known[1])
         else:
             item["unit"] = unit
-    else:
-        item["price_paise"] = value if "pais" in text.lower() else value * 100
 
     item.setdefault("asked", []).append(slot["field"])
     payload["ask"] = None
@@ -391,11 +459,12 @@ def edit(
             continue
         target = _target_index(payload, clause, parked_index)
         # The words after "rate" carry the amount: "doosre wale ka rate pachhees" must not read as 2.
-        number = _number(clause[marker.end():]) or _number(clause)
-        if target is None or not number:
+        amount = clause[marker.end():].strip() or clause[:marker.start()]
+        price = price_paise(amount)
+        if target is None or not price:
             continue
         item = payload["items"][target]
-        item["price_paise"] = number if "pais" in clause else number * 100
+        item["price_paise"] = price
         payload["ask"] = None
         replies.append(
             messages.setup_price_changed(name=item["name"], price_paise=item["price_paise"], language=language)

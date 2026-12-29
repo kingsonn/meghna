@@ -733,13 +733,12 @@ def _setup_line(item: dict, language: Language) -> str:
 
 
 def read_back_setup_stock(*, items: list[dict], language: Language) -> str:
-    joined = ", ".join(_setup_line(item, language) for item in items[:8])
-    more = "" if len(items) <= 8 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
+    joined = ", ".join(_setup_line(item, language) for item in items)
     if language == "hi":
-        return f"ये जोड़ दूं: {joined}{more}?"
+        return f"ये जोड़ दूं: {joined}?"
     if language == "mr":
-        return f"हे जोडू का: {joined}{more}?"
-    return f"Shall I add: {joined}{more}?"
+        return f"हे जोडू का: {joined}?"
+    return f"Shall I add: {joined}?"
 
 
 def setup_stock_saved(*, added: int, total: int, language: Language) -> str:
@@ -837,6 +836,23 @@ def setup_ask_quantity(*, name: str, language: Language, position: tuple[int, in
     if language == "mr":
         return f"{at}{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
     return f"{at}How much {name}? For example 'five kilos' or 'two crates'."
+
+
+def setup_ask_prices(names: list[str], language: Language) -> str:
+    ordered = ", ".join(names)
+    if language == "hi":
+        return f"{ordered}। इसी क्रम में दाम बताइए, एक या कई। जैसे बीस और तीस रुपये।"
+    if language == "mr":
+        return f"{ordered}. याच क्रमाने एक किंवा अनेक भाव सांगा. उदाहरणार्थ वीस आणि तीस रुपये."
+    return f"{ordered}. Say one or more prices in that order, for example twenty and thirty rupees."
+
+
+def setup_retry_price(language: Language) -> str:
+    return {
+        "hi": "दाम समझ नहीं आए। कोई दाम नहीं बदला।",
+        "mr": "भाव समजले नाहीत. कोणताही भाव बदलला नाही.",
+        "en": "I couldn't match those prices. No prices changed.",
+    }[language]
 
 
 def setup_ask_price(*, name: str, language: Language, position: tuple[int, int] | None = None) -> str:

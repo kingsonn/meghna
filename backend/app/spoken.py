@@ -117,6 +117,30 @@ class SpokenItem:
     price_paise: int
 
 
+def answer_numbers(text: str) -> list[float]:
+    """All amounts in an answer, retaining decimals and compound number words."""
+    tokens = _tokens(_norm(text))
+    numbers = []
+    index = 0
+    while index < len(tokens):
+        if index and tokens[index] in _PARTICLES and tokens[index - 1] in _PARTICLE_HEADS:
+            index += 1
+            continue
+        found = _number_at(tokens, index)
+        if not found:
+            index += 1
+            continue
+        value, consumed = found
+        index += consumed
+        if (value in range(20, 100, 10) and tokens[index - 1].isascii()
+                and tokens[index - 1].isalpha() and index < len(tokens)
+                and tokens[index] in {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine"}):
+            value += _WORDS[tokens[index]]
+            index += 1
+        numbers.append(value)
+    return numbers
+
+
 def parse_number(text: str) -> int | None:
     """The first number in a short answer, digits or words: "bees rupaye" -> 20."""
     tokens = _tokens(_norm(text))

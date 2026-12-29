@@ -158,7 +158,7 @@ class CatalogLine(BaseModel):
 
 class CatalogScan(BaseModel):
     supplier_name: str = Field(default="", max_length=120)
-    items: list[CatalogLine] = Field(default_factory=list)
+    items: list[CatalogLine] = Field(default_factory=list, max_length=60)
 
 
 class CashNote(BaseModel):

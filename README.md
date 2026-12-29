@@ -223,6 +223,7 @@ The tests encode those contracts: the plan/confirm split, the repair path, parke
 
 - **One model.** The scan uses `AZURE_TEXT_DEPLOYMENT` (Luna) with `AZURE_VISION_ENDPOINT` only as a fallback host, so camera tokens share the day budget and a stale `.env` cannot pin the camera to an old model.
 - **Bounded time.** One attempt per model inside a 20-second vision budget, each attempt timed `min(15 s, budget left)`; another model only if at least 4 seconds remain.
+- **Shelf pricing during setup.** Meghna names up to four products that need prices, skipping products with a printed price. Answer in the order spoken. For tea, soap and milk, say “twenty and thirty and forty rupees” or give one price and wait for the remaining names. Use “और” in Hindi or “आणि” in Marathi. A quantity or pack question is answered separately. Listen to the full read-back before confirming. See the [release checks](reports/shelf-pricing-qa.md).
 - **The draft pattern.** A scan fills a draft; the owner hears the rows and the same spoken *“haan”* gate commits them. A blurry photo earns *“dobara dikhao”*, not a made-up row.
 - **The phone side matters too.** `src/lib/camera.ts` waits up to 8 seconds for a first frame, retries once, and speaks *“camera off”* when a phone cannot open the lens, instead of going quiet.
 - **A camera turn is never spoken.** The owner asked for the lens, so the phone takes the still at once and the tool’s own read-back is the only line heard.

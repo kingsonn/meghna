@@ -419,6 +419,8 @@ class Orchestrator:
              "price_paise": int(getattr(line, "mrp_paise", 0) or 0)}
             for line in scan.items
         ]
+        if session.pending and session.pending.tool in {"setup_add_stock", "setup_finish"}:
+            self.engine.reject(db, session, session.language)
         payload = slots.merge(db, shop.id, lines, source="camera")
         state = setup.context(db, shop, session.language)
         seen = messages.setup_batch_seen(count=len(payload["items"]), language=session.language)
@@ -1088,6 +1090,12 @@ class Orchestrator:
         # whether "chalu kar do" is the end of the listing or the middle of it.
         state = {**state, "queued": queued}
         question_open = slots.pending(payload) is not None
+        prices = slots.price_reply(db, shop.id, payload, transcript)
+        if prices is not None:
+            return self._slot_reply(
+                db=db, shop=shop, session=session, transcript=transcript, state=state,
+                prefix=None if prices else messages.setup_retry_price(session.language),
+            )
         if question_open and slots.answer_shaped(transcript):
             handled, _ = slots.answer(db, shop.id, transcript, session.language)
             if handled:
@@ -1137,6 +1145,8 @@ class Orchestrator:
         # "bas, shuru karo" is a fixed phrase in a fixed moment: skip the model call and ask for the
         # one confirmation that opens the shop. The proposal carries the priced queue with it, so
         # "save kar do aur dukaan chalu kar do" is read back and written on the owner's "haan".
+        if question_open and setup.detect_finish(transcript):
+            return self._slot_reply(db=db, shop=shop, session=session, transcript=transcript, state=state)
         if (state["items_count"] > 0 or queued > 0) and setup.detect_finish(transcript):
             spec = tools.resolve("setup_finish")
             ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
@@ -1198,6 +1208,21 @@ class Orchestrator:
         from app.orchestrator.tools import TOOLS
 
         payload = slots.load(db, shop.id)
+        # Recover older drafts with out-of-range values before building a proposal.
+        # Converting packs can also produce a count above the stock tool's limit.
+        repaired = False
+        for item in payload["items"]:
+            for key, limit in (("quantity", 100_000), ("price_paise", 10_000_000)):
+                if not 0 <= int(item.get(key) or 0) <= limit:
+                    item[key] = 0
+                    repaired = True
+        if repaired:
+            slots.save(db, shop.id, payload)
+            prefix = messages.invalid_input(session.language)
+        state = {**state, "queued_items": slots.queued_lines(payload),
+                 "queued": len(slots.priced_items(payload)),
+                 "next_step": slots.pending_question(payload, session.language) or ""}
+        session.pending_clarification = None
         if not payload["items"]:
             return self._respond(
                 session, "answer", messages.setup_needs_stock(session.language), transcript,
@@ -2472,6 +2497,15 @@ class Orchestrator:
             # is planned so the new rate reaches the bill first, and the parked sale still answers it.
             return None
 
+        if pending.tool == "setup_add_stock":
+            # Another session may have changed the shared draft after this read-back.
+            current = slots.load(db, shop.id)
+            if not slots.complete(current) or slots.read_back(current, session.language) != pending.proposal:
+                self.engine.reject(db, session, session.language)
+                return self._slot_reply(
+                    db=db, shop=shop, session=session, transcript=transcript,
+                    state=setup.context(db, shop, session.language),
+                )
         spec = tools.resolve(pending.tool)
         if spec is None:
             session.pending = None

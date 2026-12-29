@@ -17,3 +17,9 @@ dump.rdb
 README.md
 PLAN.md
 backend/tests
+
+.venv
+**/.env
+**/.env.local
+**/*.params.json
+params.json

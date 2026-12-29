@@ -102,18 +102,18 @@ def test_the_wire_speaks_json_and_pcm_and_nothing_else():
     serializer._on_frame = lambda: heard.append(1)
 
     async def run() -> None:
-        audio = await serializer.serialize(_audio_frame())
+        audio, = await serializer.serialize(_audio_frame())
         assert isinstance(audio, bytes) and audio
-        text = await serializer.serialize(_text_frame("namaste"))
+        text, = await serializer.serialize(_text_frame("namaste"))
         assert json.loads(text) == {"type": "reply", "text": "namaste"}
 
-        pcm = await serializer.deserialize(b"\x00\x01" * 480)
+        pcm, = await serializer.deserialize(b"\x00\x01" * 480)
         assert pcm is not None and pcm.sample_rate == 16000, "audio is 16 kHz mono PCM16"
-        assert await serializer.deserialize(json.dumps({"type": "pong"})) is None
-        assert await serializer.deserialize("not json") is None
-        typed = await serializer.deserialize(json.dumps({"type": "text", "text": " dus packet "}))
+        assert await serializer.deserialize(json.dumps({"type": "pong"})) == []
+        assert await serializer.deserialize("not json") == []
+        typed, = await serializer.deserialize(json.dumps({"type": "text", "text": " dus packet "}))
         assert typed is not None and typed.text == "dus packet"
-        assert await serializer.deserialize(json.dumps({"type": "text", "text": "  "})) is None
+        assert await serializer.deserialize(json.dumps({"type": "text", "text": "  "})) == []
 
     asyncio.run(run())
     assert heard, "every inbound frame tells the watchdog the phone is alive"
@@ -127,7 +127,7 @@ def test_an_interrupt_is_a_frame_the_pipeline_knows():
     serializer = RawPcmSerializer()
 
     async def run() -> None:
-        frame = await serializer.deserialize(json.dumps({"type": "interrupt"}))
+        frame, = await serializer.deserialize(json.dumps({"type": "interrupt"}))
         assert isinstance(frame, InterruptionFrame), "a tap-to-stop is an interruption, not a drop"
 
     asyncio.run(run())

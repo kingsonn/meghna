@@ -427,7 +427,7 @@
     },
     {
       "id": "c11_scan_all_prices_one_by_one",
-      "capability": "A scanned counter is priced one line at a time and never in a batch question",
+      "capability": "An owner can still answer one price per turn when several products need prices",
       "language": "en",
       "steps": [
         {

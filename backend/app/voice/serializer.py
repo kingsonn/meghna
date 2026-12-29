@@ -164,45 +164,48 @@ class RawPcmSerializer(FrameSerializer):
         super().__init__(params)
         self._on_frame = on_frame
 
-    async def serialize(self, frame: Frame) -> str | bytes | None:
+    async def serialize(self, frame: Frame) -> list[str | bytes]:
         if isinstance(frame, (OutputAudioRawFrame, AudioRawFrame)):
             audio = await self._resample_audio_out(frame)
-            return audio or None
+            return [audio] if audio else []
         if isinstance(frame, OutputTransportMessageFrame):
             message = frame.message
-            return message if isinstance(message, str) else json.dumps(message)
+            return [message if isinstance(message, str) else json.dumps(message)]
         if isinstance(frame, TranscriptionFrame):
-            return json.dumps({"type": "transcript", "text": frame.text}, ensure_ascii=False)
+            return [json.dumps({"type": "transcript", "text": frame.text}, ensure_ascii=False)]
         if isinstance(frame, TextFrame):
-            return json.dumps({"type": "reply", "text": frame.text}, ensure_ascii=False)
+            return [json.dumps({"type": "reply", "text": frame.text}, ensure_ascii=False)]
         if isinstance(frame, EndFrame):
-            return json.dumps({"type": "closed"})
-        return None
+            return [json.dumps({"type": "closed"})]
+        return []
 
-    async def deserialize(self, data: str | bytes) -> Frame | None:
+    async def deserialize(self, data: str | bytes) -> list[Frame]:
         if self._on_frame is not None:
             self._on_frame()
         if isinstance(data, bytes):
-            return InputAudioRawFrame(audio=data, sample_rate=SAMPLE_RATE, num_channels=1)
+            return [InputAudioRawFrame(audio=data, sample_rate=SAMPLE_RATE, num_channels=1)]
         try:
             message = json.loads(data)
         except json.JSONDecodeError:
-            return None
+            return []
         if not isinstance(message, dict):
-            return None
+            return []
         kind = message.get("type")
+        if not isinstance(kind, str):
+            return []
         if kind in {"pong", "ping"}:
             # Liveness only: the browser answers the server's ping, and its own ping is answered
             # here so a phone behind a proxy that buffers can prove the line both ways.
-            return None
+            return []
         if kind == "interrupt":
             # The owner talked over the reply: drop whatever is queued downstream right now, so the
             # browser's own flush is not racing frames still in flight.
-            return InterruptionFrame()
+            return [InterruptionFrame()]
         if kind in {"text", "transcript"}:
-            text = (message.get("text") or "").strip()
+            raw = message.get("text")
+            text = raw.strip() if isinstance(raw, str) else ""
             if not text:
-                return None
+                return []
             # Typed input takes exactly the path a spoken turn takes.
-            return TranscriptionFrame(text=text, user_id="owner", timestamp="")
-        return None
+            return [TranscriptionFrame(text=text, user_id="owner", timestamp="")]
+        return []

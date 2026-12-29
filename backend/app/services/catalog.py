@@ -25,6 +25,7 @@ def add_product(
     expires_on: date | None = None,
     name_hi: str = "",
     name_mr: str = "",
+    commit: bool = True,
 ) -> Product:
     clean = " ".join(name.split())[:120]
     if not clean:
@@ -56,12 +57,17 @@ def add_product(
             new_price_paise=price_paise,
         )
     )
-    db.commit()
-    db.refresh(product)
+    if commit:
+        db.commit()
+        db.refresh(product)
+    else:
+        db.flush()
     return product
 
 
-def update_price(db: Session, shop: Shop, *, product_query: str, price_paise: int) -> tuple[Product, int]:
+def update_price(
+    db: Session, shop: Shop, *, product_query: str, price_paise: int, commit: bool = True
+) -> tuple[Product, int]:
     """Change a price, keep the old one. Returns (product, old_price_paise)."""
     if price_paise <= 0:
         raise InvalidQuantity("Price must be greater than zero")
@@ -78,8 +84,11 @@ def update_price(db: Session, shop: Shop, *, product_query: str, price_paise: in
             new_price_paise=price_paise,
         )
     )
-    db.commit()
-    db.refresh(product)
+    if commit:
+        db.commit()
+        db.refresh(product)
+    else:
+        db.flush()
     return product, old
 
 

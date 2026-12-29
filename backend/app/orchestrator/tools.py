@@ -268,7 +268,7 @@ class SetupItemArgs(BaseModel):
 
     name: str = Field(min_length=1, max_length=80, description="Product name in the language the owner spoke")
     quantity: int = Field(default=0, ge=0, le=100_000, description="How much is on the shelf right now")
-    unit: str = Field(default="pc", max_length=16, description="kg, g, litre, ml, packet, pc, dozen, box")
+    unit: str = Field(default="pc", max_length=20, description="kg, g, litre, ml, packet, pc, dozen, box")
     price_paise: int = Field(
         default=0,
         ge=0,
@@ -289,7 +289,7 @@ class SetupItemArgs(BaseModel):
 class SetupStockArgs(BaseModel):
     """The items the owner just listed while the shop is being set up. One read-back covers them all."""
 
-    items: list[SetupItemArgs] = Field(min_length=1, max_length=10)
+    items: list[SetupItemArgs] = Field(min_length=1)
 
 
 class SetupStatusArgs(BaseModel):
@@ -1212,7 +1212,10 @@ def _setup_add_stock(ctx: ToolContext, args: SetupStockArgs) -> ToolResult:
 
 def _preflight_setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> str:
     # The queue counts as shelf: "save kar do" reads back the items it is about to write, not zero.
-    queued = len(slots.priced_items(slots.load(ctx.db, ctx.shop.id)))
+    payload = slots.load(ctx.db, ctx.shop.id)
+    if payload["items"] and not slots.complete(payload):
+        raise SetupNeedsPrice(slots.ask_next(ctx.db, ctx.shop.id, ctx.language))
+    queued = len(slots.priced_items(payload))
     count = setup.product_count(ctx.db, ctx.shop.id) + queued
     if count == 0:
         raise SetupNeedsStock(messages.setup_needs_stock(ctx.language))
@@ -1222,7 +1225,10 @@ def _preflight_setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> str:
 def _setup_finish(ctx: ToolContext, args: SetupFinishArgs) -> ToolResult:
     # One confirmation, two writes: the priced queue becomes the catalogue and the shop opens. The
     # owner said "haan" to the read-back that named both, so neither write happens off a bare word.
-    priced = slots.priced_items(slots.load(ctx.db, ctx.shop.id))
+    payload = slots.load(ctx.db, ctx.shop.id)
+    if payload["items"] and not slots.complete(payload):
+        raise SetupNeedsPrice(slots.ask_next(ctx.db, ctx.shop.id, ctx.language))
+    priced = slots.priced_items(payload)
     if priced:
         setup.add_stock(ctx.db, ctx.shop, priced, ctx.language)
         setup.mark_collecting(ctx.db, ctx.shop, priced)
