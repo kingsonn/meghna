@@ -156,7 +156,11 @@ class Executor:
                 break
 
             spec: ToolSpec | None = registry.TOOLS.get(step.tool or "") if step.kind == "tool" else None
-            if report.parked and (spec is None or spec.requires_confirmation):
+            # A stock check after an adjustment needs the committed amount.
+            after_adjustment = (
+                report.pending is not None and report.pending.tool == "adjust_stock" and step.tool == "check_stock"
+            )
+            if report.parked and (spec is None or spec.requires_confirmation or after_adjustment):
                 # A read still answers now; another write and every say belong to the "haan" turn.
                 report.remaining.append(step)
                 continue

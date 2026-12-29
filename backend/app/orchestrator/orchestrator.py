@@ -172,6 +172,14 @@ class Orchestrator:
             # follows the answer instead of pushing it off the screen.
             lines = session.cart or []
             is_order = any("supplier_id" in line or line.get("supplier_name") for line in lines)
+            if (lines and not is_order and session.pending and session.pending.tool == "add_credit"
+                    and response.status == "needs_confirmation" and self._heard_payment(session) not in {"cash", "upi"}):
+                # A separate khata charge in the same sentence says nothing about how the bill was paid.
+                session.turn_payment = session.bill_payment = None
+                response = response.model_copy(update={
+                    "reply": f"{response.reply} {messages.ask_payment_mode(session.language)}",
+                    "followup": None,
+                })
             if (lines and not is_order and session.pending and session.pending.tool == "send_order"
                     and self._heard_payment(session) is None):
                 # Keep the supplier draft separate until the customer has paid. A cash answer
@@ -235,6 +243,8 @@ class Orchestrator:
         second yes nobody knows to give.
         """
         held = session.pending_held
+        if held and held.tool == settled_tool == "send_order":
+            session.pending_held = None
         if held is None or held.proposal_id is None or held.tool == settled_tool:
             return applied
         if held.tool == "send_order":
@@ -2305,7 +2315,8 @@ class Orchestrator:
             session.pending = report.pending
             # Keep the jobs that came after the write: "haan" finishes the sentence, it does not
             # drop half of it. The queue lives on the session row, so a reload resumes it too.
-            rest = report.remaining or queue[int(report.parked_at or 0) + 1 :]
+            # An empty remainder means the executor already ran every later step.
+            rest = report.remaining
             approved, rest, extra = self._absorb_writes(
                 db=db, shop=shop, session=session, transcript=transcript, steps=rest, primary=report.pending.tool
             )
@@ -2513,6 +2524,15 @@ class Orchestrator:
                 session, "cancelled", messages.proposal_expired(session.language), transcript, tool=pending.tool
             )
 
+        if (pending.tool not in self.PAYMENT_TOOLS and session.turn_payment in {"cash", "upi"}
+                and self._money_only(transcript)):
+            # Naming a payment method is never consent to an unrelated pending write.
+            if session.cart and pending.tool == "add_credit":
+                session.bill_payment = session.turn_payment
+                session.plan_state = {**(session.plan_state or {}), "bill_after_credit": session.turn_payment}
+            return self._respond(
+                session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool
+            )
         verdict = detect_confirmation(transcript)
         if verdict is None and (self._wants_close(transcript) or self._wants_open(transcript)):
             # A shop command on its own ("dukaan band kar do") is not an answer to the read-back;
@@ -2657,7 +2677,16 @@ class Orchestrator:
                         "data": {**(applied.data or {}), **(opened.data or {})}}
             )
         applied = self._apply_approved(db=db, shop=shop, session=session, applied=applied, transcript=transcript)
-        return self._finish_queue(db=db, shop=shop, session=session, applied=applied, transcript=transcript)
+        bill_mode = (session.plan_state or {}).get("bill_after_credit")
+        finished = self._finish_queue(db=db, shop=shop, session=session, applied=applied, transcript=transcript)
+        if (pending.tool == "add_credit" and bill_mode in {"cash", "upi"} and session.cart
+                and session.pending is None and finished.status == "saved"):
+            payment = self._run_tool(
+                db=db, shop=shop, session=session, spec=tools.TOOLS["take_payment"],
+                arguments={"payment_mode": bill_mode}, transcript=bill_mode, reading="command",
+            )
+            return payment.model_copy(update={"reply": f"{finished.reply} {payment.reply}"})
+        return finished
 
     def _apply_approved(
         self, *, db: Session, shop: Shop, session: SessionState, applied: TurnResponse, transcript: str
@@ -2755,7 +2784,7 @@ class Orchestrator:
             tail = ""
         reply = f"{applied.reply} {tail}".strip() if tail else applied.reply
         if report.parked and report.pending is not None:
-            rest = report.remaining or [PlanStep(**step) for step in steps[int(report.parked_at or 0) + 1 :]]
+            rest = report.remaining
             approved, rest, extra = self._absorb_writes(
                 db=db, shop=shop, session=session, transcript=transcript, steps=rest, primary=report.pending.tool
             )

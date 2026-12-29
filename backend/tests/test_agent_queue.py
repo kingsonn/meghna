@@ -961,3 +961,21 @@ def test_customer_sale_and_supplier_order_need_separate_confirmations(client, st
     with SessionLocal() as db:
         assert len(db.scalars(select(PurchaseOrder)).all()) == before
     assert _turn(client, sid, "yes", "en").json()["status"] == "saved"
+
+
+def test_payment_method_cannot_confirm_a_separate_credit(client, stocked_shop, monkeypatch):
+    _script(monkeypatch, [Plan(steps=[
+        PlanStep(kind="tool", tool="add_credit", arguments={"customer_name": "Ramesh", "amount_paise": 20000}),
+        PlanStep(kind="tool", tool="start_sale", arguments={"product_name": "Sugar", "quantity": 2}),
+    ], reading="command")])
+    sid = client.post("/api/sessions", params={"language": "en"}).json()["session_id"]
+    asked = _turn(client, sid, "Put 200 on Ramesh's khata and sell two kilos sugar", "en").json()
+    assert "UPI" in asked["reply"] and asked["status"] == "needs_confirmation"
+    mode = _turn(client, sid, "UPI", "en").json()
+    assert mode["status"] == "needs_confirmation" and mode["tool"] == "add_credit"
+    with SessionLocal() as db:
+        customer = db.scalars(select(Customer).where(Customer.name.like("Ramesh%"))).one()
+        assert customers.outstanding_paise(db, customer) == 48000
+    bill = _turn(client, sid, "yes", "en").json()
+    assert bill["status"] == "needs_confirmation" and bill["tool"] == "take_payment"
+    assert _turn(client, sid, "yes", "en").json()["status"] == "saved"

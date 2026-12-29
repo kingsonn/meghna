@@ -37,3 +37,7 @@ The initial broader run passed 17 of 20 setup and 38 of 50 open-shop conversatio
 - Remaining limitations include fractional stock, ambiguous mixed ledger and sale instructions, note replacement, simultaneous tasks, follow-up wording after an order edit and a long closing / reopening conversation. Whole-unit inventory cannot represent a fractional kilo. The tested half-kilo sale is refused before billing instead of charging for a full kilo. Use separate commands for complex transactions. Review the spoken totals and names before confirming.
 
 For rollback, restore the pre-release API image tagged 5e67a94 and web image tagged cc7ee84. Both manifests were verified in the registry before release. No database migrations were added. Finish or cancel outstanding supplier drafts before rolling back because the old API does not read the new supplier cart field.
+
+### Release follow-up
+
+In each language two separate live WebSocket connections supplied the same ₹35 price. The first priced one product, the second priced the other and the product table stayed empty until the spoken yes. Both prices were then present. The live mixed sale, order and note runs exposed a payment keyword being accepted as consent to an unrelated ledger entry. The guard now keeps that proposal pending. Scenarios 44, 48 and 49 passed on targeted replay. The queue also retains an explicit post-adjustment stock check without repeating already executed cart operations. These are focused reruns, not a second full benchmark.
