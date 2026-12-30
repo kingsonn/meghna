@@ -438,11 +438,14 @@ def _basket_pairs(ctx: ToolContext, args: RecordBasketSaleArgs) -> list[tuple[An
 def _basket_lines_spoken(pairs: list[tuple[Any, int]], language: Language) -> list[str]:
     spoken_lines = []
     for product, quantity in pairs:
-        spoken_lines.append(
+        item = (
             f"{messages.spoken_count(quantity, language)} {_spoken_unit(product, language)} "
-            f"{_spoken_product(product, language)} "
-            f"{formatting.format_rupees(product.price_paise * quantity, language)}"
+            f"{_spoken_product(product, language)}"
         )
+        # The total follows the list. On a one-line bill it already states the only amount.
+        if len(pairs) > 1:
+            item += f" {formatting.format_rupees(product.price_paise * quantity, language)}"
+        spoken_lines.append(item)
     return spoken_lines
 
 
@@ -1838,7 +1841,10 @@ def _start_sale(ctx: ToolContext, args: StartSaleArgs) -> ToolResult:
         reply = f"{reply} {messages.not_in_catalogue(names=', '.join(missing), language=ctx.language)}".strip()
     if args.customer_name and args.customer_name.strip():
         note = messages.customer_on_bill(
-            customer=args.customer_name.strip(), credit=args.payment_mode == "credit", language=ctx.language
+            customer=args.customer_name.strip(),
+            # A name identifies the bill. Only a payment cue heard from the owner indicates credit.
+            credit=getattr(ctx.session, "turn_payment", None) == "credit",
+            language=ctx.language,
         )
         reply = f"{reply} {note}".strip()
     data: dict[str, Any] = {"mode": "SALE", "cart": _cart(ctx), "total_paise": _cart_total_paise(ctx)}

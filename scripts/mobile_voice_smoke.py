@@ -53,6 +53,12 @@ with sync_playwright() as pw:
     window.sockets = [];
     window.inputs = [];
     window.frames = 0;
+    window.played = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.duration >= 0.45) played.push(this.buffer.duration);
+      return start.apply(this, args);
+    };
     window.WebSocket = class {
       static OPEN = 1;
       constructor(url) {
@@ -95,10 +101,31 @@ with sync_playwright() as pw:
     button.tap()
     page.wait_for_selector("[data-phase=listening]")
     assert len(requests) == 3 and len(set(requests)) == 1
+
+    # The UPI reply's HTTP backup finished before delayed socket PCM reached the phone.
+    # Count actual scheduled sources, including audio delivered after capture resumes.
+    page.evaluate("""() => {
+      played.length = 0;
+      window.reply = turn => {
+        const send = m => sockets[1].onmessage({data:JSON.stringify(m)});
+        send({type:'turn', turn});
+        send({type:'reply', turn, text:'Three notebooks. Total 150 rupees. UPI. Save?'});
+      };
+      window.pcm = () => sockets[1].onmessage({data:new ArrayBuffer(24000)});
+      reply(1);
+    }""")
+    page.wait_for_selector("[data-phase=followup]")
+    page.evaluate("pcm()")
+    assert page.evaluate("played") == [0.5]
+    # A new turn can stream the same words again. Do not suppress legitimate repeats.
+    page.evaluate("reply(2); pcm()")
+    page.wait_for_selector("[data-phase=followup]")
+    assert page.evaluate("played") == [0.5, 0.75]
+    assert len(requests) == 4
     button.tap()
     page.wait_for_selector("[data-phase=asleep]")
     count = page.evaluate("frames")
     page.wait_for_timeout(1700)
     assert page.evaluate("frames") == count and page.locator("[data-phase=asleep]").count()
     browser.close()
-    print("Passed track loss, clean disconnect, failed playback, tap to replay and intentional sleep.")
+    print("Passed track loss, clean disconnect, failed playback, tap to replay, late audio, next turn and sleep.")

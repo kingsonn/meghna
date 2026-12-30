@@ -979,3 +979,34 @@ def test_payment_method_cannot_confirm_a_separate_credit(client, stocked_shop, m
     bill = _turn(client, sid, "yes", "en").json()
     assert bill["status"] == "needs_confirmation" and bill["tool"] == "take_payment"
     assert _turn(client, sid, "yes", "en").json()["status"] == "saved"
+
+
+def test_named_notebooks_are_not_credit_until_owner_says_so(client, stocked_shop, monkeypatch):
+    with SessionLocal() as db:
+        shop = current_shop(db, get_settings())
+        db.add(Product(shop_id=shop.id, name="Notebook", unit="pc", price_paise=5000, stock_qty=10))
+        db.commit()
+    # Reproduce a planner guessing credit just because the customer was named.
+    _script(monkeypatch, [Plan(tool="start_sale", arguments={
+        "product_name": "Notebook", "quantity": 3, "customer_name": "विमला", "payment_mode": "credit",
+    }, reading="command")])
+    sid = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+    bill = _turn(client, sid, "विमला के 3 नोटबुक लिखो।").json()
+    assert "विमला" in bill["reply"] and "खाते" not in bill["reply"]
+    assert bill["reply"].count("UPI") == 1 and bill["status"] == "answer"
+    payment = _turn(client, sid, "यूपीआई").json()
+    assert payment["status"] == "needs_confirmation"
+    assert payment["reply"].count("150") == 1 and "यूपीआई" in payment["reply"]
+    paid = _turn(client, sid, "हाँ").json()["data"]["basket"]
+    assert paid["total_paise"] == 15000 and paid["payment_mode"] == "upi"
+    assert paid["extra_credit_paise"] == 0 and _stock_of("Notebook") == 7
+
+
+def test_explicit_khata_still_reads_back_credit(client, stocked_shop, monkeypatch):
+    _script(monkeypatch, [Plan(tool="start_sale", arguments={
+        "product_name": "Sugar", "quantity": 1, "customer_name": "विमला", "payment_mode": "credit",
+    }, reading="command")])
+    sid = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+    bill = _turn(client, sid, "विमला के खाते में एक किलो चीनी लिखो").json()
+    assert bill["status"] == "needs_confirmation" and "उधार" in bill["reply"]
+    assert "विमला" in bill["reply"] and "UPI" not in bill["reply"]

@@ -1374,7 +1374,7 @@ def customer_on_bill(*, customer: str, credit: bool, language: Language) -> str:
     """The person named in the sentence, said back so the bill cannot land on the wrong khata."""
     if credit:
         return _t(language, f"{customer} के खाते में।", f"On {customer}'s khata.", f"{customer} च्या खात्यात.")
-    return _t(language, f"{customer} के नाम।", f"For {customer}.", f"{customer} च्या नावाने.")
+    return _t(language, f"बिल {customer} के नाम है।", f"Bill for {customer}.", f"बिल {customer} यांच्या नावावर आहे.")
 
 
 def cash_change(*, total_paise: int, received_paise: int, change_paise: int, language: Language) -> str:

@@ -194,6 +194,17 @@ export class LiveVoice {
   private lastSeq = 0;
   /** Which answer the incoming audio belongs to. */
   private currentTurn = 0;
+  // PCM has no turn ID. A sequenced turn message opens the next playback window.
+  private playback: 'waiting' | 'stream' | 'muted' = 'muted';
+
+  get streamStarted(): boolean {
+    return this.playback === 'stream';
+  }
+
+  muteTurn(): void {
+    this.playback = 'muted';
+    this.hush();
+  }
 
   get connected(): boolean {
     return this.socket?.readyState === WebSocket.OPEN;
@@ -268,6 +279,7 @@ export class LiveVoice {
         this.socket = socket;
         this.lastSeq = 0;
         this.currentTurn = 0;
+        this.playback = 'muted';
         this.reconnectAttempt = 0;
         log('socket open', { session: this.sessionId ?? 'none' });
         // The session may have been mid-turn on the server; the client starts each connection
@@ -348,6 +360,7 @@ export class LiveVoice {
         // A new answer: anything still sounding belongs to the one the owner has moved on from.
         if (this.currentTurn > 0) this.hush();
         this.currentTurn = turn;
+        this.playback = 'waiting';
       }
       return;
     }
@@ -355,6 +368,7 @@ export class LiveVoice {
       log('socket transcript', { chars: message.text.length });
       this.handlers.onTranscript?.(message.text);
     } else if (message.type === 'reply') {
+      if (message.clientSpeech || message.camera) this.muteTurn();
       log('socket reply', {
         chars: message.text.length,
         language: message.language ?? 'none',
@@ -660,6 +674,7 @@ export class LiveVoice {
 
   /** Plays one PCM16 chunk, queued after whatever is already sounding. */
   private enqueue(buffer: ArrayBuffer): void {
+    if (this.playback === 'muted' || !buffer.byteLength) return;
     const context = voiceAudioContext();
     if (!context) return;
     // A new graph starts its clock at zero; the schedule below is only valid inside one context.
@@ -693,6 +708,7 @@ export class LiveVoice {
         ? this.playHead
         : context.currentTime + PLAY_LEAD_SECONDS;
     node.start(startAt);
+    this.playback = 'stream';
     this.playHead = startAt + audio.duration;
     this.playing += 1;
     this.voices.add(node);
@@ -721,7 +737,7 @@ export class LiveVoice {
 
   /** The owner started talking: silence the reply here and let the server drop what it queued. */
   interrupt(): void {
-    this.hush();
+    this.muteTurn();
     if (this.connected && this.socket) {
       try {
         this.socket.send(JSON.stringify({ type: 'interrupt' }));

@@ -427,54 +427,35 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
    */
   const settleLiveTurn = useCallback(
     async (live: LiveVoice, text: string, language: Language) => {
-      // Tapped to sleep while the answer was in flight: the counter is asleep, so it says nothing
-      // and does not reopen the ear. The turn is already written on the server either way.
-      if (asleepRef.current) {
-        live.hush();
-        return;
+      const mine = ++turnSeqRef.current;
+      const current = () => mine === turnSeqRef.current && !asleepRef.current;
+      const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+      // Warm the fallback without playing it. The first available source owns the whole
+      // answer, including after the microphone reopens. Late PCM cannot speak it again.
+      const started = Date.now();
+      let warming = false;
+      let ready = false;
+      while (current() && live.audible && !live.streamStarted && !ready && Date.now() - started < 4000) {
+        if (!warming && Date.now() - started >= 1200) {
+          warming = true;
+          void speechRef.current.prefetch(text, language).then(() => { ready = true; });
+        }
+        await wait(60);
       }
-      // A page reloaded without a touch has a suspended output graph: the chunks are scheduled but
-      // the clock never starts, so waiting for them would hold the turn for 25 s while the owner
-      // hears nothing and the ball stays on "speaking". Speak through the audio element and hand
-      // the ear straight back; the first touch restores the socket's own voice.
-      if (!live.audible) {
-        live.hush();
-        await speechRef.current.speakAsync(text, language);
-        if (phaseRef.current !== 'speaking') return;
-        await resumeEarRef.current('followup');
-        return;
+      if (!current()) return;
+      if (!live.streamStarted || !live.audible) {
+        live.muteTurn();
+        setPhase('thinking');
+        if (!(await speakPrompt(text, language))) return;
+      } else {
+        const deadline = Date.now() + 25000;
+        while (current() && live.speaking && Date.now() < deadline) await wait(100);
+        if (!current()) return;
       }
-      const deadline = Date.now() + 25000;
-      // The reply text arrives one hop before its first audio chunk, so "not speaking" at this
-      // instant usually means "not started yet": wait for the voice before waiting for it to end,
-      // otherwise the ear opens over the answer and the next turn cuts it off mid-sentence.
-      //
-      // ...but if no chunk ever arrives (a TTS failure upstream, a half-dead socket), the words are
-      // still the answer. After 1.2 s the line is spoken through /api/tts; the socket's own voice
-      // wins whenever it starts, and the fallback is hushed rather than talking over it.
-      let fallback: Promise<boolean> | null = null;
-      const timer = window.setTimeout(() => {
-        fallback = speechRef.current.speakAsync(text, language);
-      }, 1200);
-      const started = Date.now() + 4000;
-      while (!live.speaking && Date.now() < started) {
-        await new Promise((resolve) => window.setTimeout(resolve, 80));
-      }
-      window.clearTimeout(timer);
-      if (fallback) {
-        if (live.speaking) speechRef.current.stop();
-        else await fallback;
-      }
-      while (live.speaking && Date.now() < deadline) {
-        await new Promise((resolve) => window.setTimeout(resolve, 120));
-      }
-      if (phaseRef.current !== 'speaking') return;
-      // Same as a clip turn: the ear stays open with no timer, so the next "haan" lands whenever
-      // it is said and nothing falls asleep between turns. The socket keeps hearing the phone's
-      // mic, so the next turn is a stream again and not a fresh upload.
-      await resumeEarRef.current('followup');
+      if (current()) await resumeEarRef.current('followup');
     },
-    [goQuiet],
+    [speakPrompt],
   );
 
   /**
@@ -504,7 +485,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       onReply: (text, info) => {
         // The counter was put to sleep while this answer was on its way: stay quiet and asleep.
         if (asleepRef.current) {
-          live.hush();
+          live.muteTurn();
           return;
         }
         live.stopCapture();
