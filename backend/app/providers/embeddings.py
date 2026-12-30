@@ -150,8 +150,16 @@ class LocalEmbedder:
         if not all(path.exists() for path in self._files()):
             self._download()
         tokenizer = Tokenizer.from_file(str(self.model_dir / "tokenizer.json"))
-        tokenizer.enable_truncation(max_length=256)
-        tokenizer.enable_padding()
+        if hasattr(tokenizer, "compile"):
+            # tokenizers 1.x separates the tokenizer configuration from the batch encoder.
+            from tokenizers import Padding, Truncation
+
+            tokenizer.truncation = Truncation(max_length=256)
+            tokenizer.padding = Padding()
+            tokenizer = tokenizer.compile()
+        else:
+            tokenizer.enable_truncation(max_length=256)
+            tokenizer.enable_padding()
         session = onnxruntime.InferenceSession(
             str(self.model_dir / "model.onnx"), providers=["CPUExecutionProvider"]
         )
