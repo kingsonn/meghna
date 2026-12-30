@@ -727,3 +727,61 @@ def test_voice_pair_then_cancel_next_batch(client, empty_shop, scratchpad, monke
             "पेन": (50, 1000), "नोटबुक": (50, 4000),
         }
         assert setup.needs_setup(db, _shop(db))
+
+
+@pytest.mark.parametrize("command", ["नोटबुक हटा दो।", "सारे नोटबुक हटा दो।", "नोटबुक को शून्य कर दो।"])
+def test_saved_stock_correction_is_not_a_new_line(client, empty_shop, scratchpad, command):
+    sid = _session(client)
+    _seed_queue([
+        {"name": "नोटबुक", "quantity": 50, "unit": "pc", "price_paise": 15000},
+        {"name": "पेन", "quantity": 50, "unit": "pc", "price_paise": 4000},
+    ])
+    assert _turn(client, sid, "जोड़ दो")["status"] == "needs_confirmation"
+    assert _turn(client, sid, "हाँ")["status"] == "saved"
+    for query in ("कितने नोटबुक्स हैं सूची में?", "नोटबुक्स कितने हैं हमारे पास?", "सूची में नोटबुक कितने हैं?"):
+        count = _turn(client, sid, query)
+        assert count["tool"] == "check_stock" and count["data"]["stock"]["quantity"] == 50
+        assert "पेन" not in count["reply"]
+    assert _turn(client, sid, "पेन के कितने पीस हैं?")["data"]["stock"]["product_name"] == "पेन"
+    for phrase in (command, "0.", "Ah.", "नोटबुक को शून्य कर दो।"):
+        proposal = _turn(client, sid, phrase)
+        assert proposal["status"] == "needs_confirmation" and proposal["tool"] == "adjust_stock"
+        assert "नोटबुक" in proposal["reply"]
+    assert _turn(client, sid, "कॅन्सल कर दो.")["status"] == "cancelled"
+    assert _turn(client, sid, "सूची में नोटबुक कितने हैं?")["data"]["stock"]["quantity"] == 50
+    assert _turn(client, sid, "नोटबुक्स को 13 पेइस कर दो।")["status"] == "needs_confirmation"
+    assert _turn(client, sid, "हाँ।")["status"] == "saved"
+    assert _turn(client, sid, "सूची में नोटबुक कितने हैं?")["data"]["stock"]["quantity"] == 13
+    assert _turn(client, sid, command)["status"] == "needs_confirmation"
+    assert _turn(client, sid, "હા.")["status"] == "saved"
+    with SessionLocal() as db:
+        assert {p.name: (p.stock_qty, p.price_paise) for p in db.scalars(select(Product))} == {
+            "पेन": (50, 4000), "नोटबुक": (0, 15000),
+        }
+        assert not slots.load(db, _shop(db).id)["items"]
+        assert setup.needs_setup(db, _shop(db))
+
+
+def test_partial_removal_is_never_a_zero_request():
+    from app import spoken
+
+    for phrase in ("पाँच नोटबुक हटा दो", "remove 2 notebooks", "नोटबुक मत हटाओ"):
+        assert spoken.setup_count_change(phrase) is None
+
+
+def test_indian_grouping_and_spoken_ceiling(client, empty_shop, scratchpad, monkeypatch):
+    sid = _session(client)
+    refused = _turn(client, sid, "20 આઇફોન્સ ₹1,50,000.")
+    assert "एक लाख" in refused["reply"]
+    _photo(client, sid, monkeypatch, [{"product_name": "Phone"}, {"product_name": "Cover"}])
+    assert "एक लाख" in _turn(client, sid, "1,000,000")["reply"]
+    refused = _turn(client, sid, "1,50,000।")
+    assert refused["status"] == "answer" and "एक लाख" in refused["reply"]
+    assert all(not item["price_paise"] for item in refused["data"]["setup"]["queued_items"])
+    assert "Cover" in _turn(client, sid, "1,00,000।")["reply"]
+    assert _turn(client, sid, "500")["status"] == "needs_confirmation"
+    assert _turn(client, sid, "हाँ।")["status"] == "saved"
+    with SessionLocal() as db:
+        assert {p.name: p.price_paise for p in db.scalars(select(Product))} == {
+            "Phone": 10_000_000, "Cover": 50_000,
+        }

@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -1161,6 +1162,38 @@ class Orchestrator:
         # whole turn is the value asked for ("bees", "24 rupaye kilo"). A sentence that merely holds
         # a number goes to the planner first; this reader is the fallback below, not the gatekeeper.
         payload = slots.load(db, shop.id)
+        if slots.exceeds_price_limit(
+            transcript, asking_price=(slots.pending(payload) or {}).get("field") == "price"
+        ):
+            return self._respond(
+                session, "answer", messages.setup_price_limit(session.language), transcript,
+                data={"setup": state}, next_action="command",
+            )
+        query = spoken.setup_count_target(transcript)
+        if query and not payload["items"] and not session.pending:
+            ctx = ToolContext(db=db, shop=shop, language=session.language, transcript=transcript, session=session)
+            try:
+                result = tools.TOOLS["check_stock"].run(ctx, tools.CheckStockArgs(product_name=query))
+            except ProductNotFound:
+                # Generic questions like "how many items" still belong to setup_status.
+                pass
+            except MeghnaError as exc:
+                return self._error(session, exc, transcript, tool="check_stock")
+            else:
+                return self._respond(
+                    session, "answer", result.reply, transcript, tool="check_stock",
+                    data={**result.data, "setup": state},
+                )
+        # Draft removals belong to slots.edit. Once saved, removing stock is a
+        # confirmed count adjustment, never a new line or a deletion of the SKU.
+        change = spoken.setup_count_change(transcript)
+        if change and not payload["items"] and not session.pending:
+            target, quantity = change
+            return self._run_tool(
+                db=db, shop=shop, session=session, spec=tools.TOOLS["adjust_stock"],
+                arguments={"product_name": target, "quantity": quantity, "reason": "count"},
+                transcript=transcript,
+            )
         queued = len(slots.priced_items(payload))
         # The shelf is the catalogue plus the priced queue: the planner needs both counts to know
         # whether "chalu kar do" is the end of the listing or the middle of it.
@@ -1835,6 +1868,14 @@ class Orchestrator:
         try:
             args = spec.args_model.model_validate(arguments)
         except Exception as exc:  # pydantic ValidationError
+            if spec.name == "setup_add_stock" and isinstance(exc, ValidationError) and any(
+                error["type"] == "less_than_equal" and error["loc"][-1:] == ("price_paise",)
+                for error in exc.errors()
+            ):
+                return self._respond(
+                    session, "answer", messages.setup_price_limit(session.language), transcript,
+                    tool=spec.name, next_action="command",
+                )
             logger.info("rejected arguments for %s: %s", spec.name, exc)
             # Park instead of ending the turn: ask for the first missing field, keep the known args,
             # and retry the same tool when the worker answers.
@@ -2570,13 +2611,28 @@ class Orchestrator:
             return self._respond(
                 session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool
             )
+        if pending.tool == "adjust_stock" and setup.needs_setup(db, shop):
+            # Only explicit assent can change a saved count. A repeated command
+            # (including "kar do") or a number is not a second confirmation.
+            answer = transcript.lower().strip(" .,!?।॥")
+            if spoken.setup_control(transcript) == "cancel" or detect_confirmation(transcript) == "no":
+                self.engine.reject(db, session, session.language)
+                return self._respond(
+                    session, "cancelled", messages.setup_cancelled(session.language), transcript, tool=pending.tool,
+                )
+            if answer not in {"हाँ", "हां", "हा", "हाँ जी", "હા", "हो", "haan", "han", "yes", "yes please"}:
+                return self._respond(session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool)
+            verdict = "yes"
+        else:
+            verdict = detect_confirmation(transcript)
         control = spoken.setup_control(transcript) if pending.tool in {"setup_add_stock", "setup_finish"} else None
         if control == "unclear":
             return self._respond(
                 session, "needs_confirmation", messages.confirmation_not_understood(session.language),
                 transcript, tool=pending.tool,
             )
-        verdict = "yes" if control == "confirm" else detect_confirmation(transcript)
+        if control == "confirm":
+            verdict = "yes"
         if verdict is None and (self._wants_close(transcript) or self._wants_open(transcript)):
             # A shop command on its own ("dukaan band kar do") is not an answer to the read-back;
             # it is planned normally. With a "haan" in front it is a confirmation plus a command, and

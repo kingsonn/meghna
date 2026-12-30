@@ -322,7 +322,7 @@ def answer_shaped(text: str) -> bool:
 
 def price_paise(text: str) -> int | None:
     """Parse one amount without truncating decimal rupees or accepting a second amount."""
-    text = text.lower().strip(" ।!?").rstrip(".")
+    text = spoken.ungroup_stock_amounts(text.lower().strip(" ।!?").rstrip("."))
     if re.search(r"[-−]|(?<!\d)\.\d|\d[.]\d{3,}", text):
         return None
     amounts = spoken.answer_numbers(text)
@@ -337,13 +337,25 @@ def price_paise(text: str) -> int | None:
     return round(value if paise else value * 100) or None
 
 
+def exceeds_price_limit(text: str, *, asking_price: bool) -> bool:
+    normalized = spoken.ungroup_stock_amounts(text.lower())
+    if re.search(r"pais|पैसे|पैसा", normalized):
+        return False
+    if asking_price and answer_shaped(normalized):
+        return any(value > 100_000 for value in spoken.answer_numbers(normalized))
+    return any(
+        float(match[1]) > 100_000
+        for match in re.finditer(r"(?:₹\s*|rs\.?\s*|(?=\d+(?:\.\d+)?\s*(?:रुप|rupee|rupay)))(\d+(?:\.\d+)?)", normalized)
+    )
+
+
 def price_reply(db: Session, shop_id: int, payload: dict, text: str) -> bool | None:
     """True for an accepted list, False for an invalid list, None for another command."""
     if (pending(payload) or {}).get("field") != "price":
         return None
     normalized = text.lower().strip(" ।,;!?").rstrip(".")
     # A thousands separator is not a second price. Spoken lists use a pause or conjunction.
-    normalized = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", normalized)
+    normalized = spoken.ungroup_stock_amounts(normalized)
     parts = re.split(r"[,;।]|\s+(?:and|aur|और|आणि)\s+", normalized)
     if not all(answer_shaped(part.strip()) for part in parts if part.strip()):
         return None

@@ -851,6 +851,14 @@ def setup_ask_mrp(name: str, language: Language) -> str:
     return f"What is the MRP of {name}?"
 
 
+def setup_price_limit(language: Language) -> str:
+    return {
+        "hi": "एक सामान का दाम एक लाख रुपये से ज़्यादा नहीं हो सकता। कोई बदलाव नहीं किया।",
+        "mr": "एका वस्तूचा भाव एक लाख रुपयांपेक्षा जास्त असू शकत नाही. काहीही बदलले नाही.",
+        "en": "The maximum price per item is one lakh rupees. Nothing changed.",
+    }[language]
+
+
 def setup_retry_price(language: Language) -> str:
     return {
         "hi": "दाम समझ नहीं आए। कोई दाम नहीं बदला।",

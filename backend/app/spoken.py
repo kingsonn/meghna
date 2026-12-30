@@ -20,7 +20,7 @@ _WORDS: dict[str, int] = {
     "do": 2, "दो": 2, "don": 2, "two": 2,
     "teen": 3, "तीन": 3, "tin": 3, "three": 3,
     "char": 4, "chaar": 4, "चार": 4, "four": 4,
-    "paanch": 5, "panch": 5, "पांच": 5, "पाच": 5, "five": 5,
+    "paanch": 5, "panch": 5, "पांच": 5, "पाँच": 5, "पाच": 5, "five": 5,
     "chhe": 6, "che": 6, "chah": 6, "cheh": 6, "छह": 6, "सहा": 6, "six": 6,
     "saat": 7, "sat": 7, "सात": 7, "seven": 7,
     "aath": 8, "ath": 8, "आठ": 8, "eight": 8,
@@ -358,12 +358,20 @@ def parse_line(segment: str) -> SpokenItem | None:
     )
 
 
+def ungroup_stock_amounts(text: str) -> str:
+    """Keep 1,00,000 and 100,000 intact before splitting a spoken list at commas."""
+    return re.sub(
+        r"(?<!\d)\d{1,3}(?:(?:,\d{3})+|(?:,\d{2})+,\d{3})(?!\d)",
+        lambda match: match[0].replace(",", ""), text,
+    )
+
+
 def parse_stock_lines(text: str) -> list[SpokenItem]:
     """Every stock line in one utterance. Empty when nothing parseable was said."""
     if not text or not text.strip():
         return []
     items: list[SpokenItem] = []
-    for segment in _SPLIT.split(_norm(text)):
+    for segment in _SPLIT.split(ungroup_stock_amounts(_norm(text))):
         item = parse_line(segment or "")
         if item is None:
             continue
@@ -437,6 +445,46 @@ def detect_closing(text: str) -> bool:
     if any(word in cleaned for word in lexicon.phrases("counter")):
         return False
     return any(phrase in cleaned for phrase in lexicon.closing_phrases())
+
+
+def setup_count_target(text: str) -> str | None:
+    phrase = " ".join(text.lower().translate(_PUNCTUATION).split())
+    for pattern in (
+        r"(?:सूची में |हमारे पास )?कितन[ेीा] (.+?) हैं?(?: सूची में| हमारे पास)?",
+        r"(?:सूची में |हमारे पास )?(.+?) कितन[ेीा] हैं?(?: सूची में| हमारे पास)?",
+        r"(.+?) (?:के|की) कितन[ेी] (?:पीस|पीसेस|पैकेट|बोतलें) हैं?",
+        r"how many (.+?) (?:are there|do we have|are in stock)",
+    ):
+        match = re.fullmatch(pattern, phrase)
+        if match and len(match[1]) <= 80:
+            return match[1]
+    return None
+
+
+def setup_count_change(text: str) -> tuple[str, int] | None:
+    """A named whole-stock correction, never a partial removal or a bare price."""
+    phrase = " ".join(text.lower().strip(" .!।॥").split())
+    for pattern in (
+        r"(?:सारे |सभी |सब )?(.+?)(?: को)? (?:हटा दो|हटाओ|निकाल दो)",
+        r"(.+?)(?: को| का स्टॉक| की मात्रा| की संख्या)? (?:शून्य|जीरो|ज़ीरो|0) (?:कर दो|करो|रखो)",
+        r"(?:saare |sab )?(.+?)(?: ko)? (?:hata do|hatao|zero kar do)",
+        r"(.+?)(?: को| का स्टॉक| की मात्रा| की संख्या)? ([a-z]+|\d{1,5}|[\u0900-\u097F]+) (?:पीस|पीसेस|पेइस|pieces?|pcs?) (?:कर दो|करो|रखो)",
+        r"set (.+?)(?: stock)? to (\d{1,5})(?: pieces?)?",
+        r"remove (?:all )?(.+)",
+        r"set (.+?)(?: stock)? to (?:zero|0)",
+    ):
+        match = re.fullmatch(pattern, phrase)
+        if match:
+            name = match[1]
+            if len(name) > 80 or answer_numbers(name) or set(name.split()) & {
+                "और", "aur", "and", "नहीं", "मत", "not", "mat", "nahi",
+            }:
+                return None
+            quantity = parse_number(match[2]) if match.lastindex == 2 else 0
+            if quantity is None or not 0 <= quantity <= 99999:
+                return None
+            return name, quantity
+    return None
 
 
 def setup_control(text: str) -> str | None:
