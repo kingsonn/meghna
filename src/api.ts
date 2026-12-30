@@ -8,7 +8,7 @@ function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   new Headers(init?.headers).forEach((value, key) => {
     headers[key] = value;
   });
-  return fetch(input, { ...init, headers });
+  return fetch(input, { ...init, headers, signal: init?.signal ?? AbortSignal.timeout?.(45000) });
 }
 
 export type Shop = {

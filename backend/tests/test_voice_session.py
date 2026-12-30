@@ -384,7 +384,7 @@ def test_a_camera_request_is_sent_but_never_spoken(monkeypatch):
         def hear(self, text):
             self.language = "hi"
 
-    def processor_for(reply, camera):
+    def processor_for(reply, camera, *, setup=False, client_speech=False):
         processor = MeghnaProcessor(
             settings=Settings(voice_ack_delay_secs=0),
             session=Session(),
@@ -399,7 +399,12 @@ def test_a_camera_request_is_sent_but_never_spoken(monkeypatch):
         async def fake_push(frame, direction=None):
             pushed.append(frame)
 
-        monkeypatch.setattr(processor, "_turn", lambda text: (reply, None, {}, camera))
+        def turn(text):
+            processor._setup_reply = setup
+            return reply, None, {}, camera
+
+        processor._client_setup_speech = client_speech
+        monkeypatch.setattr(processor, "_turn", turn)
         monkeypatch.setattr(processor, "push_frame", fake_push)
         return processor
 
@@ -410,7 +415,17 @@ def test_a_camera_request_is_sent_but_never_spoken(monkeypatch):
         "a request for a still must not be spoken: its audio ran under the read-back"
     )
 
-    # Any other turn still speaks: the guard is the camera request, not every turn.
+    # Mobile setup uses the same WAV player as the photo reply. Older clients need socket audio.
+    for enabled in (True, False):
+        sent.clear()
+        pushed.clear()
+        asyncio.run(processor_for("MRP?", None, setup=True, client_speech=enabled)._answer("35"))
+        reply = next(message for message in sent if message["type"] == "reply")
+        assert reply.get("clientSpeech", False) is enabled
+        assert bool(pushed) is not enabled
+
+    pushed.clear()
+    # A regular answer still speaks.
     asyncio.run(processor_for("do kilo aata jud gaya", None)._answer("aata jodo"))
     assert [frame for frame in pushed if isinstance(frame, TTSSpeakFrame)], "an answer is still spoken"
 

@@ -838,13 +838,13 @@ def setup_ask_quantity(*, name: str, language: Language, position: tuple[int, in
     return f"{at}How much {name}? For example 'five kilos' or 'two crates'."
 
 
-def setup_ask_prices(names: list[str], language: Language) -> str:
-    ordered = ", ".join(names)
+def setup_ask_mrp(name: str, position: tuple[int, int], language: Language) -> str:
+    index, total = position
     if language == "hi":
-        return f"{ordered}। इसी क्रम में दाम बताइए, एक या कई। दामों के बीच ‘और’ बोलिए।"
+        return f"{total} में से {index}। {name} का एम आर पी कितना है?"
     if language == "mr":
-        return f"{ordered}. याच क्रमाने एक किंवा अनेक भाव सांगा. भावांमध्ये ‘आणि’ म्हणा."
-    return f"{ordered}. Say one or more prices in that order, using 'and' between prices."
+        return f"{total} पैकी {index}. {name} चा एम आर पी किती आहे?"
+    return f"Item {index} of {total}. What is the MRP of {name}?"
 
 
 def setup_retry_price(language: Language) -> str:

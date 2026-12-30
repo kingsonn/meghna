@@ -17,7 +17,7 @@ import { LiveVoice, unlockAudioGraphs } from './lib/live';
 import { log } from './lib/log';
 import { Microphone, type Clip } from './lib/capture';
 import { Ear, isEarSupported } from './lib/ear';
-import { playHeard, playSleep, playWake, primeAudio } from './lib/beep';
+import { playNudge, playListen, playHeard, playSleep, playWake, primeAudio } from './lib/beep';
 import { useSpeech } from './lib/speech';
 
 const LANG_KEY = 'meghna.lang';
@@ -69,10 +69,9 @@ function readLanguage(): Language {
 
 function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   const [language, setLanguage] = useState<Language>(() => shopLanguage ?? readLanguage());
-  const [phase, setPhase] = useState<Phase>('awake');
+  const [phase, renderPhase] = useState<Phase>('awake');
   const [lastStatus, setLastStatus] = useState<TurnStatus>('idle');
   const [cameraOn, setCameraOn] = useState(false);
-  const [earBlocked, setEarBlocked] = useState(false);
   const copy = COPY[language];
   const speech = useSpeech();
   const earSupported = useRef(isEarSupported()).current;
@@ -109,7 +108,13 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   /** The shop's own primary language: a new session starts in it, not in the phone's memory. */
   const shopLanguageRef = useRef<Language | undefined>(shopLanguage);
   shopLanguageRef.current = shopLanguage;
-  phaseRef.current = phase;
+  const setPhase = useCallback((next: Phase) => {
+    phaseRef.current = next;
+    renderPhase(next);
+  }, []);
+  const listeningVia = useRef<'socket' | 'clip' | null>(null);
+  const listenId = useRef(0);
+  const replay = useRef<{text: string; language: Language} | null>(null);
   speechRef.current = speech;
 
   useEffect(() => {
@@ -140,13 +145,18 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   const startCamera = useCallback(async () => {
     try {
       const stream = await openCamera();
-      streamRef.current = stream;
       const video = videoRef.current;
-      if (!video) return;
+      if (!video) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = stream;
       await attach(video, stream);
       setCameraOn(true);
       const [track] = stream.getVideoTracks();
       track?.addEventListener('ended', () => {
+        if (streamRef.current !== stream || !videoRef.current) return;
         setCameraOn(false);
         window.setTimeout(() => void startCamera(), 1500);
       });
@@ -174,17 +184,21 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   const refuseMic = useCallback(() => {
     const text = COPY[languageRef.current].micBlocked;
     setLastStatus('error');
-    void speechRef.current.speakAsync(text, languageRef.current);
     goQuiet();
+    void speechRef.current.speakAsync(text, languageRef.current);
   }, [goQuiet]);
 
-  const listenForCommand = useCallback(async () => {
+  const listenForCommand = useCallback(async (mode: 'listening' | 'followup' = 'listening') => {
     // A sleeping counter hears only the name: a late follow-up from a finished turn must not open
     // the microphone behind the owner's back.
     if (asleepRef.current) return;
     // "Waking", not "listening", until a microphone is really open: the ball used to say it was
     // hearing the owner while getUserMedia was still in flight, so the gap read as being ignored.
-    if (phaseRef.current !== 'listening') setPhase('waking');
+    const id = ++listenId.current;
+    const valid = () => id === listenId.current && !asleepRef.current;
+    setPhase('waking');
+    listeningVia.current = null;
+    microphoneRef.current?.release();
     // No Web Speech session is started yet. On a wake the socket is often still handshaking, and a
     // fresh recognizer created now would be killed again the moment the socket takes the mic — the
     // churn that made the next wake word flaky. The ear is only opened once the plan is known.
@@ -202,6 +216,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), grace)),
       ]);
     }
+    if (!valid()) return;
     const live = liveRef.current;
     if (live?.connected && opened) {
       // The socket hears the microphone itself: the server's STT decides when the sentence ended,
@@ -213,8 +228,14 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
           // The graph is built, but a built graph is not a hearing one: on a reloaded phone the
           // context can be suspended and pull nothing. 'listening' is said on the first real
           // microphone buffer, and a graph that never delivers is handed back instead of parked on.
-          if (await live.waitForFrame(LISTEN_FRAME_MS)) {
-            setPhase('listening');
+          if (await live.waitForFrame(LISTEN_FRAME_MS) && live.healthy) {
+            if (!valid()) {
+              if (asleepRef.current) live.stopCapture();
+              return;
+            }
+            listeningVia.current = 'socket';
+            setPhase(mode);
+            playListen();
             return;
           }
           live.stopCapture();
@@ -223,47 +244,43 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         // fall through to the clip path
       }
     }
-    setPhase('listening');
-    // The socket could not take the mic, so the page is back to needing one touch. Give the ear back
-    // before the clip attempt: Web Speech hears a sentence with no activation at all. `reset` is what
-    // clears a refusal the ear took on the reload, and it is only reached on this fallback — the
-    // socket path must never start a recognizer it would kill again.
-    if (earSupported) {
-      earRef.current?.reset();
-      earRef.current?.setMode('dictate');
-    }
+    if (!valid()) return;
+    // A phone may only provide one working audio input. Never start Web Speech alongside a clip.
+    live?.releaseMic();
     const microphone = microphoneRef.current;
     if (!microphone) {
       refuseMic();
       return;
     }
     let clip: Clip | null = null;
+    let recording = false;
     try {
-      clip = await microphone.capture();
+      clip = await microphone.capture({ onReady: () => {
+        if (!valid()) return microphone.release();
+        recording = true;
+        listeningVia.current = 'clip';
+        setPhase('listening');
+        playListen();
+      } });
     } catch {
-      clip = null;
+      microphone.release();
     }
+    if (!valid()) return;
+    microphone.release();
     if (!clip) {
-      log('counter: no clip', {
-        phase: phaseRef.current,
-        refused: microphone.refused,
-        needsGesture: microphone.needsGesture,
-        ear: earSupported,
-      });
-      if (phaseRef.current === 'listening') {
-        if (microphone.refused) refuseMic();
-        // The recorder cannot run until the page is touched, but the ear can: leave it listening for
-        // the sentence so a reload costs a touch on the answer, not the whole turn. No tone.
-        else if (microphone.needsGesture && earSupported) earRef.current?.setMode('listen');
-        // Nothing was heard: keep the ear open instead of closing it. No tone, no second prompt.
-        else goQuiet();
+      if (microphone.refused || microphone.needsGesture || !recording) {
+        refuseMic();
+        return;
       }
+      // A six-second pause is normal while reading a package. Recheck the socket on every pause.
+      setPhase('waking');
+      window.setTimeout(() => { if (valid()) void resumeEarRef.current(mode); }, 250);
       return;
     }
     await turnRef.current((sessionId) =>
       sendTurn({ sessionId, audio: clip.blob, language: languageRef.current }),
     );
-  }, [goQuiet, refuseMic]);
+  }, [refuseMic]);
 
   /** One still from the preview; the first frame may take seconds on a phone camera. */
   const grabFrame = useCallback(async (): Promise<Blob | null> => {
@@ -298,18 +315,46 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       liveRef.current?.stopCapture();
       earRef.current?.setMode('off');
       setPhase('thinking');
-      const frame = await grabFrame();
+      const frame = await Promise.race([
+        grabFrame().catch(() => null),
+        new Promise<null>(resolve => window.setTimeout(() => resolve(null), 20000)),
+      ]);
+      if (asleepRef.current) return;
       if (!frame) {
         // Say it once instead of going silent: to the owner a dead screen and a dead app look alike.
         setLastStatus('error');
-        await speechRef.current.speakAsync(copy.cameraOff, language, () => setPhase('speaking'));
-        goQuiet();
+        await speechRef.current.speakAsync(COPY[language].cameraOff, language, () => setPhase('speaking'));
+        await resumeEarRef.current('listening');
         return;
       }
       await turnRef.current((sessionId) => sendCameraFrame({ sessionId, image: frame, purpose, language }));
     },
-    [copy.cameraOff, goQuiet, grabFrame],
+    [grabFrame],
   );
+
+  // Retry playback only. Re-sending the camera or sale could apply a transaction twice.
+  const speakPrompt = useCallback(async (text: string, language: Language) => {
+    const mine = turnSeqRef.current;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (mine !== turnSeqRef.current || asleepRef.current) return false;
+      const nudge = window.setTimeout(() => {
+        if (mine === turnSeqRef.current && !asleepRef.current) playNudge();
+      }, 3500);
+      const played = await speechRef.current.speakAsync(text, language, () => {
+        window.clearTimeout(nudge);
+        setPhase('speaking');
+      });
+      window.clearTimeout(nudge);
+      if (played) return true;
+    }
+    if (mine === turnSeqRef.current && !asleepRef.current) {
+      replay.current = { text, language };
+      playNudge();
+      setLastStatus('error');
+      goQuiet();
+    }
+    return false;
+  }, [goQuiet]);
 
   const handleTurn = useCallback(
     async (producer: (sessionId: string) => Promise<Turn>) => {
@@ -331,7 +376,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         const text = COPY[languageRef.current].startFailed;
         setLastStatus('error');
         await speechRef.current.speakAsync(text, languageRef.current, () => setPhase('speaking'));
-        goQuiet();
+        await resumeEarRef.current('listening');
         return;
       }
 
@@ -355,8 +400,10 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
 
       // One utterance per line: a hot line is served from its stored audio at once, instead of
       // waiting for both sentences to be synthesized in a single round trip.
-      await speechRef.current.speakAsync(body.reply, body.language, reveal);
+      if (body.reply && !(await speakPrompt(body.reply, body.language))) return;
+      if (mine !== turnSeqRef.current || asleepRef.current) return;
       if (body.followup) await speechRef.current.speakAsync(body.followup, body.language, reveal);
+      if (mine !== turnSeqRef.current || asleepRef.current) return;
 
       // The server answers "sleep" when the shop has closed for the day. The counter stays on the
       // ear even then: a shut shop is not a reason to make the owner tap the screen to be heard.
@@ -370,7 +417,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       // same continuous conversation a laptop has.
       await resumeEarRef.current('followup');
     },
-    [ensureSession, goQuiet, listenForCommand, takePhoto],
+    [ensureSession, speakPrompt, listenForCommand, takePhoto],
   );
   turnRef.current = handleTurn;
 
@@ -446,7 +493,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     } catch {
       return false;
     }
-    const live = new LiveVoice();
+    const live = new LiveVoice(() => microphoneRef.current?.inputContext ?? null);
     const opened = await live.connect(sessionId, {
       onTranscript: () => {
         // The server has her words and is thinking: one soft tone says "taken", so an owner who
@@ -478,16 +525,31 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
           })();
           return;
         }
+        if (info.clientSpeech) {
+          ++turnSeqRef.current;
+          setPhase('thinking');
+          void speakPrompt(text, (info.language as Language) ?? languageRef.current).then(played => {
+            if (played) void resumeEarRef.current('listening');
+          });
+          return;
+        }
         setPhase('speaking');
         void settleLiveTurn(live, text, (info.language as Language) ?? languageRef.current);
       },
       onTrace: () => undefined,
       onDrop: (reason, refused) => {
-        if (liveRef.current === live) liveRef.current = null;
+        if (liveRef.current !== live) return;
+        liveRef.current = null;
+        live.close();
         // 4000 "replaced": another page of this session has the socket now — a reload's new page, or
         // a duplicate tab. Retrying would take it straight back and the two would trade it forever;
         // the next tap here opens one again, and takes the socket over from that page.
-        if (/replaced/i.test(reason)) return;
+        if (/replaced/i.test(reason)) {
+          ++listenId.current;
+          setLastStatus('error');
+          goQuiet();
+          return;
+        }
         if (!refused) {
           // A phone that changed network, or a tab that was backgrounded, gets its socket back on
           // a backoff instead of spending the rest of the visit on the slower HTTP path.
@@ -539,12 +601,15 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     }
     liveRef.current = live;
     return true;
-  }, [ensureSession, settleLiveTurn, takePhoto]);
+  }, [ensureSession, settleLiveTurn, takePhoto, speakPrompt, goQuiet]);
 
   /** One socket, shared: a second caller during the first connect waits for the same attempt. */
   const connectLive = useCallback(async (): Promise<boolean> => {
     if (liveRef.current?.connected) return true;
     if (connectingRef.current) return connectingRef.current;
+    // Retire an old reconnect timer before it can take the new socket's session back.
+    liveRef.current?.close();
+    liveRef.current = null;
     const attempt = openLive();
     connectingRef.current = attempt;
     try {
@@ -572,40 +637,31 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   }, [connectLive]);
   ensureLiveRef.current = ensureLive;
 
-  /**
-   * Hearing again after an answer, socket first. The socket takes the phone's microphone itself and
-   * the server decides where the sentence ended, which is what makes a phone as continuous as a
-   * laptop; Web Speech is the fallback for when the socket is down. A blocked ear ends the turn
-   * instead of waiting for words that cannot arrive.
-   */
-  const resumeEar = useCallback(
-    async (mode: 'followup' | 'listening') => {
-      // After a turn the counter goes back to hearing the next sentence — unless the owner tapped
-      // it to sleep in the meantime.
-      if (asleepRef.current) return;
-      earRef.current?.setMode('off');
-      if (await ensureLive()) {
-        const live = liveRef.current;
-        if (live?.connected && (await live.startCapture())) {
-          // 'followup'/'listening' only once a microphone buffer is really moving: the same rule as
-          // a fresh listen, so a graph that cannot pull does not leave the ball claiming to hear.
-          if (await live.waitForFrame(LISTEN_FRAME_MS)) {
-            setPhase(mode);
-            return;
-          }
-          live.stopCapture();
-        }
-      }
-      if (!earSupported || earBlocked) {
-        goQuiet();
-        return;
-      }
-      setPhase(mode);
-      earRef.current?.setMode(mode === 'listening' ? 'dictate' : 'listen');
-    },
-    [earBlocked, earSupported, ensureLive, goQuiet],
-  );
-  resumeEarRef.current = resumeEar;
+  resumeEarRef.current = listenForCommand;
+
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== 'visible' || asleepRef.current) return;
+      const mode = phaseRef.current;
+      if ((mode !== 'listening' && mode !== 'followup') || listeningVia.current !== 'socket') return;
+      const live = liveRef.current;
+      if (live?.healthy) return;
+      log('recovering interrupted voice input');
+      if (live && (!live.connected || live.stale)) {
+        live.close();
+        liveRef.current = null;
+      } else live?.releaseMic();
+      void listenForCommand(mode);
+    };
+    const timer = window.setInterval(check, 750);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('pageshow', check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('pageshow', check);
+    };
+  }, [listenForCommand]);
 
   /**
    * The owner's one way to stop the counter listening: a tap on an awake counter. The socket stays
@@ -614,6 +670,8 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
    */
   const goToSleep = useCallback(() => {
     asleepRef.current = true;
+    ++listenId.current;
+    ++turnSeqRef.current;
     speechRef.current.stop();
     liveRef.current?.interrupt();
     liveRef.current?.stopCapture();
@@ -650,7 +708,6 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     // recognizer start and made the following wake word flaky. `unblock` clears a refusal the ear
     // took on a reload, so it can be re-armed the moment a listen actually needs it.
     earRef.current?.unblock();
-    setEarBlocked(false);
     try {
       primeAudio();
       playWake();
@@ -689,10 +746,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
 
   // One ear for the whole session: it hears the name, and it hears the answer to "anything else?".
   useEffect(() => {
-    if (!earSupported) {
-      setEarBlocked(true);
-      return;
-    }
+    if (!earSupported) return;
     const ear = new Ear({
       lang: () => SPEECH_LANG[languageRef.current],
       onWake: () => {
@@ -702,9 +756,6 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         void turnRef.current((sessionId) => sendTurn({ sessionId, text, language: languageRef.current }));
       },
       onHearing: (text) => {
-        // The recognizer is alive again: a refusal it hit earlier (a reload without a tap, a busy
-        // phone) is over, so the ear is no longer "blocked" for the rest of the shift.
-        setEarBlocked(false);
         // She is still talking over the answer: cut it at once on both ends, so her first word is
         // not buried under the reply's tail. The recogniser also "hears" Meghna through the phone's
         // own speaker, so the words only count when the microphone actually carried a voice: that
@@ -714,7 +765,9 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
           liveRef.current?.interrupt();
         }
       },
-      onBlocked: () => setEarBlocked(true),
+      onBlocked: () => {
+        if (phaseRef.current === 'awake') setLastStatus('error');
+      },
       onStarve: () => {
         // The socket's capture stream is holding the only microphone the phone has. Hand it back so
         // the ear can hear the name; the socket reopens the stream on the next listen.
@@ -736,8 +789,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   useEffect(() => {
     const activated = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
       .userActivation?.hasBeenActive;
-    if (!activated) return undefined;
-    void connectLive().catch(() => false);
+    if (activated) void connectLive().catch(() => false);
     return () => {
       liveRef.current?.close();
       liveRef.current = null;
@@ -755,7 +807,6 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       const phase = phaseRef.current;
       if (phase !== 'awake' && phase !== 'asleep') return;
       earRef.current?.reset();
-      setEarBlocked(false);
     };
     // A reload must not leave its socket behind: a shop admits three, and a leftover connection is
     // what met a reloaded page with 1013. A close frame frees the slot before the next page asks.
@@ -794,11 +845,12 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     // both graphs are built and resumed here, and the first listen finds them already going instead
     // of parked on a suspended context with no touch left to rescue it.
     unlockAudioGraphs(microphone);
-    // Ask for the phone's eye and ear up front, so the first "Meghna" is answered at once.
+    // Warm the camera. Only the active voice path should acquire a microphone.
     void startCamera();
-    void microphone.open();
     void ensureSession().catch(() => undefined);
     return () => {
+      ++listenId.current;
+      ++turnSeqRef.current;
       microphone.close();
       microphoneRef.current = null;
       streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -810,7 +862,6 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     // refusal. It does not start a recognizer: the listen below takes the microphone for the socket,
     // and a recognizer built here would be killed by that handover on every single tap.
     earRef.current?.unblock();
-    setEarBlocked(false);
     // The same gesture is what a reloaded page lacks: resume every audio graph now, while it is
     // still inside the event, so the listen below runs instead of parking on a suspended context.
     primeAudio();
@@ -826,13 +877,22 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       wakeFromSleep();
       return;
     }
-    if (now === 'listening') {
+    if (now === 'waking') return;
+    if (now === 'awake' && replay.current) {
+      const {text, language} = replay.current;
+      replay.current = null;
+      earRef.current?.setMode('off');
+      setPhase('thinking');
+      void speakPrompt(text, language).then(played => { if (played) void listenForCommand(); });
+      return;
+    }
+    if (now === 'listening' || now === 'followup') {
       if (microphoneRef.current?.finishNow()) {
         // A clip is recording: the tap means "that was my sentence", not "go to sleep".
         return;
       }
       const earNow = earRef.current?.current ?? 'off';
-      if (!liveRef.current?.capturing && earNow !== 'listen') {
+      if (!liveRef.current?.healthy && earNow !== 'listen') {
         // Nothing is actually hearing this listen (a reload or a call ended the mic, the socket
         // dropped, or this phone has no Web Speech ear): the tap is the retry, not the sleep, or
         // the counter would sit on a dead listen and every later tap would put it further to sleep.
@@ -850,7 +910,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     // An awake counter — listening, or just after an answer: one tap puts it to sleep. While it is
     // speaking the same tap stops the sentence and the reply with it.
     goToSleep();
-  }, [awake, goToSleep, listenForCommand, wakeFromSleep]);
+  }, [awake, goToSleep, listenForCommand, wakeFromSleep, speakPrompt]);
 
   const effective: TurnStatus =
     phase === 'listening'
@@ -864,10 +924,12 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
   // Always name the mode in words on the ball: ready, listening, thinking, speaking or asleep.
   // "Waking" reuses the ready word: the microphone is not open yet, so it must not say listening.
   const phaseLabel =
-    phase === 'awake' || phase === 'waking'
-      ? copy.status.idle
+    phase === 'awake' && lastStatus === 'error'
+      ? copy.retryVoice
+      : phase === 'waking' ? copy.connectingVoice
+      : phase === 'awake' ? copy.status.idle
       : phase === 'followup'
-        ? copy.status.followup
+        ? copy.status.listening
         : copy.status[phase];
 
   return (
@@ -880,7 +942,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
         type="button"
         className="screen-tap"
         data-status={effective}
-        aria-label={phase === 'asleep' ? copy.orbAsleep : live ? copy.micRecording : copy.orbHint}
+        aria-label={phase === 'awake' && lastStatus === 'error' ? phaseLabel : phase === 'asleep' ? copy.orbAsleep : live ? copy.micRecording : copy.orbHint}
         aria-pressed={live}
         disabled={phase === 'thinking'}
         onClick={onTap}

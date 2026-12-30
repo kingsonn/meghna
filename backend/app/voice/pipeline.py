@@ -146,6 +146,7 @@ class MeghnaProcessor(FrameProcessor):
         clock: TurnClock,
         control: ControlChannel,
         tts=None,
+        client_setup_speech: bool = False,
     ):
         super().__init__()
         self._settings = settings
@@ -156,6 +157,8 @@ class MeghnaProcessor(FrameProcessor):
         self._clock = clock
         self._control = control
         self._tts = tts
+        self._client_setup_speech = client_setup_speech
+        self._setup_reply = False
         # What she is saying and what she just said: the phone's speaker reaches its own microphone,
         # so a line heard back within a breath of her speaking is her, not the owner.
         self._speaking = False
@@ -246,6 +249,7 @@ class MeghnaProcessor(FrameProcessor):
         # The model needs the better part of a second, and its task starts now. Nothing is spoken
         # before the answer: a filler word on every turn is the "ठीक है, ठीक है" the owner hears as
         # noise, so one turn is one spoken line.
+        self._setup_reply = False
         turn = asyncio.create_task(asyncio.to_thread(self._turn, text))
         db = None
         try:
@@ -262,9 +266,13 @@ class MeghnaProcessor(FrameProcessor):
         # The words always go out as text: the screen shows them, and a line with no hot recording
         # is spoken from this same text by the TTS service. The language rides along so the screen's
         # own copy follows what was just spoken, and `camera` asks the phone for a still.
-        await self._control.send(
-            {"type": "reply", "text": reply, "language": language, "camera": camera}
-        )
+        # The mobile client plays setup questions through the same bounded WAV player as
+        # camera responses. No second stream can arrive after the mic has reopened.
+        client_speech = self._client_setup_speech and self._setup_reply and not camera
+        message = {"type": "reply", "text": reply, "language": language, "camera": camera}
+        if client_speech:
+            message["clientSpeech"] = True
+        await self._control.send(message)
         # The words she is about to say are the only signature of an echo of them.
         self._spoken = _words(reply)
         if trace:
@@ -274,7 +282,7 @@ class MeghnaProcessor(FrameProcessor):
             # takes the still at once and the tool's own read-back — a turn of its own, seconds later —
             # is the only line the owner hears. Speaking the ask here put it under that read-back, so
             # the answer arrived inaudible behind "shelf ke samne rakho".
-            if camera:
+            if camera or client_speech:
                 return
             if audio is None:
                 audio = await self._reply_audio(db, reply, language)
@@ -355,6 +363,9 @@ class MeghnaProcessor(FrameProcessor):
             response = self._orchestrator_factory().handle_turn(
                 db=db, shop=shop, session=self._session, transcript=text
             )
+            self._setup_reply = "setup" in (getattr(response, "data", None) or {}) or (
+                response.tool or ""
+            ).startswith("setup_")
             audio = reply_templates.memory_audio_for_text(response.reply, self._session.language)
             logger.info(
                 "voice turn status=%s tool=%s turn_ms=%s text=%r",
@@ -443,6 +454,7 @@ def build_pipeline(
         clock=clock,
         control=control,
         tts=tts,
+        client_setup_speech=getattr(websocket, "query_params", {}).get("setup_speech") == "client",
     )
     pipeline = Pipeline(
         [

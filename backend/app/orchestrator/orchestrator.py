@@ -448,12 +448,12 @@ class Orchestrator:
         scan,
         transcript: str,
     ) -> TurnResponse:
-        """A shelf photo on an empty shop: the lines join the setup queue, priced or not."""
+        """A photo suggests counts and names. Only the owner sets the price."""
         from app.agent import slots
 
         lines = [
             {"name": line.product_name, "quantity": line.quantity, "unit": line.unit_label or "pc",
-             "price_paise": int(getattr(line, "mrp_paise", 0) or 0)}
+             "price_paise": 0}
             for line in scan.items
         ]
         if session.pending and session.pending.tool in {"setup_add_stock", "setup_finish"}:

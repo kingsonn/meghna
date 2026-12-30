@@ -17,11 +17,12 @@
  *     the server. A drop becomes a two-second hiccup, not a dead app.
  *
  * When the server refuses the socket (code 1013: no key, pipeline off, too many tabs) or the
- * browser cannot open one, `connect` resolves false and the caller keeps the Web Speech + HTTP turn
+ * browser cannot open one, the caller can use the single-recorder HTTP turn
  * path. Nothing here throws at the caller: a dropped socket is a normal event in a shop with bad
  * wifi.
  */
 
+import { requestInput } from './capture';
 import type { TraceInfo } from '../api';
 import { deviceId } from './device';
 import { log } from './log';
@@ -31,7 +32,7 @@ export type Envelope = { v?: number; seq?: number; ts?: number; turn?: number };
 
 export type LiveMessage =
   | ({ type: 'transcript'; text: string } & Envelope)
-  | ({ type: 'reply'; text: string; language?: string; camera?: CameraPurpose | null } & Envelope)
+  | ({ type: 'reply'; text: string; clientSpeech?: boolean; language?: string; camera?: CameraPurpose | null } & Envelope)
   | ({ type: 'latency'; first_audio_ms: number } & Envelope)
   | ({ type: 'trace'; trace: TraceInfo } & Envelope)
   | ({ type: 'turn'; turn: number } & Envelope)
@@ -42,7 +43,7 @@ export type LiveMessage =
 export type CameraPurpose = 'catalog' | 'cash' | 'supplier_card';
 
 /** What came with the words: the language just spoken, and any photo the turn asks the phone for. */
-export type ReplyInfo = { language?: string; camera?: CameraPurpose | null };
+export type ReplyInfo = { clientSpeech?: boolean; language?: string; camera?: CameraPurpose | null };
 
 export type LiveHandlers = {
   onTranscript?: (text: string) => void;
@@ -70,7 +71,7 @@ const PROCESSOR_BLOCK = 1024;
 
 function socketUrl(sessionId: string): string {
   const scheme = window.location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${window.location.host}/api/voice/ws?session_id=${encodeURIComponent(sessionId)}&device=${encodeURIComponent(deviceId())}`;
+  return `${scheme}://${window.location.host}/api/voice/ws?session_id=${encodeURIComponent(sessionId)}&device=${encodeURIComponent(deviceId())}&setup_speech=client`;
 }
 
 /** Average neighbouring samples down to 16 kHz; the mic usually opens at 44.1 or 48 kHz. */
@@ -116,7 +117,7 @@ let voiceContext: AudioContext | null = null;
  */
 export function voiceAudioContext(): AudioContext | null {
   if (!voiceContext || voiceContext.state === 'closed') voiceContext = audioContext();
-  if (voiceContext && voiceContext.state === 'suspended') {
+  if (voiceContext && voiceContext.state !== 'running') {
     void voiceContext.resume().catch(() => undefined);
   }
   return voiceContext;
@@ -131,7 +132,7 @@ export function voiceAudioContext(): AudioContext | null {
 export function unlockAudioGraphs(mic?: { unlock(): void } | null): void {
   const voice = voiceAudioContext();
   if (voice) {
-    if (voice.state === 'suspended') {
+    if (voice.state !== 'running') {
       void voice.resume().then(
         () => log('voice graph resumed by a touch', { graph: voice.state }),
         (error) => log('voice graph refused to resume', { graph: voice.state, error }),
@@ -144,6 +145,8 @@ export function unlockAudioGraphs(mic?: { unlock(): void } | null): void {
 }
 
 export class LiveVoice {
+  constructor(private readonly inputGraph?: () => AudioContext | null) {}
+
   private socket: WebSocket | null = null;
   private handlers: LiveHandlers = {};
   private mic: MediaStream | null = null;
@@ -159,6 +162,19 @@ export class LiveVoice {
   private pending: Float32Array[] = [];
   private pendingLength = 0;
   private streaming = false;
+  private lastFrame = 0;
+  private lastServer = 0;
+
+  // Silence still generates buffers. A stopped track or a stalled socket does not.
+  get healthy(): boolean {
+    return this.streaming && this.connected && this.context?.state === 'running'
+      && !!this.mic?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted && t.enabled)
+      && performance.now() - this.lastFrame < 2000 && !this.stale;
+  }
+
+  get stale(): boolean {
+    return performance.now() - this.lastServer > 35000 || (this.socket?.bufferedAmount ?? 0) > 96000;
+  }
   /** Resolves the moment the graph delivers its first microphone buffer after a start. */
   private frameWaiter: (() => void) | null = null;
   /** The capture that is being built right now, so two callers share one graph. */
@@ -199,7 +215,7 @@ export class LiveVoice {
   /** Called from a real touch: the gesture that lets both audio graphs (mic and voice) run. */
   unlock(): void {
     unlockAudioGraphs();
-    if (this.context && this.context.state === 'suspended') {
+    if (this.context && this.context.state !== 'running') {
       void this.context.resume().catch(() => undefined);
     }
   }
@@ -243,6 +259,12 @@ export class LiveVoice {
 
       socket.onopen = () => {
         window.clearTimeout(timer);
+        if (this.closedByUser || settled) {
+          socket.close();
+          settle(false);
+          return;
+        }
+        this.lastServer = performance.now();
         this.socket = socket;
         this.lastSeq = 0;
         this.currentTurn = 0;
@@ -276,7 +298,7 @@ export class LiveVoice {
           this.closedByUser
         ) {
           this.stopCapture();
-          if (event.code !== 1000 && !this.closedByUser) {
+          if (!this.closedByUser) {
             const refused = event.code === 1008 || event.code === 1013 || event.code === 4000;
             this.handlers.onDrop?.(event.reason || `socket closed ${event.code}`, refused);
           }
@@ -289,6 +311,8 @@ export class LiveVoice {
         if (!settled) settle(false);
       };
       socket.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
+        if (socket !== this.socket) return;
+        this.lastServer = performance.now();
         if (typeof event.data !== 'string') {
           this.enqueue(event.data as ArrayBuffer);
           return;
@@ -336,7 +360,7 @@ export class LiveVoice {
         language: message.language ?? 'none',
         camera: message.camera ?? 'none',
       });
-      this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera });
+      this.handlers.onReply?.(message.text, { language: message.language, camera: message.camera, clientSpeech: message.clientSpeech });
     } else if (message.type === 'latency') this.handlers.onLatency?.(message.first_audio_ms);
     else if (message.type === 'trace') this.handlers.onTrace?.(message.trace);
     else if (message.type === 'closed') {
@@ -399,7 +423,8 @@ export class LiveVoice {
 
   /** Starts streaming the microphone. False when the browser refuses the mic. */
   async startCapture(): Promise<boolean> {
-    if (this.streaming) return true;
+    if (this.healthy) return true;
+    if (this.streaming) this.releaseMic();
     // A turn settling and a tap can both ask in the same breath; one graph, one getUserMedia.
     if (!this.starting) {
       this.starting = this.beginCapture().finally(() => {
@@ -419,16 +444,16 @@ export class LiveVoice {
       this.releaseMic();
     }
     try {
-      this.mic =
-        this.mic ??
-        (await navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        }));
+      this.mic ??= await requestInput();
+      if (this.closedByUser || !this.connected) {
+        this.releaseMic();
+        return false;
+      }
     } catch {
       return false;
     }
     if (!this.context || this.context.state === 'closed') {
-      this.context = audioContext();
+      this.context = this.inputGraph?.() ?? audioContext();
       // The old graph went with the old context.
       this.source = null;
       this.worklet = null;
@@ -440,8 +465,10 @@ export class LiveVoice {
     // A page reloaded without a tap has no activation yet: the context comes up suspended, the
     // resume rejects, and a suspended graph pulls no samples — so saying "capturing" here would park
     // the counter on 'listening' with a microphone that can never hear a word. Report the failure
-    // instead; the caller keeps the Web Speech ear, which runs with no gesture at all.
-    if (context.state === 'suspended') await context.resume().catch(() => undefined);
+    // instead so the caller can fall back or explicitly ask for a tap.
+    if (context.state !== 'running') await Promise.race([
+      context.resume().catch(() => undefined), new Promise(resolve => window.setTimeout(resolve, 1000)),
+    ]);
     if (context.state !== 'running') {
       log('socket capture: graph suspended, needs a touch', { graph: context.state });
       return false;
@@ -502,6 +529,10 @@ export class LiveVoice {
         this.mute.connect(context.destination);
       }
     }
+    if (this.closedByUser || !this.connected) {
+      this.releaseMic();
+      return false;
+    }
     this.streaming = true;
     log('socket capture: streaming', {
       graph: context.state,
@@ -556,6 +587,7 @@ export class LiveVoice {
 
   /** Buffers mic audio and hands the socket one 60 ms frame at a time. */
   private push(chunk: Float32Array, rate: number): void {
+    this.lastFrame = performance.now();
     if (this.frameWaiter) {
       const waiter = this.frameWaiter;
       this.frameWaiter = null;
@@ -638,7 +670,7 @@ export class LiveVoice {
     // Same rule as beep.ts: after a reload a wake word can start a turn with no gesture in this
     // page, so the first reply lands in a suspended context — scheduled but silent, and its
     // sources never end. Resume on every chunk; a running context resumes instantly.
-    if (context.state === 'suspended') {
+    if (context.state !== 'running') {
       log('socket chunk on a suspended graph, resuming it');
       void context.resume().catch(() => undefined);
     }
@@ -665,8 +697,7 @@ export class LiveVoice {
     this.playing += 1;
     this.voices.add(node);
     node.onended = () => {
-      this.playing -= 1;
-      this.voices.delete(node);
+      if (this.voices.delete(node)) this.playing -= 1;
     };
   }
 
@@ -723,9 +754,9 @@ export class LiveVoice {
     this.source?.disconnect();
     this.source = null;
     this.hush();
-    void this.playContext?.close().catch(() => undefined);
+    // Playback is shared with HTTP speech and survives a socket replacement.
     this.playContext = null;
-    void this.context?.close().catch(() => undefined);
+    if (this.context !== this.inputGraph?.()) void this.context?.close().catch(() => undefined);
     this.context = null;
     this.mic?.getTracks().forEach((track) => track.stop());
     this.mic = null;

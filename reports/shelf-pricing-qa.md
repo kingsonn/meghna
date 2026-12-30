@@ -1,5 +1,17 @@
 # Shelf pricing and release checks
 
+## Mobile follow-up on 30 December 2026
+
+This section supersedes the pricing instructions below. Store setup uses the photo for names and quantities. A printed MRP does not set a new product's price. Listen for the item name and position, then give its MRP after the double tone. Repeat for each item. Review the whole list and confirm once. If playback fails twice, tap to replay the question without resubmitting the operation.
+
+The last December 13 commit was 2c3a83a. The changes through cc7ee84 were concentrated on the door and onboarding. The December 13 counter already opened a spare recorder, could leave the screen showing a dead listen after a clean socket close, and could return to wake-word mode after camera errors. The December 29 grouped prompts and use of printed prices also conflicted with one-at-a-time accessible setup.
+
+Two English mobile Chromium runs used the built app with a disposable shop. They simulated sign-in, camera and microphone hardware and used real Azure vision and Sarvam speech. The track ended before price one and the socket closed before price two. The runs saved ₹35 and ₹35, then ₹35 and ₹25, only after a spoken yes. Two requests hit the six-second deadline and recovered on retry. The subsequent build allows twelve seconds and gives a waiting cue. Brand OCR varied. The Windows WebKit build lacked Web Audio, so iOS playback remains unverified. Physical device and noisy-room testing remain open.
+
+Run `python scripts/mobile_voice_smoke.py` after `npm run build` with Playwright Chromium installed. Supply a deployed HTTPS origin as the argument to exercise its web assets with simulated APIs, including two failed speech requests. Run the backend suite against a separate PostgreSQL database and Redis. The prior container tag for both services is 601bc36.
+
+## December 29 history
+
 The checkout matched GitHub main at cc7ee84 for the application sources. The downloaded folder lacked Git metadata and the MediaPipe WebAssembly file. The runtime file was recovered from that revision. Differences in local environment examples and missing project notes were left outside the fix.
 
 ## What failed

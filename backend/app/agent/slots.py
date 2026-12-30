@@ -213,7 +213,7 @@ def pending(payload: dict) -> dict | None:
 
 
 def price_group(payload: dict) -> list[dict]:
-    """Read out at most four missing camera prices, stopping at a different question."""
+    """Accept up to four volunteered camera prices without skipping a quantity or pack question."""
     group = []
     for item in payload["items"]:
         if item.get("pack") or not item.get("quantity"):
@@ -231,11 +231,8 @@ def price_group(payload: dict) -> list[dict]:
 def _question(payload: dict, slot: dict, language: str) -> str:
     item = payload["items"][slot["item"]]
     progress = (slot["item"] + 1, len(payload["items"]))
-    if slot["field"] == "price":
-        group = price_group(payload)
-        if len(group) > 1:
-            names = [line["name"] for line in group]
-            return messages.setup_ask_prices(names, language)
+    if slot["field"] == "price" and item.get("source") == "camera":
+        return messages.setup_ask_mrp(item["name"], progress, language)
     if slot["field"] == "pack":
         return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
     if slot["field"] == "quantity":
@@ -288,7 +285,7 @@ def _named_unit(text: str) -> str:
 
 
 _PRICE_WORDS = {
-    "rupee", "rupees", "rupaye", "rupaya", "rs", "paisa", "paise", "pais", "only", "each",
+    "mrp", "m.r.p", "एमआरपी", "एम", "आर", "पी", "आहे", "रुपयांचा", "rupee", "rupees", "rupaye", "rupaya", "rs", "paisa", "paise", "pais", "only", "each",
     "रुपये", "रुपया", "रुपए", "पैसे", "पैसा", "रुपयांचे",
 }
 _FILLER = {

@@ -9,6 +9,7 @@ export type Clip = { blob: Blob; ms: number };
 
 type Options = {
   /** Give up if nothing was said at all. */
+  onReady?: () => void;
   startMs?: number;
   /** How long a silence ends the sentence. */
   silenceMs?: number;
@@ -18,7 +19,28 @@ type Options = {
 
 // 700 ms of silence ends a sentence: the websocket path ends on 400 ms, and the fallback should not
 // feel twice as slow. 50 ms ticks so a pause is seen (and answered) within one tick of ending.
-const DEFAULTS: Required<Options> = { startMs: 6000, silenceMs: 700, maxMs: 15000 };
+const DEFAULTS: Required<Omit<Options, 'onReady'>> = { startMs: 6000, silenceMs: 700, maxMs: 15000 };
+
+/** A permission prompt may never settle. Stop any late stream after the caller has moved on. */
+export function requestInput(): Promise<MediaStream> {
+  return new Promise((resolve, reject) => {
+    let expired = false;
+    const timer = window.setTimeout(() => {
+      expired = true;
+      reject(new Error('Microphone did not open'));
+    }, 12000);
+    navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    }).then(stream => {
+      window.clearTimeout(timer);
+      if (expired) stream.getTracks().forEach(track => track.stop());
+      else resolve(stream);
+    }, error => {
+      window.clearTimeout(timer);
+      reject(error);
+    });
+  });
+}
 
 export class Microphone {
   private stream: MediaStream | null = null;
@@ -27,6 +49,11 @@ export class Microphone {
   private denied = false;
   /** The browser kept the audio graph suspended: this page needs one touch before it can listen. */
   private needsActivation = false;
+
+  /** The counter owns this gesture-unlocked input graph across network reconnects. */
+  get inputContext() {
+    return this.context;
+  }
 
   get refused(): boolean {
     return this.denied;
@@ -50,7 +77,7 @@ export class Microphone {
     }
     const context = this.context;
     if (!context) return;
-    if (context.state === 'suspended') {
+    if (context.state !== 'running') {
       void context.resume().then(
         () => log('mic graph resumed by the touch', { graph: context.state }),
         (error) => log('mic graph refused to resume', { graph: context.state, error }),
@@ -76,9 +103,7 @@ export class Microphone {
       return null;
     }
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      this.stream = await requestInput();
       this.denied = false;
       return this.stream;
     } catch {
@@ -115,7 +140,9 @@ export class Microphone {
     if (!this.context || this.context.state === 'closed') this.context = Ctor ? new Ctor() : null;
     const context = this.context;
     if (!context) return null;
-    if (context.state === 'suspended') await context.resume().catch(() => undefined);
+    if (context.state !== 'running') await Promise.race([
+      context.resume().catch(() => undefined), new Promise(resolve => window.setTimeout(resolve, 1000)),
+    ]);
     // Same rule as the socket: a reloaded page has no activation, the graph stays suspended and the
     // analyser never sees a sample. Hand back "nothing recorded" and the reason, never a hang.
     if (context.state !== 'running') {
@@ -184,7 +211,14 @@ export class Microphone {
           });
           resolve(clip);
         };
-        recorder.onstop = settle;
+        const deadline = window.setTimeout(() => {
+          recorder.onstop = null;
+          resolve(null);
+        }, 1500);
+        recorder.onstop = () => {
+          window.clearTimeout(deadline);
+          settle();
+        };
         // A recorder that refuses to stop would leave the door waiting on a sentence forever.
         try {
           if (recorder.state === 'inactive') settle();
@@ -200,7 +234,12 @@ export class Microphone {
       };
 
       recorder.start(250);
+      options.onReady?.();
       ticker = window.setInterval(() => {
+        if (this.dead || context.state !== 'running' || stream.getAudioTracks().some(t => t.muted)) {
+          this.needsActivation = true;
+          return finish(true);
+        }
         analyser.getFloatTimeDomainData(samples);
         let sum = 0;
         for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i];

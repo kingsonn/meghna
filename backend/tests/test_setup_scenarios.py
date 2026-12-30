@@ -125,11 +125,11 @@ def test_a_shelf_photo_feeds_the_queue_and_never_the_catalogue(
     ).json()
 
     assert body["status"] == "answer"
-    assert "भाव" in body["reply"]  # the first line has no printed price
+    assert "एम आर पी" in body["reply"]
     with SessionLocal() as db:
         payload = slots.load(db, _shop(db).id)
         assert [item["name"] for item in payload["items"]] == ["atta", "sugar"]
-        assert payload["items"][1]["price_paise"] == 4800
+        assert payload["items"][1]["price_paise"] == 0
         assert db.scalar(select(Product.id)) is None
 
 
@@ -141,18 +141,22 @@ def _photo(client, sid, monkeypatch, items):
     ).json()
 
 
-def test_photo_prices_in_order_skip_printed_prices(client, empty_shop, scratchpad, monkeypatch):
+def test_photo_asks_owner_even_for_printed_prices(client, empty_shop, scratchpad, monkeypatch):
     sid = _session(client, "en")
     scan = _photo(client, sid, monkeypatch, [
         {"product_name": "Tea"}, {"product_name": "Salt", "mrp_paise": 2000},
         {"product_name": "Soap"}, {"product_name": "Milk"},
     ])
-    assert "Tea" in scan["reply"] and "Soap" in scan["reply"]
-    for invalid in ("0", "100001", "20, 30, 40, 50", "20, 0, 30"):
+    assert "Tea" in scan["reply"] and "Soap" not in scan["reply"] and "Item 1 of 4" in scan["reply"]
+    for invalid in ("0", "100001", "20, 30, 40, 50, 60", "20, 0, 30"):
         retry = _turn(client, sid, invalid, "en")
         assert retry["status"] == "answer"
         assert retry["data"]["setup"]["queued_items"][0]["price_paise"] == 0
-    next_turn = _turn(client, sid, "₹25.50, 30", "en")
+    salt = _turn(client, sid, "₹25.50", "en")
+    assert "Salt" in salt["reply"] and "Item 2 of 4" in salt["reply"]
+    soap = _turn(client, sid, "MRP 19", "en")
+    assert "Soap" in soap["reply"] and "Item 3 of 4" in soap["reply"]
+    next_turn = _turn(client, sid, "30", "en")
     assert "Milk" in next_turn["reply"]
     assert next_turn["data"]["setup"]["queued_items"][0]["price_paise"] == 2550
     assert _turn(client, sid, "30", "en")["status"] == "needs_confirmation"
@@ -161,7 +165,7 @@ def test_photo_prices_in_order_skip_printed_prices(client, empty_shop, scratchpa
     assert _turn(client, sid, "yes", "en")["status"] == "saved"
     with SessionLocal() as db:
         assert {p.name: p.price_paise for p in db.scalars(select(Product))} == {
-            "Tea": 2550, "Salt": 2000, "Soap": 3000, "Milk": 3000,
+            "Tea": 2550, "Salt": 1900, "Soap": 3000, "Milk": 3000,
         }
 
 
@@ -170,6 +174,8 @@ def test_large_photo_final_price_and_confirmation(client, empty_shop, scratchpad
     items = [{"product_name": f"Brand {i}", "mrp_paise": 1000} for i in range(11)]
     items[-1]["mrp_paise"] = 0
     _photo(client, sid, monkeypatch, items)
+    for i in range(10):
+        assert f"Brand {i + 1}" in _turn(client, sid, "१० रुपये")["reply"]
     proposal = _turn(client, sid, "२५ रुपये")
     assert proposal["status"] == "needs_confirmation"
     assert "Brand 10" in proposal["reply"]
@@ -539,7 +545,7 @@ def test_photo_spoken_price_lists_resume_and_repeat(client, empty_shop, scratchp
     sid = _session(client, language)
     _photo(client, sid, monkeypatch, [{"product_name": name} for name in ("Tea", "Soap", "Milk", "Jam")])
     response = _turn(client, sid, prices, language)
-    assert "Milk" in response["reply"] and "Jam" in response["reply"]
+    assert "Milk" in response["reply"] and "Jam" not in response["reply"]
     sid = _session(client, language)
     assert "Jam" in _turn(client, sid, "30", language)["reply"]
     assert _turn(client, sid, "30", language)["status"] == "needs_confirmation"
@@ -550,6 +556,7 @@ def test_photo_spoken_price_lists_resume_and_repeat(client, empty_shop, scratchp
 def test_incomplete_photo_cannot_be_finished(client, empty_shop, scratchpad, monkeypatch):
     sid = _session(client)
     _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}, {"product_name": "Soap"}])
+    _turn(client, sid, "25")
     reply = _turn(client, sid, "bas save karo aur dukaan khol do")
     assert reply["status"] == "answer" and "Soap" in reply["reply"]
     with SessionLocal() as db:
@@ -587,7 +594,8 @@ def test_draft_edit_is_saved_with_an_attached_row(empty_shop):
 def test_new_photo_supersedes_old_readback(client, empty_shop, scratchpad, monkeypatch):
     sid = _session(client, "en")
     first = _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}])
-    assert first["status"] == "needs_confirmation"
+    assert first["status"] == "answer"
+    assert _turn(client, sid, "25", "en")["status"] == "needs_confirmation"
     second = _photo(client, sid, monkeypatch, [{"product_name": "Soap"}])
     assert second["status"] == "answer"
     reply = _turn(client, sid, "35", "en")
@@ -600,6 +608,7 @@ def test_new_photo_supersedes_old_readback(client, empty_shop, scratchpad, monke
 def test_other_session_price_change_requires_fresh_confirmation(client, empty_shop, scratchpad, monkeypatch):
     sid = _session(client, "en")
     _photo(client, sid, monkeypatch, [{"product_name": "Tea", "mrp_paise": 2500}])
+    assert _turn(client, sid, "25", "en")["status"] == "needs_confirmation"
     with SessionLocal() as db:
         slots.edit(db, _shop(db).id, "tea price 35", "en")
         db.commit()

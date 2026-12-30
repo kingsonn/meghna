@@ -5,8 +5,8 @@ import { log } from './log';
 import type { Language } from '../i18n';
 
 const STORAGE_KEY = 'meghna.speak';
-/** Longer than the slowest measured first sound (Sarvam ~1 s); past this the line is skipped. */
-const TTS_TIMEOUT_MS = 6000;
+/** Live synthesis can take over six seconds for a multi-product read-back. */
+const TTS_TIMEOUT_MS = 12000;
 
 /**
  * The last few sentences kept as audio blobs.
@@ -87,9 +87,7 @@ async function audioFor(text: string, language: Language): Promise<Blob | null> 
 
   const pending = (async (): Promise<Blob | null> => {
     const sentAt = Date.now();
-    // A synthesis that never answers used to hold the whole door: the question was never spoken and
-    // the ear never opened, which reads as "stuck". Six seconds is longer than the slowest measured
-    // first sound; past it the line is skipped and the flow moves on.
+    // Keep a stalled request from holding the microphone closed indefinitely.
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), TTS_TIMEOUT_MS);
     try {
@@ -164,7 +162,9 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
   // A reloaded page with no touch leaves the graph suspended; resume on every line, as the socket
   // does with every chunk. Starting a source on a graph that is still suspended is silent forever.
   const before = context.state;
-  await context.resume().catch(() => undefined);
+  await Promise.race([context.resume().catch(() => undefined),
+    new Promise(resolve => window.setTimeout(resolve, 1000))]);
+  if (mine !== generation) return false;
   if (context.state !== 'running') {
     trace('voice graph will not run, using the media element', { before, after: context.state });
     return null;
@@ -178,7 +178,13 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
     // Wired first, started second.
     source.connect(context.destination);
     const startedAt = context.currentTime;
+    // A backgrounded phone can suspend the clock without ever firing onended.
+    const timer = window.setTimeout(() => {
+      if (speakSource === source) settle?.();
+    }, buffer.duration * 1000 + 3000);
     source.onended = () => {
+      window.clearTimeout(timer);
+      settle = null;
       if (speakSource === source) speakSource = null;
       trace('line ended', {
         seconds: seconds(buffer.duration),
@@ -190,6 +196,7 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
     };
     speakSource = source;
     settle = () => {
+      window.clearTimeout(timer);
       if (speakSource === source) speakSource = null;
       source.onended = null;
       try {
@@ -254,9 +261,15 @@ async function speakChunk(text: string, language: Language, mine: number, onStar
   let started = true;
   await new Promise<void>((resolve) => {
     let settled = false;
+    const timer = window.setTimeout(() => {
+      started = false;
+      audio.pause();
+      done();
+    }, 60000);
     const done = () => {
       if (settled) return;
       settled = true;
+      window.clearTimeout(timer);
       if (settle === done) settle = null;
       audio.onended = null;
       audio.onerror = null;
@@ -273,6 +286,7 @@ async function speakChunk(text: string, language: Language, mine: number, onStar
       done();
     };
     audio.onerror = () => {
+      started = false;
       trace('media line failed to load', { bytes: blob.size });
       done();
     };
