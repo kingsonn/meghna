@@ -1012,3 +1012,44 @@ def test_explicit_khata_still_reads_back_credit(client, stocked_shop, monkeypatc
     bill = _turn(client, sid, "विमला के खाते में एक किलो चीनी लिखो").json()
     assert bill["status"] == "needs_confirmation" and "उधार" in bill["reply"]
     assert bill["reply"].count("विमला") == 1 and "UPI" not in bill["reply"]
+
+
+def test_closed_inventory_asks_only_for_missing_price(client, stocked_shop, monkeypatch):
+    with SessionLocal() as db:
+        current_shop(db, get_settings()).is_open = False
+        db.commit()
+    _script(monkeypatch, [])
+    sid = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+    first = _turn(client, sid, "3 एरोप्लेन ऐड करो।").json()
+    assert first["tool"] == "add_product" and "दाम" in first["reply"]
+    assert _turn(client, sid, "कैंसिल कर दो।").json()["status"] == "cancelled"
+    ask = _turn(client, sid, "इन्वेंटरी में 4 पीस एरोप्लेन टॉय ऐड करो।").json()
+    assert "एरोप्लेन टॉय" in ask["reply"] and "दाम" in ask["reply"]
+    assert "एक लाख" in _turn(client, sid, "1,50,000।").json()["reply"]
+    proposal = _turn(client, sid, "550 रुपये।").json()
+    assert proposal["status"] == "needs_confirmation" and "550" in proposal["reply"]
+    assert _turn(client, sid, "हाँ।").json()["status"] == "saved"
+    with SessionLocal() as db:
+        product = db.scalar(select(Product).where(Product.name == "एरोप्लेन टॉय"))
+        assert product.stock_qty == 4 and product.price_paise == 55000
+        assert not current_shop(db, get_settings()).is_open
+    from app.spoken import closed_stock_request
+
+    assert closed_stock_request("50 वॉटर बॉटल ₹300 इन्वेंटरी में ऐड करो।") == ("वॉटर बॉटल", 50, "₹300")
+    priced = _turn(client, sid, "50 वॉटर बॉटल ₹300 ऐड करो।").json()
+    assert priced["status"] == "needs_confirmation" and priced["tool"] == "add_product"
+    assert _turn(client, sid, "हाँ।").json()["status"] == "saved"
+    assert _stock_of("वॉटर बॉटल") == 50
+
+
+def test_catalog_question_reads_saved_stock_after_setup(client, stocked_shop, monkeypatch):
+    _script(monkeypatch, [])
+    sid = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
+    for phrase in ("सूची में क्या-क्या है?", "सूची में क्या-क्या सामान है?"):
+        answer = _turn(client, sid, phrase).json()
+        assert answer["status"] == "answer"
+        assert "सामान हैं" in answer["reply"] and "शुरू करो" not in answer["reply"]
+        with SessionLocal() as db:
+            first = db.scalar(select(Product).where(Product.shop_id == current_shop(db, get_settings()).id)
+                              .order_by(Product.name))
+            assert first.name in answer["reply"]

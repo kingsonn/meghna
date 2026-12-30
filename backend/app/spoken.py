@@ -447,6 +447,30 @@ def detect_closing(text: str) -> bool:
     return any(phrase in cleaned for phrase in lexicon.closing_phrases())
 
 
+def closed_stock_request(text: str) -> tuple[str, int, str | None] | None:
+    """A single closed-shop piece count with an optional explicit rupee price."""
+    phrase = " ".join(text.lower().strip(" .!।॥").split())
+    match = re.fullmatch(
+        r"(?:(?:इन्वेंटरी में|इन्वेंट्री में|स्टॉक में|inventory mein) )?"
+        r"(\d{1,5}) (?:पीस |pieces? |pcs? )?([^,;।]+?) (?:ऐड करो|ऐड कर दो|जोड़ो|जोड़ दो|add karo)",
+        ungroup_stock_amounts(phrase),
+    )
+    if not match or int(match[1]) == 0:
+        return None
+    name = re.sub(r" (?:इन्वेंटरी में|इन्वेंट्री में|स्टॉक में|inventory mein)$", "", match[2])
+    price = re.search(r" (₹\s*\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})? (?:रुपये|रुपए|rupees?))$", name)
+    if price:
+        name = name[:price.start()].strip()
+    if not name or len(name) > 80 or len(name.split()) > 5 or answer_numbers(name) or "₹" in name:
+        return None
+    if set(name.split()) & {
+        "और", "and", "aur", "को", "के", "का", "की", "में", "नहीं", "मत", "बिल", "खाते",
+        "रुपये", "दाम", "रेट", "किलो", "लीटर", "kg", "litre", "से", "ऑर्डर", "सप्लायर",
+    }:
+        return None
+    return name, int(match[1]), price[1] if price else None
+
+
 def setup_count_target(text: str) -> str | None:
     phrase = " ".join(text.lower().translate(_PUNCTUATION).split())
     for pattern in (

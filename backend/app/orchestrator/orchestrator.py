@@ -768,6 +768,32 @@ class Orchestrator:
         if session.pending is not None:
             self.engine.sweep(db, shop.id)
 
+        # With the counter closed, an explicit stock addition is not a sale.
+        stock = spoken.closed_stock_request(cleaned) if not shop.is_open and not session.cart else None
+        if (stock and not session.pending and not session.supplier_cart
+                and not session.pending_clarification and not setup.needs_setup(db, shop)):
+            from app.services import inventory
+
+            name, quantity, price = stock
+            if price and slots.exceeds_price_limit(price, asking_price=True):
+                return self._respond(session, "answer", messages.setup_price_limit(session.language), cleaned)
+            try:
+                inventory.find_product(db, shop.id, name)
+            except ProductNotFound:
+                return self._run_tool(
+                    db=db, shop=shop, session=session, spec=tools.TOOLS["add_product"],
+                    arguments={"product_name": name, "stock_qty": quantity,
+                               "price_paise": slots.price_paise(price) if price else None},
+                    transcript=cleaned,
+                )
+            except AmbiguousProduct as exc:
+                return self._error(session, exc, cleaned, tool="receive_delivery")
+            if not price:
+                return self._run_tool(
+                    db=db, shop=shop, session=session, spec=tools.TOOLS["receive_delivery"],
+                    arguments={"product_name": name, "quantity": quantity}, transcript=cleaned,
+                )
+
         # Keep setup controls out of both the numeric slot reader and the stock planner.
         control = spoken.setup_control(cleaned)
         if (control and (not session.pending or session.pending.tool in {"setup_add_stock", "setup_finish"})
@@ -846,6 +872,22 @@ class Orchestrator:
                         db=db, shop=shop, session=session, transcript=cleaned, state=state, prefix=edited
                     )
             return self._setup_turn(db=db, shop=shop, session=session, transcript=cleaned, scene=scene)
+
+        if (not session.pending and not session.cart and not session.supplier_cart
+                and " ".join(cleaned.lower().translate(_PUNCTUATION).split()) in {
+                    "सूची में क्या क्या है", "सूची में क्या क्या सामान है", "सूची में क्या है",
+                    "लिस्ट में क्या क्या है", "लिस्ट में क्या क्या सामान है", "सामान की सूची सुनाओ",
+                    "what is in the inventory", "read my inventory", "यादीत काय काय आहे",
+                }):
+            items = setup.shelf(db, shop.id, limit=12)
+            for item in items:
+                item["unit"] = formatting.localised_unit(item["unit"], session.language)
+            total = setup.product_count(db, shop.id)
+            return self._respond(
+                session, "answer",
+                messages.shelf_summary(items=items, total=total, language=session.language),
+                cleaned, tool="setup_status",
+            )
 
         brief = self._first_brief(db=db, shop=shop, session=session, transcript=cleaned)
         if brief is not None:
@@ -1865,6 +1907,13 @@ class Orchestrator:
         reading: str = "",
     ) -> TurnResponse:
         """Validate, park a read-back for a write, or run a read — the one path a tool takes."""
+        if (spec.name == "add_product" and not shop.is_open and arguments.get("product_name")
+                and arguments.get("price_paise") in (None, 0, "0", "")):
+            question = messages.setup_ask_price(name=arguments["product_name"], language=session.language)
+            session.pending_clarification = PendingClarification(
+                tool=spec.name, arguments=dict(arguments), question=question, field="price_paise",
+            )
+            return self._respond(session, "answer", question, transcript, tool=spec.name, next_action="command")
         try:
             args = spec.args_model.model_validate(arguments)
         except Exception as exc:  # pydantic ValidationError
@@ -2074,7 +2123,22 @@ class Orchestrator:
             return self._run_tool(
                 db=db, shop=shop, session=session, spec=spec, arguments=arguments, transcript=transcript
             )
-        value = self._value_for(spec, pending.field, transcript)
+        if spec.name == "add_product" and pending.field == "price_paise":
+            if spoken.setup_control(transcript) == "cancel" or detect_confirmation(transcript) == "no":
+                session.pending_clarification = None
+                return self._respond(session, "cancelled", messages.setup_cancelled(session.language), transcript)
+            if slots.exceeds_price_limit(transcript, asking_price=True):
+                return self._respond(session, "answer", messages.setup_price_limit(session.language), transcript)
+            if not slots.answer_shaped(transcript):
+                if spoken.setup_control(transcript):
+                    return self._respond(session, "answer", pending.question, transcript, tool=spec.name)
+                session.pending_clarification = None
+                return None
+            value = slots.price_paise(transcript)
+            if not value:
+                return self._respond(session, "answer", pending.question, transcript, tool=spec.name)
+        else:
+            value = self._value_for(spec, pending.field, transcript)
         if pending.field == "phone" and spec.name == "add_supplier":
             # A number read off a slip comes in breaths: "98201" then "12345". Keep what was heard
             # and say how many digits are still needed, instead of failing the slot and letting the

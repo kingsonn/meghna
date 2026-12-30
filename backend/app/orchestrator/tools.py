@@ -3092,7 +3092,7 @@ def _decline(ctx: ToolContext, args: NoArgs) -> ToolResult:
 def _back_to_idle(ctx: ToolContext, args: NoArgs) -> ToolResult:
     if ctx.session is not None:
         ctx.session.mode = "IDLE"
-    return ToolResult(reply=messages.mode_entered(label=modes_label("IDLE", ctx.language), language=ctx.language))
+    return ToolResult(reply=messages.listening_again(ctx.language))
 
 
 SPEC_TOOLS: dict[str, ToolSpec] = {

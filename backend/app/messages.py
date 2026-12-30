@@ -752,16 +752,20 @@ def setup_stock_saved(*, added: int, total: int, language: Language) -> str:
 
 
 def setup_shelf(*, items: list[dict], language: Language) -> str:
+    return shelf_summary(items=items, total=len(items), language=language) + " " + setup_ask_more(language)
+
+
+def shelf_summary(*, items: list[dict], total: int, language: Language) -> str:
     """What is actually on the shelf right now, by name: "चीनी 2 kg, मैगी 10 packet"."""
     listed = ", ".join(f"{item['name']} {spoken_count(int(item['quantity']), language)} {item['unit']}"
                        for item in items[:12])
-    more = "" if len(items) <= 12 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
-    count = spoken_count(len(items), language)
+    more = "" if total <= 12 else {"hi": " और भी", "mr": " आणि अजून", "en": " and more"}[language]
+    count = spoken_count(total, language)
     if language == "hi":
-        return f"दुकान में अभी {count} सामान हैं: {listed}{more}. " + setup_ask_more(language)
+        return f"दुकान में अभी {count} सामान हैं: {listed}{more}."
     if language == "mr":
-        return f"दुकानात आत्ता {count} वस्तू आहेत: {listed}{more}. " + setup_ask_more(language)
-    return f"You have {count} items on the shelf: {listed}{more}. " + setup_ask_more(language)
+        return f"दुकानात आत्ता {count} वस्तू आहेत: {listed}{more}."
+    return f"You have {count} items on the shelf: {listed}{more}."
 
 
 def read_back_setup_finish(*, items_count: int, language: Language) -> str:
