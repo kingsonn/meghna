@@ -119,9 +119,9 @@ def listening_again(language: Language) -> str:
 
 def going_quiet(language: Language) -> str:
     """Spoken as the assistant puts itself back to sleep."""
-    return {"hi": "ठीक है। ज़रूरत हो तो 'मेघना' कहिए।",
-            "mr": "ठीक आहे. गरज असेल तर 'मेघना' म्हणा.",
-            "en": "Alright. Say Meghna when you need me."}[language]
+    return {"hi": "ठीक है। ज़रूरत हो तो 'तारा' कहिए।",
+            "mr": "ठीक आहे. गरज असेल तर 'तारा' म्हणा.",
+            "en": "Alright. Say Tara when you need me."}[language]
 
 
 def _and_list(parts: list[str], language: Language) -> str:
@@ -690,12 +690,12 @@ def reorder_reply(*, items: list[dict], language: Language) -> str:
 def setup_intro(*, owner_name: str, language: Language) -> str:
     name = owner_name.strip() or ""
     if language == "hi":
-        return (f"नमस्ते{(' ' + name) if name else ''}! मैं मेघना हूँ। दुकान शुरू करने के लिए पहले सामान बताइए — "
+        return (f"नमस्ते{(' ' + name) if name else ''}! मैं तारा हूँ। दुकान शुरू करने के लिए पहले सामान बताइए — "
                 "क्या है और कितना, साथ में दाम। जैसे: चीनी बीस किलो, चौवालीस रुपये किलो।")
     if language == "mr":
-        return (f"नमस्कार{(' ' + name) if name else ''}! मी मेघना. दुकान सुरू करण्यासाठी आधी माल सांगा — "
+        return (f"नमस्कार{(' ' + name) if name else ''}! मी तारा. दुकान सुरू करण्यासाठी आधी माल सांगा — "
                 "काय आहे आणि किती, सोबत भाव. उदा: साखर वीस किलो, चव्वेचाळीस रुपये किलो.")
-    return (f"Hello{(' ' + name) if name else ''}! I am Meghna. To open the shop I first need the stock — "
+    return (f"Hello{(' ' + name) if name else ''}! I am Tara. To open the shop I first need the stock — "
             "what you have, how much, and the price. For example: sugar twenty kilos at forty-four rupees a kilo.")
 
 
@@ -710,11 +710,11 @@ def setup_ask_more(language: Language) -> str:
 def small_talk(kind: str, language: Language, next_step: str = "") -> str:
     """Answer a greeting like a person would, then keep the shop moving in the same breath."""
     if language == "hi":
-        said = "नमस्ते! मैं ठीक हूँ, आप कैसे हैं?" if kind == "howareyou" else "नमस्ते! मैं मेघना हूँ।"
+        said = "नमस्ते! मैं ठीक हूँ, आप कैसे हैं?" if kind == "howareyou" else "नमस्ते! मैं तारा हूँ।"
     elif language == "mr":
-        said = "नमस्कार! मी ठीक आहे, तुम्ही कसे आहात?" if kind == "howareyou" else "नमस्कार! मी मेघना."
+        said = "नमस्कार! मी ठीक आहे, तुम्ही कसे आहात?" if kind == "howareyou" else "नमस्कार! मी तारा."
     else:
-        said = "Hi! I am well, thank you. How are you?" if kind == "howareyou" else "Hello! I am Meghna."
+        said = "Hi! I am well, thank you. How are you?" if kind == "howareyou" else "Hello! I am Tara."
     return f"{said} {next_step}".strip()
 
 

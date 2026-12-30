@@ -42,7 +42,7 @@ _UNIT_WORDS = lexicon.setup_unit_words()
 
 
 class SetupNeedsStock(MeghnaError):
-    """The owner asked to open the shop before telling Meghna what is on the shelf."""
+    """The owner asked to open the shop before telling Tara what is on the shelf."""
 
     code = "setup_needs_stock"
 

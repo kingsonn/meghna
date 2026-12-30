@@ -1,6 +1,6 @@
 /**
  * The always-on ear: browser speech recognition kept open in the background, waiting for the name
- * "Meghna". It is the wake word and the short answer to "anything else?" in one piece, because both
+ * "Tara". It is the wake word and the short answer to "anything else?" in one piece, because both
  * are a few words and both should cost no upload and no round trip.
  *
  * Speech recognition is not available everywhere; the caller keeps the on-screen button as the
@@ -48,7 +48,7 @@ export type EarOptions = {
 };
 
 // What speech recognition actually returns for the name, in either script.
-const WAKE_WORDS = /(me+gh?na|megna|magana|meghana|मेघना|मेघ्ना|मेघना जी|मेघा\b)/;
+const WAKE_WORDS = /(?:^|[\s,.:!?।॥…–—-])(?:taara|tara|तारा)(?=$|[\s,.:!?।॥…–—-])/u;
 
 function recognitionCtor(): RecognitionCtor | null {
   if (typeof window === 'undefined') return null;
@@ -76,7 +76,7 @@ export class Ear {
   private blocked = false;
   /** How many times in a row the browser ended a session on its own, for the restart backoff. */
   private restarts = 0;
-  /** Words that arrived after the name in the same breath, e.g. "meghna do kilo cheeni". */
+  /** Words that arrived after the name in the same breath, e.g. "tara do kilo cheeni". */
   private trailing = '';
   private buffer = '';
 

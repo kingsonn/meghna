@@ -1,4 +1,4 @@
-# Meghna web — Vite build served by nginx, which also proxies /api (HTTP + websocket) to the API.
+# Tara web — Vite build served by nginx, which also proxies /api (HTTP + websocket) to the API.
 
 FROM node:22-bookworm-slim AS builder
 

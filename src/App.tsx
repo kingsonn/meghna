@@ -706,7 +706,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
     void listenForCommand();
   }, [listenForCommand]);
 
-  // The name "Meghna" from anywhere, a sleeping counter included: it wakes and opens the ear.
+  // The name "Tara" from anywhere, a sleeping counter included: it wakes and opens the ear.
   const awake = useCallback(async () => {
     if (asleepRef.current) {
       wakeFromSleep();
@@ -738,7 +738,7 @@ function Counter({ shopLanguage }: { shopLanguage?: Language }) {
       },
       onHearing: (text) => {
         // She is still talking over the answer: cut it at once on both ends, so her first word is
-        // not buried under the reply's tail. The recogniser also "hears" Meghna through the phone's
+        // not buried under the reply's tail. The recogniser also "hears" Tara through the phone's
         // own speaker, so the words only count when the microphone actually carried a voice: that
         // stray result used to cut the reply and flip the phase while the turn was still playing.
         const voice = liveRef.current ? liveRef.current.heardSpeech() : true;

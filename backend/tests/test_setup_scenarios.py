@@ -74,7 +74,7 @@ def _seed_queue(lines, language="hi") -> None:
 def test_morning_greeting_hands_over_to_the_setup_script(client, empty_shop, scratchpad):
     sid = _session(client)
 
-    body = _turn(client, sid, "Good morning Meghna, aaj kya haal hai? Chalo dukaan shuru karte hain.")
+    body = _turn(client, sid, "Good morning Tara, aaj kya haal hai? Chalo dukaan shuru karte hain.")
 
     assert body["status"] == "answer"
     assert body["data"]["setup"]["status"] == "pending"

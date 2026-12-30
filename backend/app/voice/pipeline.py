@@ -62,7 +62,7 @@ HELD_LINE_SECONDS = 6.0
 
 
 def _words(text: str) -> set[str]:
-    """The words a line is made of, for telling Meghna's own voice from the owner's.
+    """The words a line is made of, for telling Tara's own voice from the owner's.
 
     Sarvam picks a different case and a different punctuation mark every try, so both are dropped:
     "'हो' म्हणा." and "हो" are the same word.
@@ -188,7 +188,7 @@ class MeghnaProcessor(FrameProcessor):
         await self.push_frame(frame, direction)
 
     async def _heard(self, text: str) -> None:
-        """One transcript, unless it is Meghna's own voice coming back through the phone's mic."""
+        """One transcript, unless it is Tara's own voice coming back through the phone's mic."""
         window = self._speaking or time.monotonic() < self._echo_until
         if window and self._hears_itself(text):
             # Her read-back names the answer she wants, the speaker plays it into the microphone, and

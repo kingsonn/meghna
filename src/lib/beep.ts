@@ -1,7 +1,7 @@
 /**
  * The short sounds the assistant makes, synthesised in the browser so they cost nothing and never
  * wait on the network. They are deliberately short (under half a second): the beep is what tells a
- * shopkeeper who cannot look at the screen that Meghna is awake, or that she has taken the line.
+ * shopkeeper who cannot look at the screen that Tara is awake, or that she has taken the line.
  */
 
 type AudioCtor = typeof AudioContext;

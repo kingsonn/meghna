@@ -50,6 +50,15 @@ with sync_playwright() as pw:
     page.set_default_timeout(12000)
     page.route("**/*", serve)
     page.add_init_script("""
+    window.SpeechRecognition = class {
+      start() { window.recognizer = this; }
+      abort() { window.recognizer = null; }
+    };
+    window.hear = transcript => {
+      const result = [{transcript}];
+      result.isFinal = true;
+      recognizer.onresult({resultIndex:0, results:[result]});
+    };
     window.sockets = [];
     window.inputs = [];
     window.frames = 0;
@@ -81,8 +90,23 @@ with sync_playwright() as pw:
       return stream;
     };
     """)
+    # A new phone must not fetch or play a welcome on page load or first touch.
+    auth = "**/api/auth/status"
+    page.route(auth, lambda r: r.fulfill(json={"signed_in": False, "device": {"known": False}}))
+    page.goto(origin)
+    page.wait_for_selector(".dw-cta")
+    assert page.title().startswith("Tara")
+    page.wait_for_timeout(400)
+    assert not requests and page.evaluate("played.length === 0")
+    with page.expect_request("**/api/tts") as first:
+        page.locator(".dw-press").tap()
+    assert "Which language" in first.value.post_data_json["text"]
+    page.goto("about:blank")
+    page.unroute(auth)
+    requests.clear()
     page.goto(origin)
     page.locator(".dw-press").tap()
+    assert not requests
     button = page.locator(".screen-tap")
     button.tap()
     page.wait_for_function("frames > 2")
@@ -127,5 +151,13 @@ with sync_playwright() as pw:
     count = page.evaluate("frames")
     page.wait_for_timeout(1700)
     assert page.evaluate("frames") == count and page.locator("[data-phase=asleep]").count()
+    page.evaluate("hear('Sitara')")
+    assert page.locator("[data-phase=asleep]").count()
+    for name in ("Tara", "तारा", "Taara"):
+        page.evaluate("name => hear(name)", name)
+        page.wait_for_selector("[data-phase=listening]")
+        button.tap()
+        page.wait_for_selector("[data-phase=asleep]")
+    print("Passed silent launch, first question and Tara wake words.")
     browser.close()
     print("Passed track loss, clean disconnect, failed playback, tap to replay, late audio, next turn and sleep.")

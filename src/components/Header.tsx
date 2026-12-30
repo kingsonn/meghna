@@ -23,7 +23,7 @@ export function Header({ copy, language, onLanguage, sound, onSound, shopName }:
           म
         </span>
         <div>
-          <p className="brand-name">Meghna</p>
+          <p className="brand-name">Tara</p>
           <p className="brand-tag">{shopName ?? copy.brandTagline}</p>
         </div>
       </div>

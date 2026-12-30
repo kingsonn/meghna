@@ -130,7 +130,7 @@ def run_forever(stop: threading.Event, *, interval_seconds: float | None = None)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Meghna supplier back-office worker")
+    parser = argparse.ArgumentParser(description="Tara supplier back-office worker")
     parser.add_argument("--once", action="store_true", help="drain the queue and exit")
     parser.add_argument("--interval", type=float, default=IDLE_SLEEP_SECONDS)
     args = parser.parse_args()

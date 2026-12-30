@@ -107,7 +107,7 @@ async def lifespan(app: FastAPI):
             daemon=True,
         )
         backoffice_thread.start()
-    logger.info("Meghna API ready (reasoning=%s speech=%s)", routes.providers.reasoning.name, routes.providers.speech.name)
+    logger.info("Tara API ready (reasoning=%s speech=%s)", routes.providers.reasoning.name, routes.providers.speech.name)
     # One line that answers "which model is actually being called, and with what patience" — a stale
     # .env that starved Azure was invisible here before, and looked like Azure being switched off.
     logger.info(
@@ -129,7 +129,7 @@ async def lifespan(app: FastAPI):
 
 
 settings = get_settings()
-app = FastAPI(title="Meghna API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Tara API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

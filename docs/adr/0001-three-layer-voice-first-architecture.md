@@ -6,7 +6,7 @@
 
 ## Context
 
-Meghna runs a kirana shop counter by voice for owners who cannot rely on reading a screen, including
+Tara runs a kirana shop counter by voice for owners who cannot rely on reading a screen, including
 blind and low-vision workers. Three constraints drive every decision:
 
 1. The interface is audio. A sale, a khata entry and a supplier payment must be completable without

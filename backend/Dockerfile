@@ -1,4 +1,4 @@
-# Meghna API — FastAPI + SQLAlchemy + Pipecat, served by uvicorn.
+# Tara API — FastAPI + SQLAlchemy + Pipecat, served by uvicorn.
 # Build context is the repository root: docker compose builds this with `context: .`.
 
 FROM python:3.12-slim-bookworm AS builder

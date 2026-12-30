@@ -192,5 +192,5 @@
 <rect x="1326.0" y="1028.0" width="3.5" height="92.0" rx="1.8" fill="#1B6E4A"/>
 <text x="1346.0" y="1056.0" font-family="Inter" font-size="14.2" font-weight="600" fill="#1C1410" text-anchor="start">Supplier mail fails</text>
 <text x="1346.0" y="1080.0" font-family="Inter" font-size="12.2" font-weight="400" fill="#43352C" text-anchor="start">The event stays unpublished and is retried; the sale stands.</text>
-<text x="72.0" y="1172.0" font-family="Inter" font-size="12.2" font-weight="400" fill="#7A695C" text-anchor="start">Meghna · the decision record: docs/adr/0001-three-layer-voice-first-architecture.md</text>
+<text x="72.0" y="1172.0" font-family="Inter" font-size="12.2" font-weight="400" fill="#7A695C" text-anchor="start">Tara · the decision record: docs/adr/0001-three-layer-voice-first-architecture.md</text>
 </svg>

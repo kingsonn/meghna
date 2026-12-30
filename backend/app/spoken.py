@@ -403,7 +403,7 @@ _GREETINGS = {
 
 # Words that may sit around a greeting in a pure hello ("namaste ji", "arre namaste", "hi there").
 _GREETING_FILLERS = {
-    "ji", "जी", "bhai", "भाई", "sir", "madam", "meghna", "मेघना", "there", "yaar", "यार",
+    "ji", "जी", "bhai", "भाई", "sir", "madam", "tara", "taara", "तारा", "there", "yaar", "यार",
     "are", "arre", "अरे", "oye", "oy", "to", "तो", "na", "ना",
 }
 

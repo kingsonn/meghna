@@ -1,9 +1,8 @@
 /**
  * The door: one page, one orange ball, and a tap anywhere on the screen is the only control it has.
  *
- * A phone this shop already signed in goes straight to its PIN question. A new device or a new shop
- * hears the welcome before it touches anything (where the browser keeps sound shut until a gesture,
- * the first touch starts it), gives permission for microphone and camera, then says the language it
+ * The door stays silent until a tap. A returning owner hears the PIN question. A new owner
+ * gives permission for microphone and camera, then says the language the shop
  * speaks, a second language, the mobile number, a name and a PIN — every one by voice, with no
  * second button to find. Each question is spoken in Sarvam's voice while the microphone is already
  * open, a beep marks the moment to speak, and every answer is read back before the door moves on. A
@@ -15,7 +14,7 @@
  * app's own paper sheet.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AuthError,
   finishSignUp,
@@ -53,7 +52,6 @@ import { useSpeech } from '../lib/speech';
 type Step = 'door' | 'open' | 'allow' | 'lang1' | 'lang2' | 'phone' | 'name' | 'pin' | 'pin2' | 'enter';
 
 type Words = {
-  welcome: string;
   opening: string;
   allowPrompt: string;
   allow: string;
@@ -93,7 +91,6 @@ type Words = {
 
 const WORDS: Record<Language, Words> = {
   hi: {
-    welcome: 'नमस्ते! मेघना आपकी दुकान का हिसाब रखेगी। शुरू करने के लिए स्क्रीन पर कहीं भी छुएँ।',
     opening: 'एक मिनट…',
     allowPrompt: 'माइक और कैमरे की परमिशन दीजिए।',
     allow: 'परमिशन दीजिए',
@@ -130,7 +127,6 @@ const WORDS: Record<Language, Words> = {
     change: 'दूसरा नंबर',
   },
   mr: {
-    welcome: 'नमस्कार! मेघना तुमच्या दुकानाचा हिशोब ठेवेल. सुरू करण्यासाठी स्क्रीनवर कुठेही दाबा.',
     opening: 'एक मिनिट…',
     allowPrompt: 'माइक आणि कॅमेऱ्याची परवानगी द्या.',
     allow: 'परवानगी द्या',
@@ -167,7 +163,6 @@ const WORDS: Record<Language, Words> = {
     change: 'दुसरा नंबर',
   },
   en: {
-    welcome: 'Hello! Meghna will keep the accounts of your shop. Touch anywhere on the screen to start.',
     opening: 'One moment…',
     allowPrompt: 'Give permission for the microphone and the camera.',
     allow: 'Give permission',
@@ -207,8 +202,8 @@ const WORDS: Record<Language, Words> = {
 
 /**
  * The language the door opens in, before anyone has told it one: what this phone chose last time,
- * else the phone's own language, else Hindi. Without this an English or Marathi shop heard the whole
- * welcome and the first question in Hindi, and only the PIN came back in its own language.
+ * else the phone's own language, else Hindi. Without this an English or Marathi shop heard the
+ * first question in Hindi, and only the PIN came back in its own language.
  */
 function doorLanguage(): Language {
   try {
@@ -229,7 +224,7 @@ function doorLanguage(): Language {
  * is in the language this phone already uses.
  */
 const DOOR = {
-  name: 'मेघना',
+  name: 'तारा',
   eyebrow: 'आवाज़ से शुरू · फिर कुछ नहीं छूना',
   headline: 'एक बार छूओ, फिर बस बोलते जाओ',
   body: 'नीचे बड़ा नारंगी बटन दबाओ। माइक और कैमरा की अनुमति दो — उसके बाद दीदी बोलकर भाषा, नंबर और दुकान का नाम पूछेंगी।',
@@ -697,20 +692,6 @@ function cleanName(heard: string): string {
     .trim();
 }
 
-/**
- * A sentence that never ends must not hold the door shut: the question after it waits at most this
- * long, because a phone can pause the audio while it shows its own permission dialog.
- */
-const WAIT_CAP_MS = 12000;
-function capped<T>(promise: Promise<T>, ms = WAIT_CAP_MS): Promise<T | null> {
-  return Promise.race([
-    promise,
-    new Promise<null>((resolve) => {
-      window.setTimeout(() => resolve(null), ms);
-    }),
-  ]);
-}
-
 /** Paint the browser chrome and overscroll area in the door's night while a door screen is up. */
 function useDoorChrome() {
   useEffect(() => {
@@ -736,8 +717,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const mic = useRef<Microphone | null>(null);
   /** Every listening script is stamped; a later stamp means the earlier one must stop talking. */
   const run = useRef(0);
-  /** The welcome is one sentence, held here so a touch anywhere and the button share it. */
-  const greeting = useRef<Promise<boolean> | null>(null);
   /** Whether the browser still has its own permission dialog to show for this phone. */
   const willAsk = useRef(true);
   /**
@@ -747,8 +726,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
   const retry = useRef('');
   /** Consecutive captures that could not open the ear at all. */
   const earMisses = useRef(0);
-  /** A question parked because the microphone graph was suspended: the next touch resumes it. */
-  const needsTap = useRef(false);
 
   const [step, setStep] = useState<Step>('door');
   const [language, setLanguage] = useState<Language>(doorLanguage);
@@ -794,60 +771,16 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     return owner ? `${owner}, ${words.enter}` : words.enter;
   };
 
-  /**
-   * The welcome plays once, so a touch anywhere and the button share one sentence instead of starting
-   * it over. A browser that refused to start it at all leaves it owed, and the next touch tries again.
-   */
-  const said = speech.speakAsync;
-  const sayWelcome = useCallback(() => {
-    if (!greeting.current) {
-      const spoken = said(WORDS[language].welcome, language);
-      greeting.current = spoken;
-      void spoken.then((heard) => {
-        if (!heard) greeting.current = null;
-      });
-    }
-    return greeting.current;
-  }, [said, language]);
-
   useEffect(() => {
     if (step !== 'door') return;
-    // The two sentences the door needs first are downloaded now, so the press speaks at once.
-    void speech.prefetch(WORDS[language].welcome, language);
-    void speech.prefetch(WORDS[language].askLanguage, language);
-    // Tried before any touch: a browser that already trusts this page plays the welcome as the door
-    // appears, so a person who cannot see the screen is told what it is before finding it. Where the
-    // browser refuses sound until a gesture, the attempt costs nothing and the first touch starts it.
-    void sayWelcome();
     // Read here, before any dialog opens: a phone that already granted the microphone hears nothing
     // about permissions, and one that has not is told once, over the browser's own dialog.
     let alive = true;
     void microphonePermission().then((state) => {
       if (alive) willAsk.current = !(state === 'granted' || micWasGranted());
     });
-    // One listener for the whole door: a touch anywhere starts the welcome, the button joins it.
-    const wake = () => {
-      // Unlocked synchronously, inside the gesture, before anything awaits: a phone grants an audio
-      // graph the right to run only while the finger is down. The beep, the welcome and the ear each
-      // own a graph, so a touch has to repair all three — this is what a reloaded page was missing.
-      primeAudio();
-      unlockAudioGraphs((mic.current ??= new Microphone()));
-      void sayWelcome();
-      // A question that gave up because the graph was suspended is waiting for exactly this touch.
-      if (needsTap.current) {
-        needsTap.current = false;
-        setAttempt((count) => count + 1);
-      }
-    };
-    window.addEventListener('pointerdown', wake);
-    window.addEventListener('keydown', wake);
-    return () => {
-      alive = false;
-      window.removeEventListener('pointerdown', wake);
-      window.removeEventListener('keydown', wake);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sayWelcome, step]);
+    return () => { alive = false; };
+  }, [step]);
 
   const fail = (error: unknown) => {
     const message = error instanceof AuthError ? error.message : words.somethingWentWrong;
@@ -880,11 +813,9 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
     setNudge('');
     setAttempt(0);
     setStep('open');
-    // The speaker is unlocked by this press, so the welcome starts here — at once, from the cache.
-    const welcome = sayWelcome();
     // Asked for inside the gesture and not awaited before, or the browser keeps its dialog shut.
     const granting = askForVoiceAndCamera();
-    void speech.prefetch(WORDS[language].askLanguage, language);
+    if (!recognised) void speech.prefetch(words.askLanguage, language);
     const result = await granting;
     setAccess(result);
     rememberMic(result.audio);
@@ -896,8 +827,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
       setStep('allow');
       return;
     }
-    // The welcome finishes before the next line is spoken, but never holds the door shut.
-    await capped(welcome);
     // Said once, and only when the browser actually had a dialog to show.
     if (willAsk.current) {
       willAsk.current = false;
@@ -1066,6 +995,7 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
    */
   const retap = () => {
     if (busy || step === 'door' || step === 'open' || step === 'allow') return;
+    unlockAudioGraphs(mic.current);
     playTap();
     quieten();
     retry.current = '';
@@ -1172,7 +1102,6 @@ export default function SignIn(props: { status: AuthStatus; onSignedIn: (status:
           earMisses.current = 0;
           retry.current = '';
           setNote(words.wakeEar);
-          needsTap.current = true;
           await say(words.wakeEar);
           return;
         }

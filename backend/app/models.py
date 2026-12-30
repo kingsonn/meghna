@@ -602,7 +602,7 @@ class KhataEntry(Base):
 
 
 class ReplyTemplate(Base):
-    """A fixed line Meghna says all day, with its pre-synthesized PCM in `audio`."""
+    """A fixed line Tara says all day, with its pre-synthesized PCM in `audio`."""
 
     __tablename__ = "reply_templates"
 

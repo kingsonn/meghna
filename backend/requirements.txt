@@ -1,4 +1,4 @@
-# Meghna backend — Python 3.12+ (the container runs 3.12)
+# Tara backend — Python 3.12+ (the container runs 3.12)
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic>=2.9

@@ -22,7 +22,7 @@ def test_meta_reports_mock_mode_without_keys(client):
     body = client.get("/api/meta").json()
     assert body["mode"] == "mock"
     assert body["reasoning_provider"] == "mock"
-    assert body["shop"]["name"] == "Meghna Kirana Store"
+    assert body["shop"]["name"] == "Tara Kirana Store"
     assert body["languages"] == ["hi", "mr", "en"]
     assert body["shop_info"]["product_count"] == 20
 
@@ -50,7 +50,7 @@ def test_shop_info_tool_answers_from_the_database(client, session_id):
     body = response.json()
     assert body["status"] == "answer"
     assert body["tool"] in ("get_shop_info", "morning_brief")
-    assert "Meghna Kirana Store" in body["reply"]
+    assert "Tara Kirana Store" in body["reply"]
     assert "₹" in body["reply"]
     assert sale_count() == before, "a read-only tool must not write"
 
@@ -531,7 +531,7 @@ def test_the_shop_info_sentence_skips_a_part_that_is_zero():
     from app import messages
 
     info = {
-        "name": "Meghna Kirana Store",
+        "name": "Tara Kirana Store",
         "today_sales_count": 2,
         "today_total_paise": 40000,
         "today_cash_paise": 40000,
@@ -561,7 +561,7 @@ def test_the_shop_info_sentence_says_credit_given_and_credit_outstanding_as_two_
     from app import messages
 
     info = {
-        "name": "Meghna Kirana Store",
+        "name": "Tara Kirana Store",
         "today_sales_count": 3,
         "today_total_paise": 90000,
         "today_cash_paise": 70000,
@@ -588,7 +588,7 @@ def test_a_day_with_no_sales_is_not_read_back_as_zero_sales():
     from app import messages
 
     info = {
-        "name": "Meghna Kirana Store",
+        "name": "Tara Kirana Store",
         "today_sales_count": 0,
         "today_total_paise": 0,
         "today_cash_paise": 0,
@@ -767,3 +767,22 @@ def test_price_arriving_during_echo_tail_is_processed_once(monkeypatch):
 
     asyncio.run(run())
     assert heard == ["35"]
+
+
+def test_tara_wake_and_spoken_identity(client, session_id):
+    from app import messages, spoken
+    from app.orchestrator.orchestrator import strip_wake_word
+    from app.providers.prompt import static_block
+
+    for language, name in (("en", "Tara"), ("hi", "तारा"), ("mr", "तारा")):
+        assert "You are Tara" in static_block(language)
+        assert name in messages.going_quiet(language)
+        assert name in messages.setup_intro(owner_name="", language=language)
+        assert name in messages.small_talk("greeting", language)
+        assert spoken.detect_small_talk("hello " + name) == "greeting"
+    for wake in ("Tara", "TAARA", "हे तारा", "Hey Tara", "तारा"):
+        assert strip_wake_word(f"{wake}, दो किलो चीनी") == "दो किलो चीनी"
+    for text in ("Tarak", "Sitara", "ताराबाई", "तारा के लिए तीन नोटबुक", "sell milk to Tara"):
+        assert strip_wake_word(text) == text
+    response = turn(client, session_id, "तारा।", language="hi").json()
+    assert response["reply"] == messages.listening_again("hi")

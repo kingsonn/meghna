@@ -68,20 +68,22 @@ INBOX_TOOLS = ("open_inbox", "next_item", "approve", "reject_inbox_item")
 
 
 # The name the shopkeeper says to wake the assistant. It is stripped from any turn it slips into, so
-# "Meghna, do kilo cheeni" is a sale, not a mention of a person.
-WAKE_WORDS = ("meghna", "meghana", "megna", "magana", "मेघना", "मेघ्ना")
+# "Tara, do kilo cheeni" is a sale, not a mention of a person.
+_WAKE = re.compile(
+    r"^[\s,.:!?।॥…–—-]*(?:(?:hey|हे)\s+)?(?:taara|tara|तारा)(?=$|[\s,.:!?।॥…–—-])",
+    re.IGNORECASE,
+)
 
 
 def strip_wake_word(text: str) -> str:
-    lowered = text.lower()
-    for word in WAKE_WORDS:
-        at = lowered.find(word)
-        if at == -1:
-            continue
-        # Only a leading name is the wake word; "meghna ka hisaab" inside a sentence is content.
-        if lowered[:at].strip(" ,.!?।-") == "":
-            return text[at + len(word) :].strip(" ,.!?।-")
-    return text
+    """Keep names such as Tarak intact, and preserve Tara as a named customer."""
+    match = _WAKE.match(text)
+    if not match:
+        return text
+    rest = text[match.end():]
+    if re.match(r"\s+(?:ke|ka|ki|को|के|का|की|च्या|ला|साठी)(?:\s|$)", rest, re.IGNORECASE):
+        return text
+    return rest.lstrip(" \t,.:!?।॥…–—-")
 
 
 # Naming the shop turns a "band kar do" into the counter's close of day, not the assistant going quiet.
@@ -739,9 +741,11 @@ class Orchestrator:
         transcript: str,
         scene: str | None = None,
     ) -> TurnResponse:
-        cleaned = strip_wake_word(" ".join(transcript.split()))
+        heard = " ".join(transcript.split())
+        cleaned = strip_wake_word(heard)
         if not cleaned:
-            return self._respond(session, "answer", messages.empty_transcript(session.language), cleaned)
+            reply = messages.listening_again if heard else messages.empty_transcript
+            return self._respond(session, "answer", reply(session.language), heard)
 
         # A bill left open when the owner walked away must not swallow the next customer's order:
         # after the TTL the cart and any unconfirmed read-back are dropped before this turn is read.

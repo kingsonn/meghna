@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the Meghna API. DATABASE_URL comes from docker compose (the bundled `db`, or a Supabase
+# Starts the Tara API. DATABASE_URL comes from docker compose (the bundled `db`, or a Supabase
 # DSN set in .env). Demo seeding is opt-in: SEED_DEMO=true writes the 10-product demo shop once.
 set -e
 

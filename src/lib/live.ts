@@ -296,7 +296,7 @@ export class LiveVoice {
           return;
         }
         if (!wasOpen) return;
-        // 1000 is the owner putting Meghna to sleep (or the server closing politely); 1008, 1013 and
+        // 1000 is the owner putting Tara to sleep (or the server closing politely); 1008, 1013 and
         // 4000 are refusals — no session, an unbound phone, no key, the runaway guard, or a newer
         // page of this session taking the socket over. A refusal must fall back and never be retried
         // on the same session: the server accepted the socket before refusing it, so `onopen` has
@@ -570,7 +570,7 @@ export class LiveVoice {
 
   /**
    * True when the phone's microphone carried speech in the last `windowMs`. The Web Speech ear
-   * "hears" whatever it likes — often Meghna's own voice through the speaker — so one interim result
+   * "hears" whatever it likes — often Tara's own voice through the speaker — so one interim result
    * may only cut her off when the room was actually loud.
    */
   heardSpeech(windowMs = 800): boolean {

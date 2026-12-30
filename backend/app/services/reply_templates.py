@@ -1,4 +1,4 @@
-"""The lines Meghna says all day long, synthesized once.
+"""The lines Tara says all day long, synthesized once.
 
 Nine times out of ten the reply is one of a handful of sentences ("ठीक है।", "और कुछ?"). Sending
 them through the TTS websocket costs the same as novel text, and the wait for the first audio byte

@@ -1,4 +1,4 @@
-# Meghna
+# Tara
 
 **A voice-first back office for a kirana shop — hands-free, in Hindi, Marathi or English.**
 
@@ -9,11 +9,11 @@
 [![Azure GPT‑6 Luna](https://img.shields.io/badge/Azure-GPT--6%20Luna-0078D4)](backend/app/routing/catalog.py)
 [![Docker Compose](https://img.shields.io/badge/Docker%20Compose-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
 
-Meghna is a spoken shop counter. The owner says *“do Maggi aur ek Parle-G, cash”*, Meghna reads the bill back and waits for a spoken **haan**, then writes the sale, the stock movement, a balanced ledger pair, an audit row and an outbox event in one transaction — and carries on alone afterwards: reads a supplier’s bill from a photo, emails an order, parks the reply in an inbox and speaks it when the counter is quiet.
+Tara is a spoken shop counter. The owner says *“do Maggi aur ek Parle-G, cash”*, Tara reads the bill back and waits for a spoken **haan**, then writes the sale, the stock movement, a balanced ledger pair, an audit row and an outbox event in one transaction — and carries on alone afterwards: reads a supplier’s bill from a photo, emails an order, parks the reply in an inbox and speaks it when the counter is quiet.
 
 There is no form to fill, no menu to learn and nothing to read on screen. The interface is one orange orb that listens, thinks and speaks, and the same system serves a sighted owner and a blind counter worker identically.
 
-![Meghna process flow: one sale, end to end](docs/images/process-flow.png)
+![Tara process flow: one sale, end to end](docs/images/process-flow.svg)
 
 Six moments, two acts, one rule: above the write line there is only a parked proposal, below it one transaction — [how a sale moves](#how-a-sale-moves-through-the-system), and [the architecture behind it](#architecture).
 
@@ -92,7 +92,7 @@ Four rules shaped the product, and the code enforces all four:
 Three layers, one database, and a strict rule about which layer may decide what. The full reasoning, the options that lost and the consequences are in
 [`docs/adr/0001-three-layer-voice-first-architecture.md`](docs/adr/0001-three-layer-voice-first-architecture.md).
 
-![Meghna system architecture](docs/images/architecture.png)
+![Tara system architecture](docs/images/architecture.svg)
 
 The diagrams in `docs/images/` are hand-written SVG (`process-flow.svg`, `architecture.svg`) rasterised to PNG, so they can be edited as text and diffed like code — see [ADR 0002](docs/adr/0002-diagrams-as-svg.md).
 
@@ -223,14 +223,15 @@ The tests encode those contracts: the plan/confirm split, the repair path, parke
 
 - **One model.** The scan uses `AZURE_TEXT_DEPLOYMENT` (Luna) with `AZURE_VISION_ENDPOINT` only as a fallback host, so camera tokens share the day budget and a stale `.env` cannot pin the camera to an old model.
 - **Bounded time.** One attempt per model inside a 20-second vision budget, each attempt timed `min(15 s, budget left)`; another model only if at least 4 seconds remain.
-- **Shelf pricing during setup.** Meghna names up to four products that need prices, skipping products with a printed price. Answer in the order spoken. For tea, soap and milk, say “twenty and thirty and forty rupees” or give one price and wait for the remaining names. Use “और” in Hindi or “आणि” in Marathi. A quantity or pack question is answered separately. Listen to the full read-back before confirming. See the [release checks](reports/shelf-pricing-qa.md).
+- **Voice controls**. The app opens silently. Tap to start. Say “Tara” or “तारा” to wake the counter, or tap the screen.
+- **Shelf pricing during setup**. Tara asks for each product’s MRP by name, even when the photo shows a price. Wait for the double tone, say the price, then review the full list before confirming. See the [release checks](reports/shelf-pricing-qa.md).
 - **The draft pattern.** A scan fills a draft; the owner hears the rows and the same spoken *“haan”* gate commits them. A blurry photo earns *“dobara dikhao”*, not a made-up row.
 - **The phone side matters too.** `src/lib/camera.ts` waits up to 8 seconds for a first frame, retries once, and speaks *“camera off”* when a phone cannot open the lens, instead of going quiet.
 - **A camera turn is never spoken.** The owner asked for the lens, so the phone takes the still at once and the tool’s own read-back is the only line heard.
 
 ## Memory and recall
 
-Working memory is Postgres, not a prompt. `agent_notes` stores what the owner asked Meghna to remember (a delivery day, a credit habit, a supplier’s number) and recall runs two ways: a keyword search over `tsvector`, which indexes exactly the words the shop said, and an optional embedding for meaning — *“where does the flour come from”* reaching a note that says *“aata Sharma ji se aata hai”*.
+Working memory is Postgres, not a prompt. `agent_notes` stores what the owner asked Tara to remember (a delivery day, a credit habit, a supplier’s number) and recall runs two ways: a keyword search over `tsvector`, which indexes exactly the words the shop said, and an optional embedding for meaning — *“where does the flour come from”* reaching a note that says *“aata Sharma ji se aata hai”*.
 
 Embeddings are providers behind one interface (`EMBEDDING_PROVIDER`): an Azure embedding deployment, a local multilingual-e5-small over onnxruntime, or a deterministic stand-in for tests. None is required: without one, every note is still stored and still found by its words.
 

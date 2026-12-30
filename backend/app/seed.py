@@ -131,8 +131,8 @@ def load_demo_data(db: Session, slug: str) -> Shop:
 
     shop = Shop(
         slug=slug,
-        name="Meghna Kirana Store",
-        owner_name="Meghna Sharma",
+        name="Tara Kirana Store",
+        owner_name="Tara Sharma",
         address="Shop 4, Laxmi Market, Kothrud, Pune 411038",
         currency="INR",
         # The teaching shop arrives with a full shelf and an open counter; only an owner who has not
@@ -334,15 +334,15 @@ def _mark_ready(db: Session, shop: Shop, items: int) -> None:
 
 
 def load_empty_shop(db: Session, slug: str) -> Shop:
-    """A shop the way a real new owner gets it: no products, and Meghna has to ask for the stock."""
+    """A shop the way a real new owner gets it: no products, and Tara has to ask for the stock."""
     shop = db.scalars(select(Shop).where(Shop.slug == slug)).first()
     if shop is not None:
         logger.info("shop '%s' already exists; nothing to do", slug)
         return shop
     shop = Shop(
         slug=slug,
-        name="Meghna Kirana Store",
-        owner_name="Meghna Sharma",
+        name="Tara Kirana Store",
+        owner_name="Tara Sharma",
         address="Shop 4, Laxmi Market, Kothrud, Pune 411038",
         currency="INR",
         is_open=False,

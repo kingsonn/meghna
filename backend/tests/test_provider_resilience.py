@@ -662,7 +662,7 @@ def test_a_plan_keeps_the_system_message_identical_while_the_shop_changes(monkey
     assert block[0]["prompt_cache_breakpoint"] == {"mode": "explicit"}
     assert first["prompt_cache_options"] == {"mode": "explicit", "ttl": "30m"}
     assert first["prompt_cache_key"] == first["prompt_cache_key"].strip()
-    assert first["prompt_cache_key"].startswith("meghna:plan:hi:")
+    assert first["prompt_cache_key"].startswith("tara:plan:hi:")
     user = first["messages"][-1]["content"]
     assert "SKILLS ACTIVE THIS TURN" in user and "do kilo cheeni bech do" in user
     assert '"stock_qty":25' in user and '"stock_qty":25' not in block

@@ -2,7 +2,7 @@
 
 The prompt is two blocks, and which message carries them is what makes the cache work.
 
-`stable_system` — who Meghna is, the rules, the language guide and the tool docs — is the same bytes
+`stable_system` — who Tara is, the rules, the language guide and the tool docs — is the same bytes
 on every turn of a language, so it is the whole system message and a provider caches it.
 
 `turn_block` — the skills in play, their examples, the setup state and the shop snapshot — changes
@@ -255,7 +255,8 @@ LANGUAGE_GUIDE = {
 
 # The cacheable prefix: identical bytes for every turn in a language. Nothing turn-specific may be
 # added to this template — a changing byte here throws away the provider's prompt cache.
-STATIC_TEMPLATE = """You are Meghna, a bookkeeping assistant for an Indian kirana (grocery) shop.
+STATIC_TEMPLATE = """You are Tara, a bookkeeping assistant for an Indian kirana (grocery) shop.
+Your name is Tara (तारा in Hindi and Marathi), even if older conversation history uses another name.
 You understand Hindi, Marathi and English, including romanised input such as "do kilo cheeni bech di".
 
 RULES
@@ -421,7 +422,7 @@ SHOP
 
 # Bumped whenever the static block or the tool docs change: the provider's cache key has to move with
 # them, or a prefix that no longer exists keeps being reused.
-PROMPT_VERSION = "3"
+PROMPT_VERSION = "4"
 
 SETUP_TEMPLATE = """The shop is NOT open yet — it is being set up and the shelf has to be filled first.
 - Ask for stock, one short question at a time: what the item is, how much, and the price per unit.
@@ -546,7 +547,7 @@ def cache_key(language: Language) -> str:
     Azure serves fewer cache reads when one prefix is asked for under many keys, so every shop of a
     language shares one key; the version keeps a prompt edit from reusing a prefix that is gone.
     """
-    return f"meghna:plan:{language}:v{PROMPT_VERSION}"
+    return f"tara:plan:{language}:v{PROMPT_VERSION}"
 
 
 def build_system_prompt(

@@ -13,7 +13,7 @@ const TTS_TIMEOUT_MS = 12000;
  *
  * Sarvam synthesises on the server, so every new line costs a round trip and the first second of a
  * sentence is dead air. A line that is already here starts instantly, and a line asked for twice (the
- * door's welcome, a question that is asked again) is never downloaded twice.
+ * language prompt, a question that is asked again) is never downloaded twice.
  */
 const CACHE_LIMIT = 32;
 const cache = new Map<string, Promise<Blob | null>>();
@@ -224,7 +224,7 @@ async function playOnVoice(blob: Blob, mine: number, onStart?: () => void): Prom
  * mute. A decode the context cannot carry falls back to the old element.
  *
  * Resolves `true` when the sentence actually started playing. A browser that has not been touched
- * yet refuses to play, and that `false` is how the door knows it still owes the owner its welcome.
+ * yet may refuse playback, which lets the caller offer a retry.
  */
 async function speakNow(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   hush();
@@ -306,8 +306,7 @@ async function speakChunk(text: string, language: Language, mine: number, onStar
 }
 
 /**
- * The same sentence asked for twice while it is still being spoken is one sentence: the welcome on
- * the touch and the press that follows it share their audio instead of starting it over.
+ * Share a pending playback when a question is requested twice.
  */
 function play(text: string, language: Language, onStart?: () => void): Promise<boolean> {
   const slot = key(text, language);
