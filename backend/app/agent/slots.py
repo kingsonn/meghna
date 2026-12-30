@@ -230,14 +230,13 @@ def price_group(payload: dict) -> list[dict]:
 
 def _question(payload: dict, slot: dict, language: str) -> str:
     item = payload["items"][slot["item"]]
-    progress = (slot["item"] + 1, len(payload["items"]))
     if slot["field"] == "price" and item.get("source") == "camera":
-        return messages.setup_ask_mrp(item["name"], progress, language)
+        return messages.setup_ask_mrp(item["name"], language)
     if slot["field"] == "pack":
-        return messages.setup_ask_pack(label=item["pack"], language=language, position=progress)
+        return messages.setup_ask_pack(label=item["pack"], language=language)
     if slot["field"] == "quantity":
-        return messages.setup_ask_quantity(name=item["name"], language=language, position=progress)
-    return messages.setup_ask_price(name=item["name"], language=language, position=progress)
+        return messages.setup_ask_quantity(name=item["name"], language=language)
+    return messages.setup_ask_price(name=item["name"], language=language)
 
 
 def pending_question(payload: dict, language: str) -> str | None:

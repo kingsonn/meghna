@@ -767,6 +767,39 @@ class Orchestrator:
         if session.pending is not None:
             self.engine.sweep(db, shop.id)
 
+        # Keep setup controls out of both the numeric slot reader and the stock planner.
+        control = spoken.setup_control(cleaned)
+        if (control and (not session.pending or session.pending.tool in {"setup_add_stock", "setup_finish"})
+                and setup.needs_setup(db, shop)):
+            if session.pending is None:
+                queue = slots.load(db, shop.id)
+                if not queue["items"] and not queue["source_ask"]:
+                    return self._respond(
+                        session, "answer", messages.setup_nothing_pending(session.language), cleaned,
+                        data={"setup": setup.context(db, shop, session.language)},
+                    )
+            if control == "cancel":
+                from app.agent import drafts
+
+                if session.pending:
+                    self.engine.reject(db, session, session.language)
+                drafts.mark(db, shop.id, slots.KIND, "cancelled")
+                db.commit()
+                setup.clear_draft(shop.id)
+                session.pending_clarification = None
+                session.plan_state = None
+                session.queued = 0
+                return self._respond(
+                    session, "cancelled", messages.setup_cancelled(session.language), cleaned,
+                    data={"setup": setup.context(db, shop, session.language)},
+                )
+            if session.pending is None:
+                # No current proposal, so ask for the missing value or read the batch back first.
+                return self._slot_reply(
+                    db=db, shop=shop, session=session, transcript=cleaned,
+                    state=setup.context(db, shop, session.language),
+                )
+
         if session.pending is not None:
             # A correction to the setup queue wins over a read-back: "biscuit hata do" edits the
             # line, it does not reject the batch that was just read back.
@@ -2537,13 +2570,19 @@ class Orchestrator:
             return self._respond(
                 session, "needs_confirmation", pending.proposal, transcript, tool=pending.tool
             )
-        verdict = detect_confirmation(transcript)
+        control = spoken.setup_control(transcript) if pending.tool in {"setup_add_stock", "setup_finish"} else None
+        if control == "unclear":
+            return self._respond(
+                session, "needs_confirmation", messages.confirmation_not_understood(session.language),
+                transcript, tool=pending.tool,
+            )
+        verdict = "yes" if control == "confirm" else detect_confirmation(transcript)
         if verdict is None and (self._wants_close(transcript) or self._wants_open(transcript)):
             # A shop command on its own ("dukaan band kar do") is not an answer to the read-back;
             # it is planned normally. With a "haan" in front it is a confirmation plus a command, and
             # the open happens right after the write below.
             return None
-        if pending.tool == "setup_add_stock" and slots.names_new_items(db, shop.id, transcript):
+        if pending.tool == "setup_add_stock" and control != "confirm" and slots.names_new_items(db, shop.id, transcript):
             # A new stock line is never just a "haan": it goes into the queue, which still holds
             # everything said so far.
             self.engine.reject(db, session, session.language)

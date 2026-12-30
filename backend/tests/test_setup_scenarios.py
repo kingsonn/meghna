@@ -147,15 +147,15 @@ def test_photo_asks_owner_even_for_printed_prices(client, empty_shop, scratchpad
         {"product_name": "Tea"}, {"product_name": "Salt", "mrp_paise": 2000},
         {"product_name": "Soap"}, {"product_name": "Milk"},
     ])
-    assert "Tea" in scan["reply"] and "Soap" not in scan["reply"] and "Item 1 of 4" in scan["reply"]
+    assert "Tea" in scan["reply"] and "Soap" not in scan["reply"] and "of 4" not in scan["reply"]
     for invalid in ("0", "100001", "20, 30, 40, 50, 60", "20, 0, 30"):
         retry = _turn(client, sid, invalid, "en")
         assert retry["status"] == "answer"
         assert retry["data"]["setup"]["queued_items"][0]["price_paise"] == 0
     salt = _turn(client, sid, "₹25.50", "en")
-    assert "Salt" in salt["reply"] and "Item 2 of 4" in salt["reply"]
+    assert "Salt" in salt["reply"] and "of 4" not in salt["reply"]
     soap = _turn(client, sid, "MRP 19", "en")
-    assert "Soap" in soap["reply"] and "Item 3 of 4" in soap["reply"]
+    assert "Soap" in soap["reply"] and "of 4" not in soap["reply"]
     next_turn = _turn(client, sid, "30", "en")
     assert "Milk" in next_turn["reply"]
     assert next_turn["data"]["setup"]["queued_items"][0]["price_paise"] == 2550
@@ -668,3 +668,62 @@ def test_correct_misheard_mrp_before_saving(client, empty_shop, scratchpad, monk
         assert [x["price_paise"] for x in slots.load(db, _shop(db).id)["items"]] == [4000, 3500]
         assert db.scalar(select(Product.id)) is None
     assert _turn(client, sid, yes, language)["status"] == "saved"
+
+
+@pytest.mark.parametrize("yes", ["હા.", "हाँ।", "जोड़ दो।", "हो, जोडा त्याला।", "ki jod do"])
+def test_setup_confirms_only_the_priced_pair(client, empty_shop, scratchpad, monkeypatch, yes):
+    sid = _session(client)
+    scan = _photo(client, sid, monkeypatch, [
+        {"product_name": "Pen", "quantity": 50}, {"product_name": "Notebook", "quantity": 50},
+    ])
+    assert "में से" not in scan["reply"]
+    retry = _turn(client, sid, "जोड़ दो।")
+    assert "Pen" in retry["reply"]
+    assert "Notebook" in _turn(client, sid, "10")["reply"]
+    assert _turn(client, sid, "40 रुपये।")["status"] == "needs_confirmation"
+    assert _turn(client, sid, "Ah.")["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert db.scalar(select(Product.id)) is None
+    assert _turn(client, sid, yes)["status"] == "saved"
+    assert _turn(client, sid, "जोड़ दो।")["status"] == "answer"
+    with SessionLocal() as db:
+        assert not slots.load(db, _shop(db).id)["items"]
+        assert [p.stock_qty for p in db.scalars(select(Product))] == [50, 50]
+        assert {p.name: p.price_paise for p in db.scalars(select(Product))} == {"Pen": 1000, "Notebook": 4000}
+
+
+@pytest.mark.parametrize("command, priced", [("कैंसिल कर दो इसको।", False), ("cancel the transaction", True)])
+def test_setup_cancel_drops_only_unsaved_batch(client, empty_shop, scratchpad, monkeypatch, command, priced):
+    sid = _session(client)
+    _photo(client, sid, monkeypatch, [{"product_name": "Pen"}])
+    if priced:
+        assert _turn(client, sid, "10")["status"] == "needs_confirmation"
+    result = _turn(client, sid, command)
+    assert result["status"] == "cancelled"
+    assert "चालू" not in result["reply"] and "Pen" not in result["reply"]
+    _turn(client, sid, "हाँ।")
+    with SessionLocal() as db:
+        assert not slots.load(db, _shop(db).id)["items"]
+        assert db.scalar(select(Product.id)) is None
+        assert setup.needs_setup(db, _shop(db))
+
+
+def test_voice_pair_then_cancel_next_batch(client, empty_shop, scratchpad, monkeypatch):
+    from app.api import routes
+
+    monkeypatch.setattr(routes.orchestrator, "reasoning", _Planner(None, {}))
+    sid = _session(client)
+    first = _turn(client, sid, "50 पीस पेन और 50 पीस नोटबुक भी ऐड करो।")
+    assert "पेन" in first["reply"] and "/" not in first["reply"]
+    second = _turn(client, sid, "10 रुपये।")
+    assert "नोटबुक" in second["reply"] and "/" not in second["reply"]
+    assert _turn(client, sid, "40 रुपये।")["status"] == "needs_confirmation"
+    assert _turn(client, sid, "जोड़ दो।")["status"] == "saved"
+    _photo(client, sid, monkeypatch, [{"product_name": "Tea"}])
+    assert _turn(client, sid, "कैंसिल कर दो इसको।")["status"] == "cancelled"
+    assert _turn(client, sid, "cancel")["status"] == "answer"
+    with SessionLocal() as db:
+        assert {p.name: (p.stock_qty, p.price_paise) for p in db.scalars(select(Product))} == {
+            "पेन": (50, 1000), "नोटबुक": (50, 4000),
+        }
+        assert setup.needs_setup(db, _shop(db))

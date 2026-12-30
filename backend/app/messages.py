@@ -819,32 +819,36 @@ def setup_needs_price(*, product: str, language: Language) -> str:
     return f"What is the price of {product}? Tell me the rate per kilo or packet."
 
 
-def _progress(position: tuple[int, int] | None) -> str:
-    """'2/4 ' while a batch is being walked, so the owner hears where the questions end."""
-    if not position:
-        return ""
-    index, total = position
-    if total < 2 or index < 1:
-        return ""
-    return f"{index}/{total} "
+def setup_nothing_pending(language: Language) -> str:
+    return {
+        "hi": "अभी कोई सामान सेव करना बाकी नहीं है।",
+        "mr": "आत्ता कोणताही माल साठवायचा बाकी नाही.",
+        "en": "There is no unsaved stock.",
+    }[language]
 
 
-def setup_ask_quantity(*, name: str, language: Language, position: tuple[int, int] | None = None) -> str:
-    at = _progress(position)
+def setup_cancelled(language: Language) -> str:
+    return {
+        "hi": "ठीक है, यह काम रद्द कर दिया। पहले से सेव सामान वैसा ही है।",
+        "mr": "ठीक आहे, हे काम रद्द केले. आधी साठवलेला माल तसाच आहे.",
+        "en": "Cancelled. Previously saved stock is unchanged.",
+    }[language]
+
+
+def setup_ask_quantity(*, name: str, language: Language) -> str:
     if language == "hi":
-        return f"{at}{name} कितना है? जैसे 'पाँच किलो' या 'दो पेटी'।"
+        return f"{name} कितना है? जैसे 'पाँच किलो' या 'दो पेटी'।"
     if language == "mr":
-        return f"{at}{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
-    return f"{at}How much {name}? For example 'five kilos' or 'two crates'."
+        return f"{name} किती आहे? जसं 'पाच किलो' किंवा 'दोन पेटी'."
+    return f"How much {name}? For example 'five kilos' or 'two crates'."
 
 
-def setup_ask_mrp(name: str, position: tuple[int, int], language: Language) -> str:
-    index, total = position
+def setup_ask_mrp(name: str, language: Language) -> str:
     if language == "hi":
-        return f"{total} में से {index}। {name} का एम आर पी कितना है?"
+        return f"{name} का एम आर पी कितना है?"
     if language == "mr":
-        return f"{total} पैकी {index}. {name} चा एम आर पी किती आहे?"
-    return f"Item {index} of {total}. What is the MRP of {name}?"
+        return f"{name} चा एम आर पी किती आहे?"
+    return f"What is the MRP of {name}?"
 
 
 def setup_retry_price(language: Language) -> str:
@@ -855,22 +859,20 @@ def setup_retry_price(language: Language) -> str:
     }[language]
 
 
-def setup_ask_price(*, name: str, language: Language, position: tuple[int, int] | None = None) -> str:
-    at = _progress(position)
+def setup_ask_price(*, name: str, language: Language) -> str:
     if language == "hi":
-        return f"{at}{name} का दाम क्या है? जैसे 'बीस रुपये'।"
+        return f"{name} का दाम क्या है? जैसे 'बीस रुपये'।"
     if language == "mr":
-        return f"{at}{name} चा भाव काय? जसं 'वीस रुपये'."
-    return f"{at}What is the price of {name}? For example 'twenty rupees'."
+        return f"{name} चा भाव काय? जसं 'वीस रुपये'."
+    return f"What is the price of {name}? For example 'twenty rupees'."
 
 
-def setup_ask_pack(*, label: str, language: Language, position: tuple[int, int] | None = None) -> str:
-    at = _progress(position)
+def setup_ask_pack(*, label: str, language: Language) -> str:
     if language == "hi":
-        return f"{at}एक {label} में कितने हैं? जैसे 'बारह बोतल'।"
+        return f"एक {label} में कितने हैं? जैसे 'बारह बोतल'।"
     if language == "mr":
-        return f"{at}एका {label} मध्ये किती आहेत? जसं 'बारा बाटल्या'."
-    return f"{at}How many are in one {label}? For example 'twelve bottles'."
+        return f"एका {label} मध्ये किती आहेत? जसं 'बारा बाटल्या'."
+    return f"How many are in one {label}? For example 'twelve bottles'."
 
 
 def setup_ask_source(language: Language) -> str:

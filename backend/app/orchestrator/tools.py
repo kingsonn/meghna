@@ -1181,7 +1181,10 @@ def _preflight_setup_stock(ctx: ToolContext, args: SetupStockArgs) -> str:
 def _setup_add_stock(ctx: ToolContext, args: SetupStockArgs) -> ToolResult:
     # What the owner confirmed is the queue he heard read back, not the arguments of the turn that
     # parked them: 10 jam jars plus "6 more" was written as 6 because the write took the parked line.
-    if spoken.detect_confirmation(ctx.transcript) is not None:
+    # The orchestrator already validated this proposal against the current draft. A second
+    # language check here misread confirmations such as "હા" as fresh product descriptions.
+    pending = getattr(ctx.session, "pending", None)
+    if (pending and pending.tool == "setup_add_stock") or spoken.detect_confirmation(ctx.transcript) is not None:
         lines = slots.priced_items(slots.load(ctx.db, ctx.shop.id))
     else:
         fresh = [line for line in _setup_lines(ctx, args) if line["price_paise"] > 0]

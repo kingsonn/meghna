@@ -117,7 +117,7 @@ def test_a_bare_rate_edit_targets_the_item_being_asked(client, empty_shop, monke
     assert [item["price_paise"] for item in _queue()] == [4500, 3000]
 
 
-def test_the_question_says_where_it_sits_in_the_batch(client, empty_shop, monkeypatch):
+def test_questions_name_the_product_without_spoken_fractions(client, empty_shop, monkeypatch):
     from app.api import routes
 
     monkeypatch.setattr(
@@ -137,11 +137,11 @@ def test_the_question_says_where_it_sits_in_the_batch(client, empty_shop, monkey
 
     first = _turn(client, sid, "atta sugar stock mein daal do")
 
-    assert "1/2" in first["reply"]
+    assert "atta" in first["reply"] and "/" not in first["reply"]
 
     second = _turn(client, sid, "40")
 
-    assert "2/2" in second["reply"]
+    assert "sugar" in second["reply"] and "/" not in second["reply"]
 
 
 def test_the_ordinal_grammar_is_shared(client, empty_shop):

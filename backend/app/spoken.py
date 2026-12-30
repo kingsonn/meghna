@@ -96,7 +96,7 @@ _FILLER = {
     "hai", "he", "hain", "ha", "आहे", "आहेत", "है", "हैं", "ka", "ki", "ke", "का", "की", "के",
     "mein", "me", "में", "का", "and", "aur", "और", "ani", "आणि", "plus", "also", "bhi", "भी",
     "stock", "स्टॉक", "samaan", "saman", "सामान", "maal", "माल", "rakha", "rakhe", "रखा",
-    "add", "jodo", "jod", "जोड़ो", "जोडा", "karo", "करो", "please", "daal", "dal", "डालो",
+    "add", "ऐड", "jodo", "jod", "जोड़", "जोड", "जोड़ो", "जोडा", "karo", "करो", "please", "daal", "dal", "डालो",
     "laga", "lagao", "lagado", "लगाओ", "लगा",
     "of", "the", "a", "an", "per", "प्रति", "kilo", "kilos", "kg",
     "wala", "wali", "vale", "wale", "वाला", "वाली",
@@ -437,6 +437,31 @@ def detect_closing(text: str) -> bool:
     if any(word in cleaned for word in lexicon.phrases("counter")):
         return False
     return any(phrase in cleaned for phrase in lexicon.closing_phrases())
+
+
+def setup_control(text: str) -> str | None:
+    """Recognize whole setup commands before stock parsing can turn दो into a quantity."""
+    phrase = " ".join(text.lower().translate(_PUNCTUATION).split())
+    phrase = phrase.removeprefix("कि ").removeprefix("ki ")
+    if phrase in {
+        "cancel", "cancel it", "cancel this", "cancel transaction", "cancel the transaction",
+        "cancel this transaction", "cancel kar do", "cancel kar do isko", "isko cancel kar do",
+        "transaction cancel kar do", "रद्द करो", "रद्द कर दो", "रद्द करा", "व्यवहार रद्द करा",
+    } or re.fullmatch(
+        r"(?:(?:इसको|इसे|ट्रांजैक्शन|ट्रांजेक्शन) )?(?:कैंसिल|कैंसल|कैनसिल|कॅन्सल|cancel)"
+        r"(?: कर दो| करो| करा)?(?: इसको| इसे)?", phrase
+    ):
+        return "cancel"
+    if phrase in {"ah", "uh", "hmm", "umm", "अह", "आह", "हम्म"}:
+        return "unclear"
+    if phrase in {
+        "हाँ", "हां", "हा", "હા", "haan", "han", "ha", "yes", "हो", "हो जोडा त्याला",
+        "जोडा", "जोडा त्याला", "जोड़ दो", "जोड दो", "जोड़ दो इन्हें", "जोड़ दीजिए",
+        "जोड़ दो दोनों", "दोनों जोड़ दो", "हाँ जोड़ दो", "हां जोड़ दो", "jod do", "jodo",
+        "haan jod do", "add them", "add both", "save them", "save it", "सेव कर दो",
+    }:
+        return "confirm"
+    return None
 
 
 def detect_confirmation(text: str) -> str | None:
