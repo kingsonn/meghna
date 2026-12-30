@@ -2545,7 +2545,9 @@ class Orchestrator:
             transcript=transcript,
             proposal_id=row.id,
         )
-        return self._respond(session, "needs_confirmation", f"{result.reply} {readback}", transcript, tool=payment.name)
+        # The credit read-back already names the customer, items, mode and total.
+        reply = readback if payment_mode == "credit" else f"{result.reply} {readback}"
+        return self._respond(session, "needs_confirmation", reply, transcript, tool=payment.name)
 
     def _re_read_with_the_mode(
         self, *, db: Session, shop: Shop, session: SessionState, pending: Any, transcript: str

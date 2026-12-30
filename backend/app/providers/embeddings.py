@@ -23,6 +23,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+from functools import lru_cache
+from threading import Lock
 from pathlib import Path
 from typing import Protocol
 
@@ -115,6 +117,7 @@ class LocalEmbedder:
         self.allow_download = allow_download
         self._tokenizer = None
         self._session = None
+        self._lock = Lock()
 
     def _files(self) -> list[Path]:
         return [self.model_dir / name for name in LOCAL_FILES]
@@ -142,6 +145,11 @@ class LocalEmbedder:
                     tmp.replace(target)
 
     def _load(self):
+        # Startup warming and the first live query can overlap.
+        with self._lock:
+            return self._load_locked()
+
+    def _load_locked(self):
         if self._session is not None:
             return self._session, self._tokenizer
         import onnxruntime  # noqa: PLC0415 - only the server that embeds pays for this import
@@ -160,8 +168,13 @@ class LocalEmbedder:
         else:
             tokenizer.enable_truncation(max_length=256)
             tokenizer.enable_padding()
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        options.enable_cpu_mem_arena = False
+        options.enable_mem_pattern = False
         session = onnxruntime.InferenceSession(
-            str(self.model_dir / "model.onnx"), providers=["CPUExecutionProvider"]
+            str(self.model_dir / "model.onnx"), sess_options=options, providers=["CPUExecutionProvider"]
         )
         self._tokenizer = tokenizer
         self._session = session
@@ -179,7 +192,9 @@ class LocalEmbedder:
         feeds = {"input_ids": ids, "attention_mask": mask}
         if "token_type_ids" in {item.name for item in session.get_inputs()}:
             feeds["token_type_ids"] = np.zeros_like(ids)
-        hidden = session.run(None, feeds)[0]
+        # Avoid overlapping ONNX activation buffers on the small API container.
+        with self._lock:
+            hidden = session.run(None, feeds)[0]
         pooled = (hidden * mask[..., None]).sum(1) / np.clip(mask.sum(1, keepdims=True), 1e-9, None)
         norms = np.linalg.norm(pooled, axis=1, keepdims=True)
         pooled = pooled / np.clip(norms, 1e-9, None)
@@ -231,6 +246,12 @@ class NoEmbedder:
         return None
 
 
+@lru_cache(maxsize=1)
+def _local_embedder(model_dir: Path, allow_download: bool) -> LocalEmbedder:
+    # Only model weights and the tokenizer are shared. Queries and vectors stay request-local.
+    return LocalEmbedder(model_dir, allow_download=allow_download)
+
+
 def embedder_for(settings: Settings) -> Embedder:
     choice = (settings.embedding_provider or "auto").strip().lower()
     model_dir = Path(
@@ -238,7 +259,7 @@ def embedder_for(settings: Settings) -> Embedder:
     )
     azure_base = azure.base_url(settings.azure_text_endpoint or settings.azure_vision_endpoint)
     azure_ready = bool(settings.azure_api_key) and bool(azure_base) and bool(settings.azure_embedding_deployment)
-    local = LocalEmbedder(model_dir, allow_download=settings.embedding_allow_download)
+    local = _local_embedder(model_dir, settings.embedding_allow_download)
 
     if choice == "azure":
         if not azure_ready:

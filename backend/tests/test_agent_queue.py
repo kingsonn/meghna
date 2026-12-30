@@ -997,7 +997,9 @@ def test_named_notebooks_are_not_credit_until_owner_says_so(client, stocked_shop
     payment = _turn(client, sid, "यूपीआई").json()
     assert payment["status"] == "needs_confirmation"
     assert payment["reply"].count("150") == 1 and "यूपीआई" in payment["reply"]
-    paid = _turn(client, sid, "हाँ").json()["data"]["basket"]
+    receipt = _turn(client, sid, "हाँ").json()
+    assert "तीन" in receipt["reply"] and "एक चीज़" not in receipt["reply"]
+    paid = receipt["data"]["basket"]
     assert paid["total_paise"] == 15000 and paid["payment_mode"] == "upi"
     assert paid["extra_credit_paise"] == 0 and _stock_of("Notebook") == 7
 
@@ -1009,4 +1011,4 @@ def test_explicit_khata_still_reads_back_credit(client, stocked_shop, monkeypatc
     sid = client.post("/api/sessions", params={"language": "hi"}).json()["session_id"]
     bill = _turn(client, sid, "विमला के खाते में एक किलो चीनी लिखो").json()
     assert bill["status"] == "needs_confirmation" and "उधार" in bill["reply"]
-    assert "विमला" in bill["reply"] and "UPI" not in bill["reply"]
+    assert bill["reply"].count("विमला") == 1 and "UPI" not in bill["reply"]

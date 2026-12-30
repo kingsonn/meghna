@@ -1152,9 +1152,9 @@ def supplier_updated(*, supplier: str, language: Language) -> str:
 def supplier_phone_needed(*, supplier: str, language: Language) -> str:
     return _t(
         language,
-        f"{supplier} का 10 अंकों का मोबाइल नंबर बताइए; ऑर्डर इसी नंबर पर ईमेल होते हैं।",
-        f"Tell me {supplier}'s 10-digit mobile number; that is the number kept for orders.",
-        f"{supplier} चा 10 अंकी मोबाइल नंबर सांगा; ऑर्डर याच नंबरवर जातात.",
+        f"{supplier} का 10 अंकों का मोबाइल नंबर बताइए।",
+        f"Tell me {supplier}'s 10-digit mobile number.",
+        f"{supplier} चा 10 अंकी मोबाइल नंबर सांगा.",
     )
 
 
@@ -1838,9 +1838,9 @@ def supplier_list(*, items: list[str], language: Language) -> str:
 def no_suppliers(language: Language) -> str:
     return _t(
         language,
-        "अभी कोई सप्लायर सेव नहीं है। नाम और नंबर बोलिए, मैं जोड़ दूँगा।",
+        "अभी कोई सप्लायर सेव नहीं है। नाम और नंबर बोलिए, मैं जोड़ दूँगी।",
         "No supplier is saved yet. Say a name and number and I will add one.",
-        "अजून एकही पुरवठादार साठवलेला नाही. नाव आणि नंबर सांगा, मी जोडतो.",
+        "अजून एकही पुरवठादार साठवलेला नाही. नाव आणि नंबर सांगा, मी जोडते.",
     )
 
 

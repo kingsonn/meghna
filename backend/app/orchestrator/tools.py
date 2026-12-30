@@ -479,7 +479,13 @@ def _record_basket(ctx: ToolContext, args: RecordBasketSaleArgs) -> ToolResult:
     )
     total = sum(row.total_paise for row in rows)
     return ToolResult(
-        reply=messages.basket_saved(count=len(rows), total_paise=total, language=ctx.language),
+        reply=(
+            messages.sale_saved(
+                product=_basket_lines_spoken(pairs, ctx.language)[0], total_paise=total, language=ctx.language
+            )
+            if len(pairs) == 1
+            else messages.basket_saved(count=len(rows), total_paise=total, language=ctx.language)
+        ),
         status="saved",
         data={
             "basket": {
