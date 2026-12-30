@@ -104,8 +104,10 @@ def test_the_wire_speaks_json_and_pcm_and_nothing_else():
     async def run() -> None:
         audio, = await serializer.serialize(_audio_frame())
         assert isinstance(audio, bytes) and audio
-        text, = await serializer.serialize(_text_frame("namaste"))
-        assert json.loads(text) == {"type": "reply", "text": "namaste"}
+        # Speech synthesis may emit several copies. Only ControlChannel owns reply messages.
+        from pipecat.frames.frames import TTSTextFrame
+        assert await serializer.serialize(_text_frame("namaste")) == []
+        assert await serializer.serialize(TTSTextFrame(text="namaste", text_type="sentence")) == []
 
         pcm, = await serializer.deserialize(b"\x00\x01" * 480)
         assert pcm is not None and pcm.sample_rate == 16000, "audio is 16 kHz mono PCM16"

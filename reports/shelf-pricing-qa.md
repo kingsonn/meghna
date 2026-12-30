@@ -10,6 +10,8 @@ Two English mobile Chromium runs used the built app with a disposable shop. They
 
 Run `python scripts/mobile_voice_smoke.py` after `npm run build` with Playwright Chromium installed. Supply a deployed HTTPS origin as the argument to exercise its web assets with simulated APIs, including two failed speech requests. Run the backend suite against a separate PostgreSQL database and Redis. The prior container tag for both services is 601bc36.
 
+The legacy streaming check exposed a sequenced answer followed by two copies from the speech synthesizer. The output serializer now leaves replies to the control channel. One Marathi transcription turned ₹35 into ₹30 and the test withheld confirmation. During review the owner can say “second item’s MRP 35 rupees”, “दूसरे का एमआरपी ३५ रुपये” or “दुसऱ्या वस्तूचा एम आर पी ३५ रुपये”. This replaces the pending proposal and requires a fresh confirmation.
+
 ## December 29 history
 
 The checkout matched GitHub main at cc7ee84 for the application sources. The downloaded folder lacked Git metadata and the MediaPipe WebAssembly file. The runtime file was recovered from that revision. Differences in local environment examples and missing project notes were left outside the fix.

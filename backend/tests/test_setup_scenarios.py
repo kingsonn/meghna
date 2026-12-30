@@ -650,3 +650,21 @@ def test_unknown_removal_keeps_photo_and_named_edit_targets_poha(client, empty_s
 
 def test_camera_choice_works_without_an_open_source_question(client, empty_shop, scratchpad):
     assert _turn(client, _session(client), "कैमरे से दिखाऊंगा।")["camera"] == "catalog"
+
+
+@pytest.mark.parametrize(("language", "correction", "yes"), [
+    ("mr", "दुसऱ्या वस्तूचा एम आर पी ३५ रुपये", "हो"),
+    ("hi", "दूसरे का एमआरपी ३५ रुपये", "हाँ"),
+    ("en", "second item's MRP 35 rupees", "yes"),
+])
+def test_correct_misheard_mrp_before_saving(client, empty_shop, scratchpad, monkeypatch, language, correction, yes):
+    sid = _session(client, language)
+    _photo(client, sid, monkeypatch, [{"product_name": "Tea"}, {"product_name": "Bread"}])
+    _turn(client, sid, "40", language)
+    assert _turn(client, sid, "30", language)["status"] == "needs_confirmation"
+    updated = _turn(client, sid, correction, language)
+    assert updated["status"] == "needs_confirmation"
+    with SessionLocal() as db:
+        assert [x["price_paise"] for x in slots.load(db, _shop(db).id)["items"]] == [4000, 3500]
+        assert db.scalar(select(Product.id)) is None
+    assert _turn(client, sid, yes, language)["status"] == "saved"

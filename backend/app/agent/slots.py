@@ -451,7 +451,7 @@ def edit(
     replies: list[str] = []
     # Prices first: a drop moves the indices the other clauses were resolved against.
     for clause in _clauses(lowered):
-        marker = re.search(r"(rate|price|daam|भाव|रेट)", clause)
+        marker = re.search(r"(rate|price|daam|भाव|रेट|दाम|किंमत|\bmrp\b|एम\s*आर\s*पी)", clause)
         if not marker:
             continue
         target = _target_index(payload, clause, parked_index)

@@ -171,10 +171,11 @@ class RawPcmSerializer(FrameSerializer):
         if isinstance(frame, OutputTransportMessageFrame):
             message = frame.message
             return [message if isinstance(message, str) else json.dumps(message)]
-        if isinstance(frame, TranscriptionFrame):
-            return [json.dumps({"type": "transcript", "text": frame.text}, ensure_ascii=False)]
         if isinstance(frame, TextFrame):
-            return [json.dumps({"type": "reply", "text": frame.text}, ensure_ascii=False)]
+            # MeghnaProcessor already sent the transcript and one sequenced reply through
+            # ControlChannel. Pipecat echoes both aggregate and spoken text during synthesis.
+            # Forwarding these again restarts playback and reopens capture mid-answer.
+            return []
         if isinstance(frame, EndFrame):
             return [json.dumps({"type": "closed"})]
         return []
